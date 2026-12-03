@@ -6,9 +6,14 @@ on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
+    inputs:
+      keywords:
+        description: 'Extra village/place keywords to watch, comma separated (Kalavad is always watched)'
+        required: false
+        default: ''
   push:
     branches: [main]
-    paths: ['app/**', 'components/**', 'lib/**', 'scripts/export-static.mjs', '.github/workflows/pages.yml']
+    paths: ['app/**', 'components/**', 'lib/**', 'config/**', 'scripts/export-static.mjs', '.github/workflows/pages.yml']
 permissions:
   contents: write
   pages: write
@@ -29,6 +34,8 @@ jobs:
       FETCH_INTERVAL_MINUTES: '0'
       MAX_ITEMS_PER_RUN: '6'
       IMAGE_BACKFILL_PER_RUN: '12'
+      WATCH_MAX_PER_RUN: '6'
+      WATCH_KEYWORDS_EXTRA: ${{ github.event.inputs.keywords || vars.WATCH_KEYWORDS_EXTRA || '' }}
       PORT: '3000'
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +67,7 @@ jobs:
           export CRON_SECRET=$(openssl rand -hex 16)
           nohup npx next start -p 3000 > app.log 2>&1 &
           for i in $(seq 1 30); do curl -sf -o /dev/null localhost:3000/at-this-time-news/api/health/ && break; sleep 2; done
-          curl -s -m 900 -X POST "localhost:3000/at-this-time-news/api/cron/?wait=1" -H "Authorization: Bearer $CRON_SECRET" | head -c 400; echo
+          curl -s -m 900 -X POST "localhost:3000/at-this-time-news/api/cron/?wait=1" -H "Authorization: Bearer $CRON_SECRET" | head -c 3000; echo
           curl -s localhost:3000/at-this-time-news/api/health/; echo
       - name: Export static site
         run: node scripts/export-static.mjs

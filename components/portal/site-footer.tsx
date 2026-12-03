@@ -2,9 +2,9 @@ import Link from 'next/link';
 import { MessageCircle, MapPin } from 'lucide-react';
 import { Instagram } from '@/components/ui/icons';
 import { BrandMark } from './brand';
-import { STATIC, epaperUrl, feedHref } from '@/lib/site';
+import { STATIC, epaperUrl, feedHref, tagHref } from '@/lib/site';
 
-export function SiteFooter({ brand }: { brand: any }) {
+export function SiteFooter({ brand, tags = [] }: { brand: any; tags?: { key: string; label: string }[] }) {
   return (
     <footer className="mt-20 border-t bg-muted/30">
       <div className="container grid gap-10 py-12 md:grid-cols-4">
@@ -23,6 +23,7 @@ export function SiteFooter({ brand }: { brand: any }) {
             <li><Link href={feedHref('agri')} className="hover:text-primary">ખેતી અને મંડી</Link></li>
             <li><Link href={feedHref('industry')} className="hover:text-primary">ઉદ્યોગ અને વેપાર</Link></li>
             <li><Link href={feedHref('', 'rajkot')} className="hover:text-primary">રાજકોટ</Link></li>
+            {tags.map((t) => <li key={t.key}><Link href={tagHref(t.key)} className="hover:text-primary">{t.label}</Link></li>)}
             <li><a href={epaperUrl()} target="_blank" className="hover:text-primary">ઈ-પેપર</a></li>
           </ul>
         </div>

@@ -13,7 +13,7 @@ import { ShareBar } from '@/components/portal/share';
 import { SmartImage, FadeIn } from '@/components/ui/client';
 import { Badge, focusTone } from '@/components/ui/badge';
 import { buttonClass } from '@/components/ui/button';
-import { STATIC, imgSrc, frameUrl } from '@/lib/site';
+import { STATIC, imgSrc, frameUrl, tagHref } from '@/lib/site';
 
 export const dynamic = 'force-dynamic';
 type P = { params: Promise<{ id: string }> };
@@ -39,6 +39,8 @@ export default async function StoryPage({ params }: P) {
               <Badge tone={focusTone(s.focus)}>{focusLabel(s.focus)}</Badge>
               {s.category ? <Badge>{s.category}</Badge> : null}
               {s.post_id ? <Badge tone="info">AI summary</Badge> : null}
+              {s.via ? <Badge tone="brand">Instagram draft</Badge> : null}
+              {s.tag ? <Link href={tagHref(s.tag)}><Badge>#{s.tag}</Badge></Link> : null}
             </div>
             <h1 className="gu text-balance text-3xl font-extrabold leading-[1.25] tracking-tight md:text-[44px]">{s.title}</h1>
             <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">

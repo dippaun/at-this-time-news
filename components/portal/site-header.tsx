@@ -8,9 +8,9 @@ import { ThemeToggle } from '@/components/ui/client';
 import { buttonClass } from '@/components/ui/button';
 import { BrandMark } from './brand';
 import { cn } from '@/lib/utils';
-import { STATIC, epaperUrl, feedHref } from '@/lib/site';
+import { STATIC, epaperUrl, feedHref, tagHref } from '@/lib/site';
 
-const NAV = [
+const NAV0 = [
   { href: feedHref('agri'), label: 'ખેતી', en: 'Agriculture' },
   { href: '/#mandi', label: 'મંડી ભાવ', en: 'Mandi rates' },
   { href: feedHref('industry'), label: 'ઉદ્યોગ', en: 'Industry' },
@@ -18,7 +18,8 @@ const NAV = [
   { href: '/#latest', label: 'તાજા સમાચાર', en: 'Latest' },
 ];
 
-export function SiteHeader({ brand, ticker }: { brand: any; ticker: { id: number; title: string }[] }) {
+export function SiteHeader({ brand, ticker, tags = [] }: { brand: any; ticker: { id: number; title: string }[]; tags?: { key: string; label: string }[] }) {
+  const NAV = [...NAV0.slice(0, 4), ...tags.map((t) => ({ href: tagHref(t.key), label: t.label, en: 'Village watch' })), ...NAV0.slice(4)];
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const path = usePathname();

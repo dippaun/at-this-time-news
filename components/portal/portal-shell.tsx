@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { listWorkspaces } from '@/lib/db';
 import { latestStories } from '@/lib/queries';
+import { loadKeywords } from '@/lib/keywords';
 import { SiteHeader } from './site-header';
 import { SiteFooter } from './site-footer';
 
@@ -11,11 +12,12 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const s = ws.settings;
   const brand = { brandName: s.brandName, brandTag: s.brandTag, logoUrl: s.logoUrl, whatsapp: s.whatsapp, location: s.location, handle: s.handle, appLine: s.appLine };
   const ticker = latestStories(ws.id, 14).map((x) => ({ id: x.id, title: x.title }));
+  const tags = loadKeywords().map((k) => ({ key: k.key, label: k.gu || k.label }));
   return (
     <div className="flex min-h-screen flex-col">
-      <SiteHeader brand={brand} ticker={ticker} />
+      <SiteHeader brand={brand} ticker={ticker} tags={tags} />
       <main className="flex-1">{children}</main>
-      <SiteFooter brand={brand} />
+      <SiteFooter brand={brand} tags={tags} />
     </div>
   );
 }

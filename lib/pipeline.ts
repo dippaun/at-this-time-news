@@ -8,6 +8,8 @@ import { renderFrame, renderReelFrame, FrameData } from './render';
 import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
 import { refreshRates } from './mandi';
+import { runWatch } from './watch';
+import { loadKeywords } from './keywords';
 
 const g = globalThis as any;
 g.__gnsRunning = g.__gnsRunning || new Set<number>();
@@ -65,13 +67,18 @@ export async function frameDataForPost(p: any): Promise<FrameData> {
   };
 }
 
-export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.publisher, i.published_at, i.title, i.link FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
+/** Brand settings for a post; keyword-watch drafts show the place (e.g. કાલાવડ) in the location pill. */
+export function settingsForPost(p: any, s: WorkspaceSettings): WorkspaceSettings {
+  const k = p.tag ? loadKeywords().find((x) => x.key === p.tag) : null;
+  return k?.gu ? { ...s, location: k.gu, cityTag: `#${k.label.replace(/\s+/g, '')}` } : s;
+}
+export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.publisher, i.published_at, i.title, i.link, i.tag, i.via FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
 
 export async function renderPost(postId: number): Promise<string> {
   const p = postWithItem(postId);
   if (!p) throw new Error('post not found');
   const ws = getWorkspace(p.ws_id)!;
-  const png = await renderFrame(normTpl(p.template), ws.settings, await frameDataForPost(p));
+  const png = await renderFrame(normTpl(p.template), settingsForPost(p, ws.settings), await frameDataForPost(p));
   const out = framePath(p.id, p.rev);
   fs.writeFileSync(out, png);
   db().prepare('UPDATE posts SET image_path=? WHERE id=?').run(out, p.id);
@@ -81,7 +88,7 @@ export async function renderPost(postId: number): Promise<string> {
 export async function renderReelPng(postId: number, transparentBand = false) {
   const p = postWithItem(postId);
   const ws = getWorkspace(p.ws_id)!;
-  return renderReelFrame(ws.settings, await frameDataForPost(p), transparentBand);
+  return renderReelFrame(settingsForPost(p, ws.settings), await frameDataForPost(p), transparentBand);
 }
 
 /** Brand caption: Gujarati headline (1-2 lines) + 3-4 hashtags incl. #atthistime #viralpost + topic tag. No emojis, no source. */
@@ -89,7 +96,10 @@ export function brandCaption(s: WorkspaceSettings, headline: string, tpl: string
   const fresh = Date.now() - it.published_at < 3 * 3600e3;
   const topic = tpl === 'mandi' || /(યાર્ડ|apmc|એપીએમસી|મંડી)/i.test(headline) ? '#APMC' : fresh && score >= 8 ? '#BreakingNews' : '#NewsUpdate';
   const tags = ['#atthistime', '#viralpost', topic];
+  const kw = it.tag ? loadKeywords().find((k) => k.key === it.tag) : null;
+  if (kw) tags.push(`#${kw.label.replace(/\s+/g, '')}`, ...(kw.gu ? [`#${kw.gu}`] : []));
   if (tpl === 'mandi') tags.push('#apmc_rate');
+  else if (kw) { /* place tags added above */ }
   else if (/rajkot|રાજકોટ/i.test(it.title)) tags.push('#Rajkot');
   else if (s.cityTag) tags.push(s.cityTag);
   return `${noEmoji(headline)}${extra ? `\n${noEmoji(extra)}` : ''}\n\n${tags.join(' ')}`;
@@ -121,7 +131,8 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   const hasImage = !!(await loadImageDataUri(it.image_url));
   const tpl = pickTemplate({ ...it, title: `${it.title} ${s.headline}` }, s, hasImage, ws.settings.template);
   const flags = JSON.stringify({ person: !!s.person, yard: s.yard || '', imagePrompt: s.imagePrompt || '' });
-  const status = ws.settings.autoApproveScore > 0 && s.score >= ws.settings.autoApproveScore ? 'approved' : 'pending';
+  // Keyword-watch mentions are always DRAFTS: never auto-approved / auto-published.
+  const status = !it.tag && ws.settings.autoApproveScore > 0 && s.score >= ws.settings.autoApproveScore ? 'approved' : 'pending';
   const existing = d.prepare('SELECT id, rev FROM posts WHERE item_id=?').get(itemId) as any;
   let postId: number;
   const caption = brandCaption(ws.settings, s.headline, tpl, it, s.score, tpl === 'mandi' && s.yard ? `${s.yard} બજાર ભાવ` : '');
@@ -151,6 +162,7 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
   try {
     await refreshRates().catch((e) => log(wsId, 'warn', `Mandi refresh failed: ${e.message}`));
     const f = await fetchSources(wsId);
+    await runWatch(wsId).catch((e) => log(wsId, 'warn', `Keyword watch failed: ${e.message}`));
     // Only new items; agriculture first, industry second, Rajkot boost, then newest.
     const limit = Math.max(1, Math.min(30, ws!.settings.maxPerRun || 10));
     // Quota keeps the mix: ~50% agriculture, ~30% industry, rest Rajkot/general; unused slots roll over by priority.
@@ -160,6 +172,8 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
       .all(wsId, Date.now() - 48 * 3600e3, Date.now() - 6 * 3600e3, n) as any[];
     const picks: any[] = [];
     const ids = () => picks.map((p) => p.id);
+    // Keyword-watch mentions (e.g. Kalavad) are drafted first, newest first.
+    picks.push(...d.prepare("SELECT id, title FROM items WHERE ws_id=? AND processed=0 AND tag<>'' AND published_at > ? ORDER BY published_at DESC LIMIT ?").all(wsId, Date.now() - 30 * 86400e3, Number(process.env.WATCH_MAX_PER_RUN || 4)) as any[]);
     picks.push(...pick("AND focus='agri'", Math.ceil(limit * 0.5), ids()));
     picks.push(...pick("AND focus='industry'", Math.round(limit * 0.3), ids()));
     picks.push(...pick("AND focus NOT IN ('agri','industry')", limit - picks.length, ids()));

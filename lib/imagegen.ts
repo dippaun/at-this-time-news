@@ -15,7 +15,8 @@ import { throttleGemini, GEMINI_DEFAULT } from './summarize';
 
 const g = globalThis as any;
 const GEMINI_IMAGE_MODELS = (process.env.GEMINI_IMAGE_MODELS || 'gemini-2.5-flash-image,gemini-3.1-flash-image-preview').split(',').map((s) => s.trim()).filter(Boolean);
-const STYLE = 'Realistic documentary news photograph, natural light, 35mm, sharp focus, true-to-life colours. No text, no letters, no signs, no logos, no watermark, no identifiable faces.';
+const STYLE_SHORT = 'Real documentary news photograph, Canon EOS R5 35mm, natural daylight, authentic Saurashtra Gujarat village, muted true-to-life colours, film grain, candid. People only from behind or far away. No text, no signs, no logos. Not illustration, not 3D render, not CGI.';
+const STYLE = 'Real photograph, not an illustration: documentary photojournalism shot on a Canon EOS R5 with a 35mm lens, natural daylight, authentic Gujarat Saurashtra village / small-town setting, true-to-life muted colours, realistic textures, slight film grain, candid composition. Ordinary Indian villagers only seen from behind or far away, faces not visible. Absolutely no text, letters, signage, number plates, logos or watermarks. Not a cartoon, not a painting, not 3D render, not CGI, not stock-photo glossy, no fantasy lighting.';
 
 const FALLBACK_SCENES: Record<string, string> = {
   agri: 'Wide shot of a farm field in Saurashtra, Gujarat with crops and a farmer seen from behind',
@@ -94,7 +95,7 @@ async function geminiImage(prompt: string): Promise<Buffer | null> {
 }
 
 async function pollinations(prompt: string, seed: number): Promise<Buffer | null> {
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(`${prompt}. ${STYLE}`.slice(0, 700))}?width=1280&height=880&nologo=true&seed=${seed}`;
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(`${prompt.slice(0, 260)}. ${STYLE_SHORT}`)}?width=1280&height=880&nologo=true&model=flux&seed=${seed}`;
   for (let attempt = 0; attempt < 3; attempt++) {
     await gap(attempt ? 12000 : 5000, 'poll');
     try {

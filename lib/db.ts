@@ -89,7 +89,7 @@ function init(db: Database.Database) {
   if (!cols.includes('reporter')) db.exec("ALTER TABLE posts ADD COLUMN reporter TEXT DEFAULT ''");
   if (!cols.includes('flags')) db.exec("ALTER TABLE posts ADD COLUMN flags TEXT DEFAULT '{}'");
   const icols = (db.prepare('PRAGMA table_info(items)').all() as any[]).map((c) => c.name);
-  for (const [c, t] of [['image_orig', "TEXT DEFAULT ''"], ['image_src', "TEXT DEFAULT ''"], ['image_prompt', "TEXT DEFAULT ''"], ['image_fail', 'INTEGER DEFAULT 0']]) if (!icols.includes(c)) db.exec(`ALTER TABLE items ADD COLUMN ${c} ${t}`);
+  for (const [c, t] of [['image_orig', "TEXT DEFAULT ''"], ['image_src', "TEXT DEFAULT ''"], ['image_prompt', "TEXT DEFAULT ''"], ['image_fail', 'INTEGER DEFAULT 0'], ['tag', "TEXT DEFAULT ''"], ['via', "TEXT DEFAULT ''"]]) if (!icols.includes(c)) db.exec(`ALTER TABLE items ADD COLUMN ${c} ${t}`);
   const rcols = (db.prepare('PRAGMA table_info(mandi_rates)').all() as any[]).map((c) => c.name);
   if (!rcols.includes('source')) db.exec("ALTER TABLE mandi_rates ADD COLUMN source TEXT DEFAULT ''");
   if (!rcols.includes('arrival')) db.exec("ALTER TABLE mandi_rates ADD COLUMN arrival TEXT DEFAULT ''");

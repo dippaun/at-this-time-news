@@ -65,7 +65,7 @@ export function StoryCard({ s, variant = 'default', className, priority }: { s: 
     <Link href={href} className={cn('group flex flex-col overflow-hidden rounded-2xl border bg-card shadow-soft transition duration-300 hover:-translate-y-0.5 hover:shadow-lift', className)}>
       <SmartImage src={s.image_url} focus={s.focus} label={focusLabel(s.focus)} className="aspect-[16/10] w-full" />
       <div className="flex flex-1 flex-col gap-2 p-4">
-        <div className="flex items-center gap-2"><Badge tone={focusTone(s.focus)}>{focusLabel(s.focus)}</Badge>{s.post_id ? <Badge tone="info">AI સારાંશ</Badge> : null}</div>
+        <div className="flex items-center gap-2"><Badge tone={focusTone(s.focus)}>{focusLabel(s.focus)}</Badge>{s.post_id ? <Badge tone="info">AI સારાંશ</Badge> : null}{s.via ? <Badge tone="brand">Draft</Badge> : null}</div>
         <h3 className="gu line-clamp-3 text-[17px] font-bold leading-snug transition group-hover:text-primary">{s.title}</h3>
         <p className="gu line-clamp-2 text-sm text-muted-foreground">{s.summary}</p>
         <div className="mt-auto pt-1"><Meta s={s} /></div>

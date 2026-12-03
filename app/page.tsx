@@ -1,6 +1,6 @@
 import { Newspaper, Sparkles, ArrowRight } from 'lucide-react';
 import { latestRates } from '@/lib/db';
-import { portalFeed, latestStories, CITIES } from '@/lib/queries';
+import { portalFeed, latestStories, keywordFeed, CITIES } from '@/lib/queries';
 import { PortalShell, SectionTitle, portalWorkspace } from '@/components/portal/portal-shell';
 import { StoryCard } from '@/components/portal/story-card';
 import { MandiWidget } from '@/components/portal/mandi-widget';
@@ -8,7 +8,8 @@ import { FilterChips } from '@/components/portal/chips';
 import { FadeIn, AutoRefresh } from '@/components/ui/client';
 import { EmptyState } from '@/components/ui/empty';
 import Link from 'next/link';
-import { STATIC, epaperUrl, feedHref } from '@/lib/site';
+import { STATIC, epaperUrl, feedHref, tagHref } from '@/lib/site';
+import { loadKeywords } from '@/lib/keywords';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,6 +53,7 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
   const more = filtered ? [] : portalFeed(ws.id, { days: 3, limit: 24 }).filter((x) => !shown.has(x.id)).slice(0, 9);
   const results = filtered ? portalFeed(ws.id, { focus: sp.focus, city: sp.city, q: sp.q, limit: 30 }) : [];
   const cityName = CITIES.find((c) => c.key === sp.city)?.gu;
+  const watch = filtered ? [] : loadKeywords().map((k) => ({ k, stories: keywordFeed(ws.id, k.key, 3) })).filter((x) => x.stories.length);
   const empty = !agri.length && !industry.length;
 
   return (
@@ -90,6 +92,12 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
             </section>
           ) : (
             <>
+              {watch.map(({ k, stories }) => (
+                <section key={k.key}>
+                  <SectionTitle kicker={`Village watch · ${k.label}`} title={`${k.gu || k.label} સમાચાર`} href={tagHref(k.key)} />
+                  <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{stories.map((s, i) => <FadeIn key={s.id} delay={i * 0.04}><StoryCard s={s} className="h-full" /></FadeIn>)}</div>
+                </section>
+              ))}
               {rajkot.length ? (
                 <section>
                   <SectionTitle kicker="Rajkot · Saurashtra" title="રાજકોટ અને સૌરાષ્ટ્ર" href={feedHref('', 'rajkot')} />

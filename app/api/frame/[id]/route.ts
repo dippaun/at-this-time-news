@@ -1,5 +1,5 @@
 import { getWorkspace } from '@/lib/db';
-import { renderPost, framePath, postWithItem, frameDataForPost, renderReelPng, normTpl, ratesForPost } from '@/lib/pipeline';
+import { renderPost, settingsForPost, framePath, postWithItem, frameDataForPost, renderReelPng, normTpl, ratesForPost } from '@/lib/pipeline';
 import { renderFrame } from '@/lib/render';
 import fs from 'fs';
 export const dynamic = 'force-dynamic';
@@ -24,7 +24,7 @@ export async function GET(req: Request, { params }: P) {
     else if (tpl && normTpl(tpl) !== normTpl(p.template)) {
       const fd = await frameDataForPost(p);
       if (normTpl(tpl) === 'mandi') fd.rates = ratesForPost(p);
-      png = await renderFrame(normTpl(tpl), getWorkspace(p.ws_id)!.settings, fd);
+      png = await renderFrame(normTpl(tpl), settingsForPost(p, getWorkspace(p.ws_id)!.settings), fd);
     } else {
       let f = framePath(p.id, p.rev);
       if (!fs.existsSync(f)) f = await renderPost(p.id);

@@ -8,6 +8,8 @@ export const epaperUrl = () => (STATIC ? `${BASE}/epaper.jpg` : '/api/epaper');
 export const frameUrl = (id: number, rev: number | null | undefined, kind: 'post' | 'reel' | 'download' = 'post', ts?: number | null) =>
   STATIC ? `${BASE}/frames/${id}-${rev || 1}-${Number(ts || 0).toString(36)}${kind === 'reel' ? '-reel' : ''}.jpg`
     : kind === 'reel' ? `/api/frame/${id}?format=reel` : `/api/frame/${id}?v=${rev || 1}${kind === 'download' ? '&download=1' : ''}`;
+/** Keyword (village) page link. */
+export const tagHref = (key: string) => `/tag/${encodeURIComponent(key)}/`;
 /** Feed filter link (for next/link, which adds the basePath). Static site has one page per section / city. */
 export const feedHref = (focus?: string, city?: string) => {
   if (STATIC) return `${city ? `/city/${city}/` : focus && focus !== 'all' ? `/section/${focus}/` : '/'}#feed`;

@@ -1,0 +1,43 @@
+{
+  "_doc": "Keyword watcher. Every pages.yml run scans free public sources (Google News gu/en/hi, Bing News, GDELT, YouTube, Bluesky, Mastodon, Reddit) for these places/keywords and drafts a post for each new mention. Add a village/town here (or pass `keywords` to the workflow_dispatch) and it gets its own page at /tag/<key>/. Kalavad first.",
+  "keywords": [
+    {
+      "key": "kalavad",
+      "label": "Kalavad",
+      "gu": "કાલાવડ",
+      "aliases": [
+        "Kalavad",
+        "Kalawad",
+        "Kalavadd",
+        "કાલાવડ",
+        "કાલાવાડ",
+        "कालावड़",
+        "कालावड"
+      ],
+      "region": "Jamnagar district, Gujarat",
+      "exclude": [
+        "on[- ]road price",
+        "price in kalavad",
+        "pin ?code",
+        "assembly election results?",
+        "election result",
+        "ex-showroom",
+        "bikewale",
+        "zigwheels",
+        "carandbike",
+        "cardekho",
+        "dealers? in kalavad",
+        "ifsc",
+        "micr code",
+        "bank branch"
+      ],
+      "weak": [
+        "કાલાવડ રોડ",
+        "kalavad road",
+        "kalawad road",
+        "कालावड रोड"
+      ],
+      "weakUnless": "jamnagar|જામનગર|taluka|તાલુકા|કાલાવડ તાલુકા|village|ગામ"
+    }
+  ]
+}

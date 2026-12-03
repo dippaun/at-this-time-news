@@ -57,6 +57,7 @@ Title: ${it.title}
 Details: ${it.description || '(only the headline is available)'}
 
 ${langLine}
+FAITHFULNESS RULE: use ONLY facts stated in the Title and Details above. Never add names, numbers, places, causes, quotes or outcomes that are not written there; if the details are thin, the summary may only restate the headline facts in other words. Do not guess or embellish. Keep names, places and figures exactly as given.
 STRICT RULE: never mention the news source, publisher, newspaper, TV channel, website, URL, "via", "source" or "reported by" in ANY field (these posts are published under our own brand).
 Return ONLY a JSON object with keys:
 "headline": punchy headline, max 12 words,
@@ -69,7 +70,7 @@ Return ONLY a JSON object with keys:
 "person": true if the story is mainly about one named person (appointment, award, achievement, obituary, profile), else false,
 "yard": ONLY the short APMC / market-yard name in Gujarati (max 4 words, e.g. "ગોંડલ યાર્ડ") if the story is about a specific yard, otherwise exactly "" (empty string, no explanation),
 "rates": ONLY if the story text explicitly lists commodity prices: array of {"commodity" (Gujarati name), "min" (number, price per 20 kg), "max" (number, price per 20 kg)}; otherwise []. Never guess numbers,
-"image_prompt": ONE English sentence (max 30 words) describing a realistic, news-appropriate photograph that illustrates this story in Gujarat, India (scene, setting, objects, light). No text, no signs, no logos, no brand names, no identifiable faces (people only from behind or far away).`;
+"image_prompt": ONE concrete English sentence (max 35 words) describing the REAL-WORLD scene this exact story is about, as a documentary photograph taken on location in rural/small-town Saurashtra, Gujarat, India (specific place type, objects, vehicles, crops, animals, weather, time of day - matching the facts of the story, not generic). People only from behind, in silhouette or far away, ordinary Gujarati villagers; NEVER officials, politicians or named persons. No text, signs, number plates, logos or brand names.`;
 }
 
 function toSummary(o: any, it: In, provider: Provider, model: string): Summary {
