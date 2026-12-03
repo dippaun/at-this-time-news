@@ -51,11 +51,11 @@ async function rajkot(): Promise<SetIn | null> {
 }
 
 // data.gov.in (Agmarknet) — optional, for other Saurashtra yards
-const MARKETS: Record<string, string> = { Gondal: 'ગોંડલ', Jasdan: 'જસદણ', Morbi: 'મોરબી', Junagadh: 'જુનાગઢ', Amreli: 'અમરેલી', Jamnagar: 'જામનગર', Dhoraji: 'ધોરાજી', Jetpur: 'જેતપુર', Upleta: 'ઉપલેટા', Savarkundla: 'સાવરકુંડલા', Bhavnagar: 'ભાવનગર', Botad: 'બોટાદ', Rajkot: 'રાજકોટ' };
+const MARKETS: Record<string, string> = { Kalawad: 'કાલાવડ', Gondal: 'ગોંડલ', Jasdan: 'જસદણ', Morbi: 'મોરબી', Junagadh: 'જુનાગઢ', Amreli: 'અમરેલી', Jamnagar: 'જામનગર', Dhoraji: 'ધોરાજી', Jetpur: 'જેતપુર', Upleta: 'ઉપલેટા', Savarkundla: 'સાવરકુંડલા', Bhavnagar: 'ભાવનગર', Botad: 'બોટાદ', Rajkot: 'રાજકોટ' };
 const COMMOD: [RegExp, string][] = [[/cotton|kapas/i, 'કપાસ'], [/ground ?nut/i, 'મગફળી'], [/wheat/i, 'ઘઉં'], [/cumin|cummin|jeera/i, 'જીરું'], [/bengal gram|chana|\bgram\(?whole|^gram/i, 'ચણા'],
   [/sesam|gingelly|\btil\b/i, 'તલ'], [/onion/i, 'ડુંગળી'], [/garlic/i, 'લસણ'], [/castor/i, 'એરંડા'], [/soya/i, 'સોયાબીન'], [/bajra|pearl millet/i, 'બાજરી'], [/moong|green gram/i, 'મગ'],
   [/urd|black gram/i, 'અડદ'], [/coriander|dhania/i, 'ધાણા'], [/maize/i, 'મકાઈ'], [/jowar|sorghum/i, 'જુવાર'], [/mustard|rapeseed/i, 'રાયડો'], [/isab|psyllium/i, 'ઇસબગુલ'],
-  [/methi|fenugreek/i, 'મેથી'], [/arhar|\btur\b|red gram/i, 'તુવેર'], [/potato/i, 'બટાટા'], [/tomato/i, 'ટામેટા'], [/paddy/i, 'ડાંગર'], [/^rice/i, 'ચોખા'], [/fennel|saunf/i, 'વરિયાળી'], [/ajwan|ajwain/i, 'અજમો'], [/lemon/i, 'લીંબુ']];
+  [/methi|fenugreek/i, 'મેથી'], [/arhar|\btur\b|red gram/i, 'તુવેર'], [/potato/i, 'બટાટા'], [/tomato/i, 'ટામેટા'], [/paddy/i, 'ડાંગર'], [/^rice/i, 'ચોખા'], [/fennel|saunf/i, 'વરિયાળી'], [/ajwan|ajwain/i, 'અજમો'], [/lemon/i, 'લીંબુ'], [/dry chill/i, 'સૂકા મરચાં'], [/cumin|jeera/i, 'જીરું'], [/linseed|flax/i, 'અળસી'], [/guar/i, 'ગુવાર'], [/rapeseed/i, 'રાયડો'], [/bhindi|ladies/i, 'ભીંડા']];
 const guName = (c: string) => COMMOD.find(([re]) => re.test(c))?.[1] || '';
 async function dataGov(): Promise<SetIn[]> {
   const key = process.env.DATA_GOV_API_KEY || '579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b';
@@ -84,6 +84,28 @@ async function dataGov(): Promise<SetIn[]> {
   }
 }
 
+/** Kalavad APMC (Agmarknet lists it as "Kalawad APMC") — official daily prices from data.gov.in, only when published for that market. */
+async function kalawad(): Promise<SetIn[]> {
+  const key = process.env.DATA_GOV_API_KEY || '579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b';
+  try {
+    const r = await fetchWithTimeout(`https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070?api-key=${key}&format=json&limit=200&filters%5Bstate.keyword%5D=Gujarat&filters%5Bmarket%5D=Kalawad`, 20000);
+    if (!r.ok) return [];
+    const j: any = await r.json();
+    const by: Record<string, SetIn> = {};
+    for (const x of j.records || []) {
+      const [dd, mm, yy] = String(x.arrival_date || '').split('/'); if (!yy) continue;
+      const date = `${yy}-${mm}-${dd}`;
+      by[date] = by[date] || { yard: 'કાલાવડ', date, unit: '20 કિલો', source: 'Agmarknet via data.gov.in (₹/quintal ÷ 5)|https://www.data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi', rows: [] };
+      const name = guName(String(x.commodity || '')) || String(x.commodity || '').replace(/\(.*?\)/g, '').trim();
+      const max = Math.round(Number(x.max_price) / 5), min = Math.round(Number(x.min_price) / 5);
+      if (!name || !(max > 0)) continue;
+      const ex = by[date].rows.find((q) => q.commodity === name);
+      if (ex) { ex.min = Math.min(ex.min, min); ex.max = Math.max(ex.max, max); } else by[date].rows.push({ commodity: name, min, max, arrival: '' });
+    }
+    return Object.values(by).filter((s) => s.rows.length >= 1);
+  } catch { return []; }
+}
+
 export async function refreshRates(force = false) {
   const last = Number(kvGet('mandi_last_refresh') || 0);
   if (!force && Date.now() - last < REFRESH_MS) return { skipped: true };
@@ -92,6 +114,8 @@ export async function refreshRates(force = false) {
   const rk = await rajkot();
   if (rk) sets.push(rk);
   sets.push(...(await dataGov()));
+  const kal = await kalawad();
+  if (kal.length) { sets.push(...kal); kvSet('kalawad_rates_last_ok', String(Date.now())); }
   if (sets.length) {
     store(sets);
     log(null, 'success', `Mandi rates refreshed: ${sets.map((s) => `${s.yard} ${s.date} (${s.rows.length})`).join(', ')}`);

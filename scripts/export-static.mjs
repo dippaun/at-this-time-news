@@ -29,6 +29,7 @@ const enqueue = (p) => { if (!pages.has(p) && pages.size < MAX_PAGES) { pages.ad
 ['/', '/section/agri/', '/section/industry/', '/section/rajkot/', '/section/general/'].forEach(enqueue);
 // Watched keywords (config/keywords.json + WATCH_KEYWORDS_EXTRA) each get a /tag/<key>/ page
 const slug = (x) => x.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'kw';
+enqueue('/kalavad/');
 try { for (const k of JSON.parse(fs.readFileSync('config/keywords.json', 'utf8')).keywords || []) enqueue(`/tag/${k.key}/`); } catch {}
 for (const raw of (process.env.WATCH_KEYWORDS_EXTRA || '').split(',').map((x) => x.trim()).filter(Boolean)) enqueue(`/tag/${encodeURIComponent(slug(raw))}/`);
 
@@ -45,7 +46,7 @@ while (queue.length) {
     if (u.startsWith('/_next/') || u.startsWith('/api/')) continue;
     if (/^\/(media|frames)\/|^\/epaper\.jpg$/.test(u)) { assets.add(u); continue; }
     if (/\.[a-z0-9]{2,5}$/i.test(u)) continue; // other files (copied from public/)
-    if (/^\/(story\/\d+|section\/[a-z]+|city\/[a-z]+|tag\/[^/]+)?\/?$/.test(u)) enqueue(u.endsWith('/') ? u : u + '/');
+    if (/^\/(story\/\d+|kalavad(\/story\/\d+)?|section\/[a-z]+|city\/[a-z]+|tag\/[^/]+)?\/?$/.test(u)) enqueue(u.endsWith('/') ? u : u + '/');
   }
 }
 console.log(`pages: ${pages.size} (${n404} failed)`);

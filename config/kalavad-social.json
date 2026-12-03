@@ -1,0 +1,30 @@
+{
+  "_doc": "Free social routes for the Kalavad edition. youtubeChannels: channel RSS (always works). googleNewsSites: Google News `site:` queries that surface public Facebook/Instagram posts. instagram/facebook: public page usernames polled through free RSS bridges (best effort, no login; these bridges are often blocked or rate-limited). X/Twitter: no free route from CI.",
+  "googleNewsSites": [
+    "facebook.com",
+    "instagram.com"
+  ],
+  "youtubeChannels": [
+    {
+      "id": "UCa8y2LFtXRAo-zwm87t2j1Q",
+      "name": "I Love KALAVAD"
+    },
+    {
+      "id": "UCNQrca4WoGxtxWvabBI64gA",
+      "name": "India News Gujarat"
+    },
+    {
+      "id": "UC-ooJUsWVsDaQ9oSFTW9JvA",
+      "name": "Spark Today News"
+    },
+    {
+      "id": "UCGChjL2z2BqP_aJYk2VfBaQ",
+      "name": "VTV Live Gujarati"
+    }
+  ],
+  "instagram": [],
+  "facebook": [],
+  "rssBridges": [
+    "https://rss-bridge.org/bridge01/"
+  ]
+}

@@ -82,6 +82,7 @@ function init(db: Database.Database) {
   CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY, ws_id INTEGER, ts INTEGER, level TEXT, msg TEXT);
   CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, ws_id INTEGER, trigger TEXT, started_at INTEGER, finished_at INTEGER, fetched INTEGER DEFAULT 0, new_items INTEGER DEFAULT 0, posts INTEGER DEFAULT 0, status TEXT, error TEXT);
   CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+  CREATE TABLE IF NOT EXISTS reels (tag TEXT PRIMARY KEY, url TEXT, poster TEXT, story_ids TEXT, title TEXT, created_at INTEGER);
   CREATE TABLE IF NOT EXISTS mandi_rates (id INTEGER PRIMARY KEY, ws_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, yard TEXT, date TEXT, commodity TEXT, min_price REAL, max_price REAL, unit TEXT DEFAULT '20 કિલો', item_id INTEGER, sample INTEGER DEFAULT 0, created_at INTEGER);
   CREATE INDEX IF NOT EXISTS idx_rates ON mandi_rates(ws_id, date DESC);
   `);
@@ -89,7 +90,7 @@ function init(db: Database.Database) {
   if (!cols.includes('reporter')) db.exec("ALTER TABLE posts ADD COLUMN reporter TEXT DEFAULT ''");
   if (!cols.includes('flags')) db.exec("ALTER TABLE posts ADD COLUMN flags TEXT DEFAULT '{}'");
   const icols = (db.prepare('PRAGMA table_info(items)').all() as any[]).map((c) => c.name);
-  for (const [c, t] of [['image_orig', "TEXT DEFAULT ''"], ['image_src', "TEXT DEFAULT ''"], ['image_prompt', "TEXT DEFAULT ''"], ['image_fail', 'INTEGER DEFAULT 0'], ['tag', "TEXT DEFAULT ''"], ['via', "TEXT DEFAULT ''"]]) if (!icols.includes(c)) db.exec(`ALTER TABLE items ADD COLUMN ${c} ${t}`);
+  for (const [c, t] of [['image_orig', "TEXT DEFAULT ''"], ['image_src', "TEXT DEFAULT ''"], ['image_prompt', "TEXT DEFAULT ''"], ['image_fail', 'INTEGER DEFAULT 0'], ['tag', "TEXT DEFAULT ''"], ['via', "TEXT DEFAULT ''"], ['kscore', 'INTEGER DEFAULT 0'], ['kprimary', 'INTEGER'], ['kreason', "TEXT DEFAULT ''"], ['kplace', "TEXT DEFAULT ''"], ['place', "TEXT DEFAULT ''"], ['body', "TEXT DEFAULT ''"], ['media', "TEXT DEFAULT ''"], ['reel_state', "TEXT DEFAULT ''"], ['reel_at', 'INTEGER DEFAULT 0'], ['kdone', 'INTEGER DEFAULT 0']]) if (!icols.includes(c)) db.exec(`ALTER TABLE items ADD COLUMN ${c} ${t}`);
   const rcols = (db.prepare('PRAGMA table_info(mandi_rates)').all() as any[]).map((c) => c.name);
   if (!rcols.includes('source')) db.exec("ALTER TABLE mandi_rates ADD COLUMN source TEXT DEFAULT ''");
   if (!rcols.includes('arrival')) db.exec("ALTER TABLE mandi_rates ADD COLUMN arrival TEXT DEFAULT ''");

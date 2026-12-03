@@ -11,7 +11,7 @@ export const frameUrl = (id: number, rev: number | null | undefined, kind: 'post
   STATIC ? `${BASE}/frames/${id}-${rev || 1}-${Number(ts || 0).toString(36)}-${DESIGN_V}${kind === 'reel' ? '-reel' : /^s\d$/.test(kind) ? `-${kind}` : ''}.jpg`
     : kind === 'reel' ? `/api/frame/${id}?format=reel` : /^s\d$/.test(kind) ? `/api/frame/${id}?slide=${kind[1]}&v=${rev || 1}-${DESIGN_V}` : `/api/frame/${id}?v=${rev || 1}-${DESIGN_V}${kind === 'download' ? '&download=1' : ''}`;
 /** Keyword (village) page link. */
-export const tagHref = (key: string) => `/tag/${encodeURIComponent(key)}/`;
+export const tagHref = (key: string) => (key === 'kalavad' ? '/kalavad/' : `/tag/${encodeURIComponent(key)}/`);
 /** Feed filter link (for next/link, which adds the basePath). Static site has one page per section / city. */
 export const feedHref = (focus?: string, city?: string) => {
   if (STATIC) return `${city ? `/city/${city}/` : focus && focus !== 'all' ? `/section/${focus}/` : '/'}#feed`;

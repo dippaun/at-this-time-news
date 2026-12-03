@@ -4,7 +4,10 @@
  * Not available for free: X/Twitter (API is paid, public Nitter mirrors are offline) — skipped.
  */
 import { XMLParser } from 'fast-xml-parser';
+import fs from 'fs';
+import path from 'path';
 import { mentions, isNoise, type Keyword } from './keywords';
+import { kalavadQueries } from './kalavad';
 
 export type Mention = { via: string; title: string; link: string; description: string; publisher: string; image: string; published: number };
 export type SourceReport = { source: string; ok: boolean; found: number; error?: string };
@@ -131,18 +134,95 @@ async function reddit(aliases: string[]): Promise<Mention[]> {
   return out;
 }
 
+// ---------- social routes (free, public, no login) ----------
+type Social = { googleNewsSites?: string[]; youtubeChannels?: { id: string; name?: string }[]; instagram?: string[]; facebook?: string[]; rssBridges?: string[] };
+export const socialConfig = (): Social => { try { return JSON.parse(fs.readFileSync(path.join(process.cwd(), 'config', 'kalavad-social.json'), 'utf8')); } catch { return {}; } };
+/** Public Facebook / Instagram posts that Google News indexes: site:facebook.com <place>. */
+async function googleNewsSites(aliases: string[]): Promise<Mention[]> {
+  const out: Mention[] = [];
+  const sites = CUR?.key === 'kalavad' ? socialConfig().googleNewsSites || [] : [];
+  for (const site of sites) for (const [hl, gl, l, a] of [['gu-IN', 'IN', 'gu', aliases.find((x) => !/^[A-Za-z ]+$/.test(x)) || aliases[0]], ['en-IN', 'IN', 'en', aliases.find((x) => /^[A-Za-z ]+$/.test(x)) || aliases[0]]]) {
+    try {
+      const list = await rss(`https://news.google.com/rss/search?q=${encodeURIComponent(`site:${site} ${a} when:45d`)}&hl=${hl}&gl=${gl}&ceid=${gl}:${l}`, 'google-news');
+      out.push(...list.map((m) => ({ ...m, via: site.startsWith('facebook') ? 'facebook' : site.startsWith('instagram') ? 'instagram' : 'google-news' })));
+    } catch { /* next */ }
+    await sleep(700);
+  }
+  return out;
+}
+/** YouTube channel RSS (always works, no key): latest uploads of configured channels. */
+async function youtubeChannels(): Promise<Mention[]> {
+  const out: Mention[] = [];
+  if (CUR?.key !== 'kalavad') return out;
+  for (const c of socialConfig().youtubeChannels || []) {
+    const r = await get(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(c.id)}`);
+    if (!r.ok) continue;
+    const j = xml.parse(await r.text());
+    for (const e of [].concat(j?.feed?.entry || [])) {
+      const id = txt((e as any)['yt:videoId']);
+      out.push({ via: 'youtube', title: strip(txt((e as any).title)), link: `https://www.youtube.com/watch?v=${id}`, description: strip(txt((e as any)['media:group']?.['media:description'])).slice(0, 800), publisher: txt((e as any).author?.name) || c.name || 'YouTube',
+        image: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, published: Date.parse(txt((e as any).published)) || 0 });
+    }
+    await sleep(300);
+  }
+  return out;
+}
+/** Public Instagram / Facebook pages from config/kalavad-social.json through free RSS-Bridge instances (best effort; no login). */
+async function socialPages(): Promise<Mention[]> {
+  const cfgS = socialConfig(); const out: Mention[] = [];
+  if (CUR?.key !== 'kalavad') return out;
+  const jobs = [...(cfgS.instagram || []).map((u) => ['instagram', 'InstagramBridge', 'Username', u]), ...(cfgS.facebook || []).map((u) => ['facebook', 'FacebookBridge', 'User', u])];
+  if (!jobs.length) return out;
+  let lastErr = '';
+  for (const [via, bridge, ctx, user] of jobs) {
+    for (const base of cfgS.rssBridges || []) {
+      try {
+        const r = await get(`${base}?action=display&bridge=${bridge}&context=${ctx}&u=${encodeURIComponent(user)}&format=Atom`, 25000);
+        if (!r.ok) { lastErr = `HTTP ${r.status}`; continue; }
+        const j = xml.parse(await r.text());
+        for (const e of [].concat(j?.feed?.entry || [])) {
+          const body = strip(txt((e as any).content) || txt((e as any).summary));
+          const link = typeof (e as any).link === 'object' ? ((e as any).link['@href'] || (Array.isArray((e as any).link) ? (e as any).link[0]?.['@href'] : '')) : txt((e as any).link);
+          const img = (txt((e as any).content).match(/<img[^>]+src=["']([^"']+)/i) || [])[1] || '';
+          out.push({ via, title: (strip(txt((e as any).title)) || body).slice(0, 160), link, description: body.slice(0, 1200), publisher: user, image: img, published: Date.parse(txt((e as any).updated) || txt((e as any).published)) || 0 });
+        }
+        break;
+      } catch (e: any) { lastErr = String(e?.message || e); }
+    }
+  }
+  if (!out.length && lastErr) throw new Error(lastErr);
+  return out;
+}
+
+let CUR: Keyword | null = null;
+const rotate = <T,>(l: T[], n: number) => { if (l.length <= n) return l; const b = Math.floor(Date.now() / 300000); return Array.from({ length: n }, (_, i) => l[(b * n + i) % l.length]); };
+async function kalavadExtras(aliases: string[], kind: 'gn' | 'bing' | 'yt'): Promise<Mention[]> {
+  if (CUR?.key !== 'kalavad') return [];
+  const q = rotate(kalavadQueries(), kind === 'yt' ? 2 : 4); // all extra queries are cycled through every ~20 min
+  if (!q.length) return [];
+  if (kind === 'gn') return googleNews(q);
+  if (kind === 'bing') return bingNews(q);
+  return youtube(q);
+}
+
 const SOURCES: [string, (a: string[]) => Promise<Mention[]>][] = [
-  ['google-news', googleNews], ['bing', bingNews], ['gdelt', gdelt], ['youtube', youtube], ['bluesky', bluesky], ['mastodon', mastodon], ['reddit', reddit],
+  ['google-news', async (a) => [...(await googleNews(a)), ...(await kalavadExtras(a, 'gn'))]], ['bing', async (a) => [...(await bingNews(a)), ...(await kalavadExtras(a, 'bing'))]],
+  ['youtube', async (a) => [...(await youtube(a)), ...(await kalavadExtras(a, 'yt')), ...(await youtubeChannels())]],
+  ['facebook+instagram (Google News site:)', googleNewsSites], ['rss-bridge pages', () => socialPages()],
+  ['gdelt', gdelt], ['bluesky', bluesky], ['mastodon', mastodon], ['reddit', reddit],
 ];
+const SLOW = new Set(['gdelt', 'bluesky', 'mastodon', 'reddit']);
 
 /** Scan every source for a keyword; keep only recent, relevant, non-noise mentions. */
 export async function scanKeyword(k: Keyword, only?: string[]): Promise<{ mentions: Mention[]; report: SourceReport[] }> {
+  CUR = k;
   const aliases = k.aliases.filter((a) => a.length > 2);
   const latin = aliases.filter((a) => /^[A-Za-z ]+$/.test(a)).slice(0, 2);
   const indic = aliases.filter((a) => !/^[A-Za-z ]+$/.test(a)).slice(0, 2);
   const q = [...latin.slice(0, 1), ...indic.slice(0, 1), ...latin.slice(1)];
   const report: SourceReport[] = []; const all: Mention[] = [];
-  await Promise.all(SOURCES.filter(([n]) => !only || only.includes(n)).map(async ([name, fn]) => {
+  const slowNow = process.env.WATCH_ALL === '1' || new Date().getMinutes() < 5; // slow/unreliable sources only on the hourly pass
+  await Promise.all(SOURCES.filter(([n]) => (only ? only.includes(n) : slowNow || !SLOW.has(n))).map(async ([name, fn]) => {
     try {
       const list = await fn(q);
       const keep = list.filter((m) => m.title && m.link && m.published && Date.now() - m.published < MAX_AGE_MS && m.published < Date.now() + 86400e3

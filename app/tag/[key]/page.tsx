@@ -32,7 +32,7 @@ export default async function TagPage({ params }: P) {
           <div className="flex flex-wrap items-center gap-2"><Badge tone="brand"><MapPin className="mr-1 size-3" />{k.region || 'Keyword watch'}</Badge><Badge tone="info">Auto-drafted</Badge></div>
           <h1 className="gu mt-3 text-4xl font-extrabold tracking-tight md:text-5xl">{k.gu || k.label} <span className="text-muted-foreground">· {k.label}</span></h1>
           <p className="mt-3 max-w-3xl text-sm text-muted-foreground md:text-base">
-            Every new public mention of <b>{k.label}</b> found on news sites, YouTube, blogs and social posts is picked up automatically (every 15 minutes), summarised in Gujarati and turned into a branded Instagram post draft.
+            Every new public mention of <b>{k.label}</b> found on news sites, YouTube, blogs and social posts is picked up automatically (every 5 minutes), summarised in Gujarati and turned into a branded Instagram post draft.
             Drafts are never published without review. {stories.length} {stories.length === 1 ? 'story' : 'stories'} so far.
           </p>
         </div>
@@ -58,7 +58,7 @@ export default async function TagPage({ params }: P) {
               </article>
             ))}
           </div>
-        ) : <EmptyState title={`No ${k.label} mentions yet`}>The watcher checks again every 15 minutes; new mentions appear here automatically.</EmptyState>}
+        ) : <EmptyState title={`No ${k.label} mentions yet`}>The watcher checks again every 5 minutes; new mentions appear here automatically.</EmptyState>}
       </div>
     </PortalShell>
   );

@@ -1,10 +1,10 @@
 # Permanent public site: https://dippaun.github.io/at-this-time-news/
-# Every 15 min: restore state -> fetch news + Gemini summaries + images -> crawl the app into static HTML -> deploy to GitHub Pages.
+# Every 5 min (the GitHub Actions minimum): restore state -> fetch news + Gemini summaries + images -> crawl the app into static HTML -> deploy to GitHub Pages.
 # State: SQLite DB on the orphan `data` branch (dedupe, no re-spending Gemini quota); images/frames in the Actions cache.
 name: pages
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       keywords:
@@ -16,6 +16,7 @@ on:
     paths: ['app/**', 'components/**', 'lib/**', 'config/**', 'scripts/export-static.mjs', '.github/workflows/pages.yml']
 permissions:
   contents: write
+  actions: write   # lets the cycle dispatch anchor-reel.yml for Kalavad bulletin reels
   pages: write
   id-token: write
 concurrency: { group: pages-cycle, cancel-in-progress: false }
@@ -37,6 +38,7 @@ jobs:
       WATCH_MAX_PER_RUN: '6'
       WATCH_KEYWORDS_EXTRA: ${{ github.event.inputs.keywords || vars.WATCH_KEYWORDS_EXTRA || '' }}
       PORT: '3000'
+      GITHUB_TOKEN: ${{ github.token }}   # used only to sync/dispatch reels (never printed)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,7 +71,12 @@ jobs:
           for i in $(seq 1 30); do curl -sf -o /dev/null localhost:3000/at-this-time-news/api/health/ && break; sleep 2; done
           curl -s -m 900 -X POST "localhost:3000/at-this-time-news/api/cron/?wait=1" -H "Authorization: Bearer $CRON_SECRET" | head -c 3000; echo
           curl -s localhost:3000/at-this-time-news/api/health/; echo
+      - name: Anything new? (5-minute runs skip export + deploy when nothing changed; hourly pass always deploys)
+        id: decide
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ] || [ -f data/changed.flag ] || [ "$(date -u +%M)" -lt 5 ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "go=0" >> "$GITHUB_OUTPUT"; echo "No new Kalavad/portal content - skipping export and deploy"; fi
       - name: Export static site
+        if: steps.decide.outputs.go == '1'
         run: node scripts/export-static.mjs
       - name: Stop app, compact + save DB to data branch
         if: always()
@@ -84,11 +91,14 @@ jobs:
           git add -A && git commit -qm "state $(date -u +%FT%TZ)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
           du -sh data/app.db 2>/dev/null || ls -la /tmp/state
       - name: Save media cache
-        if: always()
+        if: always() && steps.decide.outputs.go == '1'
         uses: actions/cache/save@v4
         with: { path: "data/media\ndata/static-frames", key: 'media-${{ github.run_id }}' }
       - uses: actions/configure-pages@v5
+        if: steps.decide.outputs.go == '1'
       - uses: actions/upload-pages-artifact@v3
+        if: steps.decide.outputs.go == '1'
         with: { path: out }
       - id: deploy
+        if: steps.decide.outputs.go == '1'
         uses: actions/deploy-pages@v4

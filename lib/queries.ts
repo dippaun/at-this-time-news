@@ -1,4 +1,5 @@
 import { db } from './db';
+import { sectionOf } from './kalavad';
 import { loadKeywords, keywordByKey, mentions, isNoise, type Keyword } from './keywords';
 
 export type PostRow = {
@@ -123,7 +124,29 @@ export const watchKeywords = (): Keyword[] => loadKeywords();
 /** Stories that mention a watched keyword (tagged by the watcher, or matching an alias in title/summary). Only stories with a post (draft) and an image. */
 export function keywordFeed(wsId: number, key: string, limit = 60): Story[] {
   const k = keywordByKey(key);
+  if (k.key === 'kalavad') return kalavadStories(wsId, limit); // strict: only stories whose PRIMARY subject is Kalavad
   const rows = db().prepare(`${STORY_SELECT} WHERE i.ws_id=? AND i.processed != 3 AND ${HAS_IMG} AND p.id IS NOT NULL
     ORDER BY i.published_at DESC LIMIT 600`).all(wsId) as Story[];
   return rows.filter((r) => r.tag === k.key || (mentions(`${r.title} ${r.summary}`, k) && !isNoise(`${r.title} ${r.summary}`, k))).slice(0, limit);
+}
+
+// ---------- Kalavad edition ----------
+export type KStory = Story & { media: { images: string[]; videos: string[] }; section: string; villages: { en: string; gu: string }[]; yt: string; kplace: string; img_src: string };
+const YT = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/;
+/** Kalavad stories: tagged kalavad AND judged primary (kprimary=1), with a draft post and a verified image. Newest first. */
+export function kalavadStories(wsId: number, limit = 200): KStory[] {
+  const rows = db().prepare(`SELECT x.*, i2.media, i2.kplace, i2.image_src FROM (${STORY_SELECT} WHERE i.ws_id=? AND i.tag='kalavad' AND i.kprimary=1 AND i.processed != 3 AND p.id IS NOT NULL AND ${HAS_IMG}) x
+    JOIN items i2 ON i2.id=x.id ORDER BY x.published_at DESC LIMIT ?`).all(wsId, limit) as any[];
+  return rows.map((r) => {
+    let media = { images: [] as string[], videos: [] as string[] };
+    try { const m = JSON.parse(r.media || '{}'); media = { images: m.images || [], videos: m.videos || [] }; } catch { /* none */ }
+    const sec = sectionOf(`${r.title} ${r.summary}`);
+    return { ...r, media, section: sec.section, villages: sec.villages, kplace: r.kplace || '', img_src: r.image_src || '', yt: r.link.match(YT)?.[1] || (media.videos.map((v) => v.match(YT)?.[1]).find(Boolean) as string) || '' } as KStory;
+  });
+}
+
+/** Photos + videos read from the original article (cached on the item). */
+export function storyMedia(id: number): { images: string[]; videos: string[]; place: string } {
+  const r = db().prepare('SELECT media, kplace, place FROM items WHERE id=?').get(id) as any;
+  try { const m = JSON.parse(r?.media || '{}'); return { images: m.images || [], videos: m.videos || [], place: r?.kplace || r?.place || '' }; } catch { return { images: [], videos: [], place: '' }; }
 }

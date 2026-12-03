@@ -8,7 +8,8 @@ import { renderFrame, renderReelFrame, renderSlide, slideCount, FrameData } from
 import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
 import { refreshRates } from './mandi';
-import { runWatch } from './watch';
+import { runWatch, classifyKeyword, enrichItem } from './watch';
+import { syncReels, maybeTriggerReel } from './reels';
 import { loadKeywords } from './keywords';
 
 const g = globalThis as any;
@@ -80,9 +81,10 @@ function yardRates(p: any): RateSet | null {
 /** Brand settings for a post; keyword-watch drafts show the place (e.g. કાલાવડ) in the location pill. */
 export function settingsForPost(p: any, s: WorkspaceSettings): WorkspaceSettings {
   const k = p.tag ? loadKeywords().find((x) => x.key === p.tag) : null;
+  if (p.place && !k) return { ...s, location: p.place, cityTag: `#${String(p.place).replace(/\s+/g, '')}` };
   return k?.gu ? { ...s, location: k.gu, cityTag: `#${k.label.replace(/\s+/g, '')}` } : s;
 }
-export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.publisher, i.published_at, i.title, i.link, i.tag, i.via FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
+export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.publisher, i.published_at, i.title, i.link, i.tag, i.via, i.place FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
 
 export async function renderPost(postId: number): Promise<string> {
   const p = postWithItem(postId);
@@ -143,6 +145,10 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
     if (!real) { await new Promise((r) => setTimeout(r, 2500)); real = await resolveGoogleNews(it.link); }
     if (real) { it.link = real; d.prepare('UPDATE items SET link=? WHERE id=?').run(real, it.id); }
   }
+  if (it.tag) { // keyword-watch story: read the FULL page (text, original photos, video) and write the post from that
+    const art = await enrichItem(it);
+    if (art.text.length > (it.description || '').length) it.description = art.text.slice(0, 3500);
+  }
   if (!it.image_url || !it.description) {
     const e = await enrichFromPage(it.link);
     if (e.image && !it.image_url) it.image_url = e.image;
@@ -190,6 +196,7 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
     await refreshRates().catch((e) => log(wsId, 'warn', `Mandi refresh failed: ${e.message}`));
     const f = await fetchSources(wsId);
     await runWatch(wsId).catch((e) => log(wsId, 'warn', `Keyword watch failed: ${e.message}`));
+    const kc = await classifyKeyword(wsId).catch((e) => { log(wsId, 'warn', `Kalavad relevance check failed: ${e.message}`); return { relabelled: 0, dropped: 0 }; });
     // Only new items; agriculture first, industry second, Rajkot boost, then newest.
     const limit = Math.max(1, Math.min(30, ws!.settings.maxPerRun || 10));
     // Quota keeps the mix: ~50% agriculture, ~30% industry, rest Rajkot/general; unused slots roll over by priority.
@@ -200,7 +207,7 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
     const picks: any[] = [];
     const ids = () => picks.map((p) => p.id);
     // Keyword-watch mentions (e.g. Kalavad) are drafted first, newest first.
-    picks.push(...d.prepare("SELECT id, title FROM items WHERE ws_id=? AND processed=0 AND tag<>'' AND published_at > ? ORDER BY published_at DESC LIMIT ?").all(wsId, Date.now() - 30 * 86400e3, Number(process.env.WATCH_MAX_PER_RUN || 4)) as any[]);
+    picks.push(...d.prepare("SELECT id, title FROM items WHERE ws_id=? AND processed=0 AND tag<>'' AND kprimary=1 AND published_at > ? ORDER BY published_at DESC LIMIT ?").all(wsId, Date.now() - 45 * 86400e3, Number(process.env.WATCH_MAX_PER_RUN || 6)) as any[]);
     picks.push(...pick("AND focus='agri'", Math.ceil(limit * 0.5), ids()));
     picks.push(...pick("AND focus='industry'", Math.round(limit * 0.3), ids()));
     picks.push(...pick("AND focus NOT IN ('agri','industry')", limit - picks.length, ids()));
@@ -249,6 +256,12 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
       d.prepare('UPDATE items SET link=?, image_url=COALESCE(NULLIF(image_url,\'\'), ?), description=COALESCE(NULLIF(description,\'\'), ?) WHERE id=?').run(real, e.image || '', e.description || '', it.id);
       if (e.image) { d.prepare('UPDATE posts SET rev=rev+1 WHERE id=?').run(st.id); await renderPost(st.id); }
     }
+    // Kalavad bulletin reels: sync finished ones, trigger a new one when 4-5 fresh drafts are waiting.
+    const synced = await syncReels(wsId).catch(() => 0);
+    const reel = await maybeTriggerReel(wsId).catch((e) => ({ triggered: false, reason: String(e.message) }));
+    log(wsId, 'info', `Reel batching: ${reel.reason}`);
+    // Tell the workflow whether anything visible changed (it skips the export + deploy otherwise, except on the hourly pass).
+    if (made || upgraded || kc.relabelled || kc.dropped || synced || reel.triggered) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now()));
     d.prepare('UPDATE runs SET finished_at=?, fetched=?, new_items=?, posts=?, status=? WHERE id=?').run(Date.now(), f.fetched, f.added, made, 'ok', runId);
     log(wsId, 'success', `Pipeline finished: ${f.added} new stories, ${made} posts summarised + framed`);
     return { fetched: f.fetched, added: f.added, posts: made };

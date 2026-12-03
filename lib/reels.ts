@@ -1,0 +1,56 @@
+/** Kalavad bulletin reels: when enough new drafted stories pile up, ask the anchor-reel workflow for one reel; sync finished reels (GitHub Releases) into the portal. */
+import { db, log, kvGet, kvSet } from './db';
+import { fetchWithTimeout } from './fetcher';
+
+const REPO = process.env.GITHUB_REPOSITORY || 'dippaun/at-this-time-news';
+const BATCH_MIN = Number(process.env.REEL_BATCH_MIN || 4);
+const BATCH_MAX = Number(process.env.REEL_BATCH_MAX || 5);
+const CLAIM_MS = 4 * 3600e3; // a requested reel that never shows up releases its stories after this
+export type Reel = { tag: string; url: string; poster: string; story_ids: number[]; title: string; created_at: number };
+
+const gh = (path: string, init: RequestInit = {}) => fetchWithTimeout(`https://api.github.com/repos/${REPO}${path}`, 20000, {
+  ...init, headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'at-this-time-news', ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}), ...(init.headers || {}) } });
+
+/** Pull finished reels (releases tagged kalavad-reel-*) into the `reels` table and mark their stories as reeled. */
+export async function syncReels(wsId: number): Promise<number> {
+  const d = db(); let n = 0;
+  try {
+    const r = await gh('/releases?per_page=30');
+    if (!r.ok) return 0;
+    for (const rel of (await r.json()) as any[]) {
+      if (!String(rel.tag_name || '').startsWith('kalavad-reel-') || rel.draft) continue;
+      const mp4 = (rel.assets || []).find((a: any) => /\.mp4$/i.test(a.name)); if (!mp4) continue;
+      const jpg = (rel.assets || []).find((a: any) => /\.(jpe?g|png)$/i.test(a.name));
+      const ids = (String(rel.body || '').match(/stories:\s*([\d,\s]+)/i)?.[1] || '').split(/[,\s]+/).map(Number).filter(Boolean);
+      const info = d.prepare('INSERT OR IGNORE INTO reels (tag, url, poster, story_ids, title, created_at) VALUES (?,?,?,?,?,?)')
+        .run(rel.tag_name, mp4.browser_download_url, jpg?.browser_download_url || '', JSON.stringify(ids), String(rel.name || 'કાલાવડ સમાચાર બુલેટિન'), Date.parse(rel.published_at || rel.created_at) || Date.now());
+      if (info.changes) { n++; for (const id of ids) d.prepare("UPDATE items SET reel_state='done', reel_at=? WHERE id=? AND ws_id=?").run(Date.now(), id, wsId); }
+    }
+  } catch (e: any) { log(wsId, 'warn', `Reel sync failed: ${String(e.message).slice(0, 80)}`); }
+  if (n) log(wsId, 'success', `Synced ${n} new Kalavad reel(s)`);
+  return n;
+}
+
+/** When >= BATCH_MIN primary Kalavad drafts are not yet in a reel, trigger the anchor-reel workflow with explicit story ids. */
+export async function maybeTriggerReel(wsId: number): Promise<{ triggered: boolean; reason: string; ids?: number[] }> {
+  const d = db();
+  d.prepare("UPDATE items SET reel_state='' WHERE reel_state='requested' AND reel_at < ?").run(Date.now() - CLAIM_MS);
+  if (!process.env.GITHUB_TOKEN || process.env.REELS_DISABLED === '1') return { triggered: false, reason: 'no GITHUB_TOKEN (not running in CI) or disabled' };
+  if (d.prepare("SELECT 1 FROM items WHERE ws_id=? AND tag='kalavad' AND reel_state='requested' LIMIT 1").get(wsId)) return { triggered: false, reason: 'a reel is already being produced' };
+  const rows = d.prepare(`SELECT i.id FROM items i JOIN posts p ON p.item_id=i.id AND p.status != 'rejected' WHERE i.ws_id=? AND i.tag='kalavad' AND i.kprimary=1 AND COALESCE(i.reel_state,'')=''
+    AND i.image_url LIKE '/api/media/%' AND i.published_at > ? ORDER BY i.published_at DESC LIMIT ?`).all(wsId, Date.now() - 3 * 86400e3, BATCH_MAX) as { id: number }[];
+  if (rows.length < BATCH_MIN) return { triggered: false, reason: `${rows.length}/${BATCH_MIN} new stories waiting` };
+  const ids = rows.map((r) => r.id).reverse(); // oldest first = bulletin order
+  const tag = `kalavad-reel-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`;
+  const r = await gh('/actions/workflows/anchor-reel.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME || 'main', inputs: { stories: ids.join(','), tag } }) });
+  if (r.status !== 204) { log(wsId, 'warn', `Reel trigger failed: HTTP ${r.status} ${(await r.text()).slice(0, 120)}`); return { triggered: false, reason: `dispatch HTTP ${r.status}` }; }
+  d.prepare(`UPDATE items SET reel_state='requested', reel_at=? WHERE id IN (${ids.map(() => '?').join(',')})`).run(Date.now(), ...ids);
+  kvSet('kalavad_reel_last', JSON.stringify({ tag, ids, at: Date.now() }));
+  log(wsId, 'success', `Triggered Kalavad bulletin reel ${tag} for stories ${ids.join(',')}`);
+  return { triggered: true, reason: 'dispatched', ids };
+}
+
+export function kalavadReels(limit = 6): Reel[] {
+  return (db().prepare('SELECT * FROM reels ORDER BY created_at DESC LIMIT ?').all(limit) as any[]).map((r) => ({ ...r, story_ids: JSON.parse(r.story_ids || '[]') }));
+}
+export const reelStatus = () => ({ last: kvGet('kalavad_reel_last') });
