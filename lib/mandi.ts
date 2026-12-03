@@ -5,8 +5,11 @@
  *            works (per quintal → ÷5 for 20 kg). The public sample key is usually rate-limited, so this is best-effort.
  * Cached in mandi_rates and refreshed every few hours; when a day has no data the latest real date is shown.
  */
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { db, kvGet, kvSet, log } from './db';
 import { fetchWithTimeout } from './fetcher';
+const execFileP = promisify(execFile);
 
 const RAJKOT_URL = 'https://www.apmcrajkot.com/home/get_daily_rates';
 export const RAJKOT_PAGE = 'https://www.apmcrajkot.com/home/daily_rates';
@@ -114,19 +117,28 @@ async function kalawad(): Promise<SetIn[]> {
   ];
   let last = 'no-call';
   for (const url of urls) {
-    try {
-      const r = await fetchWithTimeout(url, 25000);
-      last = `HTTP ${r.status}`;
-      if (r.status === 429) { await new Promise((x) => setTimeout(x, 2000)); continue; }
-      if (!r.ok) continue;
-      const j: any = await r.json();
-      const sets = parseKalawad(j.records || []);
-      if (sets.length) return sets;
-      last = `${last}, ${((j.records || []).length)} records, 0 Kalawad after filter`;
-    } catch (e: any) { last = e?.name === 'AbortError' ? 'timeout' : String(e.message || e).slice(0, 80); }
+    const j = await govJson(url);
+    if (j.error) { last = j.error; if (j.error.includes('429')) await new Promise((x) => setTimeout(x, 2000)); continue; }
+    const sets = parseKalawad(j.records || []);
+    if (sets.length) return sets;
+    last = `${j.via || 'ok'}, ${(j.records || []).length} records, 0 Kalawad after filter`;
   }
   log(null, 'warn', `Kalavad mandi: no official Kalawad APMC rows (${last})`);
   return [];
+}
+
+/** data.gov.in often fails under Node fetch (undici "fetch failed") on GitHub runners; curl is reliable there. Never log the key. */
+async function govJson(url: string): Promise<any> {
+  try {
+    const r = await fetchWithTimeout(url, 20000);
+    if (r.ok) return { ...(await r.json()), via: `fetch HTTP ${r.status}` };
+    if (r.status !== 429) { /* fall through to curl */ } else return { error: `HTTP 429` };
+  } catch (e: any) { /* fall through to curl */ }
+  try {
+    const { stdout, stderr } = await execFileP('curl', ['-sS', '-m', '25', '-A', 'Mozilla/5.0', '-H', 'Accept: application/json', url], { maxBuffer: 8_000_000 });
+    const j = JSON.parse(String(stdout || '{}'));
+    return { ...j, via: 'curl' };
+  } catch (e: any) { return { error: `fetch+curl failed: ${String(e.message || e).replace(/api-key=[^&\s]+/g, 'api-key=…').slice(0, 100)}` }; }
 }
 
 export async function refreshRates(force = false) {
