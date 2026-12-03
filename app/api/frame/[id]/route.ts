@@ -1,5 +1,5 @@
 import { getWorkspace } from '@/lib/db';
-import { renderPost, settingsForPost, framePath, postWithItem, frameDataForPost, renderReelPng, normTpl, ratesForPost } from '@/lib/pipeline';
+import { renderPost, settingsForPost, framePath, postWithItem, frameDataForPost, renderReelPng, renderSlidePng, normTpl, ratesForPost } from '@/lib/pipeline';
 import { renderFrame } from '@/lib/render';
 import fs from 'fs';
 export const dynamic = 'force-dynamic';
@@ -9,6 +9,7 @@ type P = { params: Promise<{ id: string }> };
  * Public PNG of a post's frame.
  *  ?tpl=news|story|mandi  live preview with another template (not saved)
  *  ?format=reel           9:16 reel frame (1080x1920)
+ *  ?slide=1|2|3           carousel slide (1 cover with swipe hint, 2 summary, 3 APMC rates / key points)
  *  ?download=1            force download
  */
 export async function GET(req: Request, { params }: P) {
@@ -18,9 +19,11 @@ export async function GET(req: Request, { params }: P) {
   if (!p) return new Response('Not found', { status: 404 });
   const tpl = u.searchParams.get('tpl');
   const reel = u.searchParams.get('format') === 'reel';
+  const slide = Number(u.searchParams.get('slide') || 0);
   let png: Buffer;
   try {
     if (reel) png = await renderReelPng(p.id);
+    else if (slide >= 1 && slide <= 3) png = await renderSlidePng(p.id, slide);
     else if (tpl && normTpl(tpl) !== normTpl(p.template)) {
       const fd = await frameDataForPost(p);
       if (normTpl(tpl) === 'mandi') fd.rates = ratesForPost(p);

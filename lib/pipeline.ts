@@ -4,7 +4,7 @@ import { DATA_DIR, db, getWorkspace, log, latestRates, type RateSet, type Worksp
 import { fetchSources, enrichFromPage, resolveGoogleNews } from './fetcher';
 import { summarize, aiStatus, scrubSource } from './summarize';
 import { kvGet, kvSet } from './db';
-import { renderFrame, renderReelFrame, FrameData } from './render';
+import { renderFrame, renderReelFrame, renderSlide, slideCount, FrameData } from './render';
 import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
 import { refreshRates } from './mandi';
@@ -15,8 +15,10 @@ const g = globalThis as any;
 g.__gnsRunning = g.__gnsRunning || new Set<number>();
 const noEmoji = (s: string) => (s || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').trim();
 
-export function framePath(postId: number, rev: number) {
-  return path.join(DATA_DIR, 'frames', `${postId}-${rev}.png`);
+/** Bump when the frame design changes: busts server-side and static (Pages) frame caches. */
+export const DESIGN = 'v2';
+export function framePath(postId: number, rev: number, slide = 0) {
+  return path.join(DATA_DIR, 'frames', `${postId}-${rev}-${DESIGN}${slide ? `-s${slide}` : ''}.png`);
 }
 
 const MANDI_RE = /(યાર્ડ|apmc|એપીએમસી|mandi|મંડી|market yard|marketing yard|બજાર ભાવ|ભાવ|price|rate)/i;
@@ -63,8 +65,16 @@ export async function frameDataForPost(p: any): Promise<FrameData> {
     headline: noEmoji(p.headline), summary: noEmoji(p.summary), keywords: JSON.parse(p.keywords || '[]').map(noEmoji),
     category: p.category || 'Gujarat', focus: p.focus, publishedAt: p.published_at, image: await loadImageDataUri(p.image_url),
     lang: p.lang, rajkot: RAJKOT_RE.test(`${p.title} ${p.headline}`), reporter: p.reporter || '',
-    rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : null,
+    rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : yardRates(p),
+    tag: (p.tag && loadKeywords().find((x) => x.key === p.tag)?.gu) || '',
+    breaking: Date.now() - Number(p.published_at || 0) < 3 * 3600e3 && Number(p.score) >= 8,
   };
+}
+/** Official rates for an agri post only when it is about a yard we really have rates for (carousel slide 3). */
+function yardRates(p: any): RateSet | null {
+  if (p.focus !== 'agri') return null;
+  const y = yardIn(`${JSON.parse(p.flags || '{}').yard || ''} ${p.title || ''} ${p.headline || ''}`, officialYards());
+  return (y && latestRates(p.ws_id, y)) || null;
 }
 
 /** Brand settings for a post; keyword-watch drafts show the place (e.g. કાલાવડ) in the location pill. */
@@ -83,6 +93,23 @@ export async function renderPost(postId: number): Promise<string> {
   fs.writeFileSync(out, png);
   db().prepare('UPDATE posts SET image_path=? WHERE id=?').run(out, p.id);
   return out;
+}
+
+/** How many carousel slides a post has (1 = no carousel): cover + summary (+ rates / key points). */
+export function slidesForPost(p: any): number {
+  return slideCount({ summary: noEmoji(p.summary), rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : yardRates(p) } as any);
+}
+/** Carousel slide n as PNG (cached on disk per revision). */
+export async function renderSlidePng(postId: number, n: number): Promise<Buffer> {
+  const p = postWithItem(postId);
+  if (!p) throw new Error('post not found');
+  const f = framePath(p.id, p.rev, n);
+  if (fs.existsSync(f)) return fs.readFileSync(f);
+  const ws = getWorkspace(p.ws_id)!;
+  const png = await renderSlide(n, settingsForPost(p, ws.settings), await frameDataForPost(p));
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, png);
+  return png;
 }
 
 export async function renderReelPng(postId: number, transparentBand = false) {

@@ -57,12 +57,12 @@ for (const u of assets) {
       const f = path.join(DATA, 'media', path.basename(u));
       if (fs.existsSync(f)) { write(u, fs.readFileSync(f)); ok++; } else miss++;
     } else if (u.startsWith('/frames/')) {
-      const m = u.match(/\/frames\/(\d+)-(\d+)-[a-z0-9]+(-reel)?\.jpg$/);
+      const m = u.match(/\/frames\/(\d+)-(\d+)-[a-z0-9]+-v\d+(-reel|-s\d)?\.jpg$/);
       if (!m) continue;
       const cached = path.join(FRAME_CACHE, path.basename(u));
       keepFrames.add(path.basename(u));
       if (!fs.existsSync(cached)) {
-        const r = await get(`${BASE}/api/frame/${m[1]}${m[3] ? '?format=reel' : `?v=${m[2]}`}`);
+        const r = await get(`${BASE}/api/frame/${m[1]}${m[3] === '-reel' ? '?format=reel' : m[3] ? `?slide=${m[3].slice(2)}` : `?v=${m[2]}`}`);
         if (!r.ok) { miss++; continue; }
         toJpg(Buffer.from(await r.arrayBuffer()), cached);
       }

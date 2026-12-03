@@ -13,7 +13,7 @@ export const maxDuration = 120;
 
 /**
  * 9:16 brand reel (6s, 1080x1920): the story photo slowly zooms inside the middle band,
- * under the AT THIS TIME frame overlay (red headline header, sponsor strip, brand badge, app line).
+ * under the full-bleed AT THIS TIME overlay (brand mark, location pill, scrim, headline).
  */
 export async function POST(_: Request, { params }: P) {
   const g = await guard('editor'); if ('res' in g) return g.res;
@@ -21,7 +21,7 @@ export async function POST(_: Request, { params }: P) {
   const p = postWithItem(Number(id));
   if (!p) return Response.json({ error: 'not found' }, { status: 404 });
   const dir = path.join(DATA_DIR, 'frames');
-  const out = path.join(dir, `${p.id}-${p.rev}-reel.mp4`);
+  const out = path.join(dir, `${p.id}-${p.rev}-v2-reel.mp4`);
   if (!fs.existsSync(out)) {
     const hasPhoto = !!(await loadImageDataUri(p.image_url));
     const photo = mediaFile(p.image_url || '');
@@ -30,8 +30,8 @@ export async function POST(_: Request, { params }: P) {
       const overlay = path.join(dir, `${p.id}-${p.rev}-reel-overlay.png`);
       fs.writeFileSync(overlay, await renderReelPng(p.id, true));
       await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', photo, '-loop', '1', '-i', overlay, '-filter_complex',
-        `[0:v]scale=1296:${Math.round(height * 1.2)}:force_original_aspect_ratio=increase,crop=1296:${Math.round(height * 1.2)},zoompan=z='min(zoom+0.0009,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=180:s=1080x${height}:fps=30[v];` +
-        `[v]pad=1080:1920:0:${top}:color=white[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p`,
+        `[0:v]scale=1296:${Math.round(height * 1.2)}:force_original_aspect_ratio=increase,crop=1296:${Math.round(height * 1.2)},zoompan=z='min(zoom+0.0009,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=180:s=1080x${height}:fps=30[bg];` +
+        `[bg][1:v]overlay=0:${top}:shortest=1,format=yuv420p`,
         '-frames:v', '180', '-c:v', 'libx264', '-preset', 'veryfast', '-movflags', '+faststart', out], { timeout: 110000 });
     } else {
       const full = path.join(dir, `${p.id}-${p.rev}-reel.png`);
