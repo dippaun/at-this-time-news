@@ -1,0 +1,32 @@
+{
+ "note": "Fictional AI-generated presenter (FLUX.1-schnell, seed 11), not a real person. Landmarks in anchor-female-v2.png pixels (1024x1280): 5-point GFPGAN alignment, eye lids for procedural blinks, chin/neck pivot for head motion.",
+ "landmarks": "477.5,498.5,637.5,492.5,560,595,497.5,652.5,632.5,650",
+ "head_top": 164,
+ "face_x": 560,
+ "chin_y": 720,
+ "neck_pivot": [
+  560,
+  800
+ ],
+ "eyes": [
+  {
+   "cx": 478,
+   "x0": 432,
+   "x1": 528,
+   "up": 487,
+   "lo": 511,
+   "band": 21,
+   "liner": 10
+  },
+  {
+   "cx": 641,
+   "x0": 598,
+   "x1": 688,
+   "up": 485,
+   "lo": 508,
+   "band": 22,
+   "liner": 10
+  }
+ ],
+ "anchor_top_y": 880
+}

@@ -3,6 +3,8 @@
 
   python tools/anchor-reel/make_reel.py --story-id 4942 --out data/frames/4942-anchor.mp4
   python tools/anchor-reel/make_reel.py --job job.json --out reel.mp4     # explicit facts/photos
+  python tools/anchor-reel/make_reel.py --bulletin --out out/bulletin.mp4                 # daily bulletin, auto top 5
+  python tools/anchor-reel/make_reel.py --bulletin --stories 4487,4486,4968 --out b.mp4  # bulletin of these story ids (in this order)
 
 Steps: Gujarati anchor script (Gemini, facts only; extractive fallback) -> TTS (ElevenLabs if
 ELEVENLABS_API_KEY else edge-tts) -> Wav2Lip lip-sync on the fictional anchor portrait -> GFPGAN face
@@ -89,8 +91,18 @@ def main():
     ap.add_argument('--script', help='use this Gujarati script text file instead of generating one')
     ap.add_argument('--anchor', default=os.path.join(HERE, 'assets', 'anchor-female.png'))
     ap.add_argument('--work', default=None); ap.add_argument('--stills', default='')
+    ap.add_argument('--bulletin', action='store_true', help='daily multi-story bulletin (70-100 s): bumper, greeting, N stories, outro')
+    ap.add_argument('--stories', default='', help='with --bulletin: comma separated story ids (site /story/<id>/), in bulletin order')
+    ap.add_argument('--count', type=int, default=5, help='with --bulletin and no --stories: how many top stories to auto-pick')
     a = ap.parse_args()
     if os.environ.get('ANCHOR_REEL', '1') in ('0', 'false', 'off'): sys.exit('ANCHOR_REEL is off')
+    if a.bulletin:
+        import bulletin
+        ids = [int(x) for x in re.split(r'[,\s]+', a.stories) if x.strip()]
+        res = bulletin.run(ids or None, a.count, a.out, a.anchor if a.anchor != ap.get_default('anchor') else None,
+                           [float(x) for x in a.stills.split(',') if x], a.work)
+        print(json.dumps(res, ensure_ascii=False)); return
+    if not (a.story_id or a.job): ap.error('--story-id, --job or --bulletin is required')
     t0 = time.time()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     f = json.load(open(a.job, encoding='utf8')) if a.job else from_db(a.story_id)

@@ -1,0 +1,352 @@
+"""Compose the daily AI-anchor bulletin (1080x1920, 30 fps).
+Timeline: animated brand bumper -> greeting -> N story segments (counter, tab, lower third, photo Ken Burns,
+captions, wipe transitions) -> outro with handle. Ticker throughout. Anchor gets procedural blinks,
+neck-pivot head motion driven by speech energy, and breathing.
+usage: bulletin_compose.py job.json
+"""
+import json, sys, os, math, subprocess, time, wave
+import numpy as np, cv2
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+J = json.load(open(sys.argv[1], encoding='utf8'))
+HERE = os.path.dirname(os.path.abspath(__file__)); FONTS = os.path.join(HERE, '..', '..', 'public', 'fonts')
+W, H, FPS = 1080, 1920, 30
+RED = (227, 30, 36); GREEN = (22, 163, 74); INK = (10, 13, 20); WHITE = (255, 255, 255); NAVY = (12, 20, 44)
+GU = lambda w, s: ImageFont.truetype(os.path.join(FONTS, f'HindVadodara-{w}.ttf'), s, layout_engine=ImageFont.Layout.RAQM)
+LAT = lambda s, w='Black': ImageFont.truetype(os.path.join(FONTS, f'NotoSans-{w}.ttf'), s)
+BUMP = J.get('bumper_sec', 3.6); OFF = BUMP
+TL = J['timeline']                       # [{name,start,dur,sentences:[{t,d,text}]}] in voice time
+stories = J['stories']; NS = len(stories)
+total = OFF + TL[-1]['start'] + TL[-1]['dur'] + 1.2
+N = int(total * FPS)
+if J.get('max_sec'): N = min(N, int(J['max_sec'] * FPS))
+rng = np.random.default_rng(11)
+acc = lambda s: GREEN if s.get('accent') == 'agri' else RED
+
+# ---------------- layout constants ----------------
+PX, PY, PW, PH = 36, 176, 1008, 690
+LY = 1452; TH = 70
+
+def cover(im, w, h):
+    s = max(w / im.width, h / im.height); im = im.resize((int(im.width * s + .5), int(im.height * s + .5)), Image.LANCZOS)
+    x = (im.width - w) // 2; y = (im.height - h) // 2; return im.crop((x, y, x + w, y + h))
+
+# ---------------- backdrop ----------------
+def backdrop():
+    yy = np.linspace(0, 1, H)[:, None, None]; xx = np.linspace(-1, 1, W)[None, :, None]
+    base = (np.array([10, 16, 36]) * (1 - yy) + np.array([6, 10, 22]) * yy) * np.ones((1, W, 1))
+    glow = np.exp(-((xx * 1.0) ** 2 + ((yy - 0.66) * 2.4) ** 2)) * np.array([30, 70, 150])
+    img = base + glow
+    # faint studio light streaks
+    for k in range(7):
+        x0 = int(W * (k + 0.5) / 7); cv2.line(img, (x0, 900), (x0 + 40, H), (40, 60, 110), 2)
+    img = cv2.GaussianBlur(img.astype(np.float32), (0, 0), 3)
+    return np.clip(img, 0, 255).astype(np.float32)
+BG = backdrop()
+
+# ---------------- photos ----------------
+PH_NP = []
+for s in stories:
+    im = Image.open(s['photo']).convert('RGB')
+    if s.get('crop'): c = s['crop']; im = im.crop((int(c[0] * im.width), int(c[1] * im.height), int(c[2] * im.width), int(c[3] * im.height)))
+    if im.width < 1300: im = im.resize((int(im.width * 1300 / im.width), int(im.height * 1300 / im.width)), Image.LANCZOS)
+    PH_NP.append(np.asarray(im, np.float32))
+def ken_burns(k, u):
+    """u in [0,1] progress inside segment k."""
+    im = PH_NP[k]; ih, iw = im.shape[:2]; base = max(PW / iw, PH / ih)
+    mode = k % 3; e = 0.5 - 0.5 * math.cos(math.pi * min(1, max(0, u)))
+    if mode == 0: z, fx, fy = 1.04 + 0.14 * e, 0.5, 0.5
+    elif mode == 1: z, fx, fy = 1.16, 0.25 + 0.5 * e, 0.5
+    else: z, fx, fy = 1.18 - 0.14 * e, 0.5, 0.42 + 0.16 * e
+    s = base * z; cw, ch = PW / s, PH / s
+    x0 = (iw - cw) * fx; y0 = (ih - ch) * fy
+    M = np.array([[s, 0, -x0 * s], [0, s, -y0 * s]], np.float32)
+    return cv2.warpAffine(im, M, (PW, PH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+rm = Image.new('L', (PW, PH), 0); ImageDraw.Draw(rm).rounded_rectangle((0, 0, PW - 1, PH - 1), 30, fill=255)
+RMASK = np.asarray(rm, np.float32)[..., None] / 255
+SCRIM = np.ones((PH, 1, 1), np.float32); a0 = int(PH * 0.5); SCRIM[a0:, 0, 0] = np.linspace(1, 0.3, PH - a0)
+
+# title cards for greeting / outro windows
+def card(title, sub, sub2=''):
+    im = Image.new('RGB', (PW, PH), NAVY); d = ImageDraw.Draw(im)
+    for k in range(-PH, PW, 46): d.line([(k, PH), (k + PH, 0)], fill=(18, 28, 60), width=14)
+    d.rectangle((0, PH - 16, PW, PH), fill=RED)
+    d.rounded_rectangle((PW // 2 - 60, 150, PW // 2 + 60, 270), 30, fill=RED)
+    d.polygon([(PW // 2 - 32, 190), (PW // 2 - 6, 190), (PW // 2 + 22, 170), (PW // 2 + 22, 250), (PW // 2 - 6, 230), (PW // 2 - 32, 230)], fill=WHITE)
+    f1 = GU('Bold', 74); tw = d.textlength(title, font=f1); d.text(((PW - tw) / 2, 320), title, font=f1, fill=WHITE)
+    f2 = GU('SemiBold', 38); tw = d.textlength(sub, font=f2); d.text(((PW - tw) / 2, 430), sub, font=f2, fill=(255, 255, 255, 220))
+    if sub2: f3 = LAT(40, 'Bold'); tw = d.textlength(sub2, font=f3); d.text(((PW - tw) / 2, 500), sub2, font=f3, fill=(255, 200, 200))
+    return np.asarray(im, np.float32)
+CARD_G = card('આજના મુખ્ય સમાચાર', J['date_gu'], f'{NS} TOP STORIES')
+CARD_O = card('AT THIS TIME', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_jasdan'))
+
+# ---------------- anchor ----------------
+A = J['anchor']; cap = cv2.VideoCapture(A['video']); AF = cap.get(5); AW = int(cap.get(3)); AH = int(cap.get(4))
+MATTE = cv2.resize(np.asarray(Image.open(A['matte']).convert('L'), np.float32) / 255, (AW, AH))
+TOPY = J.get('anchor_top_y', 880); SC = (H - TOPY) / (AH - A['head_top'])
+aw, ah = int(AW * SC), int(AH * SC); AX = int(W / 2 - A['face_x'] * SC); AY = H - ah
+# speech energy envelope (for head motion), sampled at FPS on the voice timeline
+def envelope(path):
+    w = wave.open(path); sr = w.getframerate(); a = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+    hop = sr // FPS; n = len(a) // hop; e = np.sqrt((a[:n * hop].reshape(n, hop) ** 2).mean(1))
+    e = np.convolve(e, np.ones(9) / 9, 'same'); return e / (e.max() + 1e-9)
+ENV = envelope(J['voice'])
+# blink schedule (seconds on output timeline)
+blinks = []; t = OFF + 1.2
+while t < total: blinks.append(t); t += rng.uniform(2.6, 5.2)
+BL = [0.35, 0.8, 1.0, 0.85, 0.5, 0.18]
+def blink_amt(tsec):
+    for b in blinks:
+        k = int((tsec - b) * FPS)
+        if 0 <= k < len(BL): return BL[k]
+    return 0.0
+EYES = A['eyes']   # [{cx, x0, x1, up, lo}]
+def blink(fr, amt):
+    """Procedural blink. Per column, the liner/lash strip just above the lash line ('up') slides down
+    rigidly to the closing edge while the thin lid skin above it (up-band .. up-liner) stretches to fill."""
+    if amt <= 0: return fr
+    for e in EYES:
+        x0, x1 = int(e['x0']) - 8, int(e['x1']) + 8; up, lo = e['up'], e['lo']
+        band, ln = e.get('band', 24), e.get('liner', 11)
+        top = up - band
+        y0, y1 = int(top - 1), int(lo + 6)
+        gx, gy = np.meshgrid(np.arange(x0, x1, dtype=np.float32), np.arange(y0, y1, dtype=np.float32))
+        hw = (e['x1'] - e['x0']) / 2 + 6; w = np.clip(1 - ((gx - e['cx']) / hw) ** 2, 0, 1) ** 0.6
+        shift = amt * w * (lo - up + 1)
+        close = up + shift
+        # piecewise map target y -> source y
+        skin_t = np.clip((gy - top) / np.maximum(close - ln - top, 1e-3), 0, 1)
+        src_skin = top + skin_t * (up - ln - top)
+        src_liner = gy - shift
+        src_y = np.where(gy < top, gy, np.where(gy < close - ln, src_skin, np.where(gy <= close, src_liner, gy)))
+        roi = cv2.remap(fr, gx, src_y.astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        soft = cv2.GaussianBlur(roi, (0, 0), sigmaX=1.8, sigmaY=0.8)
+        k = (np.clip((close - ln - gy) / 3, 0, 1) * np.clip((gy - top) / 3, 0, 1) * amt)[..., None]
+        fr[y0:y1, x0:x1] = roi * (1 - k) + soft * k
+    return fr
+PIV = A['neck_pivot']; CHIN = A['chin_y']
+gyA, gxA = np.mgrid[0:AH, 0:AW].astype(np.float32)
+WHEAD = np.clip((CHIN + 140 - gyA) / 200, 0, 1).astype(np.float32)   # 1 on head, fades to 0 at shoulders
+def head_motion(img, mat, tsec, i_voice):
+    e = ENV[min(len(ENV) - 1, max(0, i_voice))] if i_voice >= 0 else 0
+    ang = 1.1 * math.sin(tsec * 0.9) + 0.6 * math.sin(tsec * 2.3 + 1) * e        # degrees
+    dy = 3.0 * math.sin(tsec * 1.7) * e + 1.5 * math.sin(tsec * 0.6)           # nod
+    dx = 2.0 * math.sin(tsec * 0.7 + 2)
+    th = math.radians(ang) * WHEAD; c, s = np.cos(th), np.sin(th)
+    X = gxA - PIV[0] - dx * WHEAD; Y = gyA - PIV[1] - dy * WHEAD
+    mx = (c * X + s * Y + PIV[0]).astype(np.float32); my = (-s * X + c * Y + PIV[1]).astype(np.float32)
+    return (cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE),
+            cv2.remap(mat, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0))
+_last = [None, -1]
+def anchor_src(i_voice):
+    want = max(0, int(i_voice / FPS * AF))
+    while _last[1] < want or _last[0] is None:
+        ok, fr = cap.read()
+        if not ok: break
+        _last[0] = fr; _last[1] += 1
+    return cv2.cvtColor(_last[0], cv2.COLOR_BGR2RGB).astype(np.float32)
+
+# ---------------- static overlays ----------------
+def text_w(d, t, f): return d.textlength(t, font=f)
+top = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(top)
+for y in range(170): d.line([(0, y), (W, y)], fill=(0, 0, 0, int(140 * (1 - y / 170))))
+d.rounded_rectangle((44, 52, 120, 128), 20, fill=RED)
+d.polygon([(64, 80), (84, 80), (102, 66), (102, 116), (84, 102), (64, 102)], fill=WHITE)
+d.text((136, 54), 'AT THIS TIME', font=LAT(36), fill=WHITE)
+d.rounded_rectangle((136, 106, 168, 111), 3, fill=RED); d.text((178, 99), 'M E D I A', font=LAT(18, 'Bold'), fill=(255, 255, 255, 200))
+d.rounded_rectangle((PX - 2, PY - 2, PX + PW + 1, PY + PH + 1), 32, outline=(255, 255, 255, 70), width=2)
+TOP = np.asarray(top, np.float32)
+# per-story overlays: counter chip, location pill, tab + lower third
+def story_layers(k):
+    s = stories[k]; c = acc(s)
+    win = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(win)
+    pf = GU('SemiBold', 30); loc = s['location']; lw = text_w(d, loc, pf)
+    d.rounded_rectangle((PX + 24, PY + 24, PX + 24 + lw + 74, PY + 80), 28, fill=(10, 13, 20, 175))
+    d.ellipse((PX + 42, PY + 40, PX + 62, PY + 60), fill=c); d.ellipse((PX + 48, PY + 46, PX + 56, PY + 54), fill=WHITE)
+    d.text((PX + 74, PY + 26), loc, font=pf, fill=WHITE)
+    cf = LAT(34); ct = f'{k + 1}/{NS}'; cw = text_w(d, ct, cf)
+    d.rounded_rectangle((W - 44 - cw - 40, 62, W - 44, 118), 28, fill=c); d.text((W - 44 - cw - 20, 64), ct, font=cf, fill=WHITE)
+    lt = Image.new('RGBA', (W, 220), (0, 0, 0, 0)); d2 = ImageDraw.Draw(lt)
+    hf = GU('Bold', 46); words = s['headline'].split(); lines = []; cur = ''
+    for w_ in words:
+        t_ = (cur + ' ' + w_).strip()
+        if d2.textlength(t_, font=hf) <= W - 120: cur = t_
+        else: lines.append(cur); cur = w_
+    lines.append(cur); lines = lines[:2]
+    bh = 34 + len(lines) * 60
+    tf = GU('Bold', 30); tab = s['tag']; tbw = d2.textlength(tab, font=tf)
+    d2.rectangle((0, 0, tbw + 60, 48), fill=WHITE); d2.text((30, 1), tab, font=tf, fill=c)
+    d2.rectangle((0, 48, W, 48 + bh), fill=c + (245,)); d2.rectangle((0, 48, 12, 48 + bh), fill=WHITE)
+    for j, l in enumerate(lines): d2.text((44, 48 + 8 + j * 60), l, font=hf, fill=WHITE)
+    return np.asarray(win, np.float32), np.asarray(lt, np.float32), bh
+SL = [story_layers(k) for k in range(NS)]
+# ticker
+tkf = GU('SemiBold', 34); _m = ImageDraw.Draw(Image.new('L', (1, 1))); GAP = 70  # items separated by drawn red dots (fonts lack ●)
+tkw = int(sum(_m.textlength(t, font=tkf) + GAP for t in J['ticker'])) + 1
+ts = Image.new('RGBA', (tkw * 2 + W, TH), (255, 255, 255, 250)); td = ImageDraw.Draw(ts)
+for o in (0, tkw, 2 * tkw):
+    x = o
+    for t in J['ticker']:
+        td.text((x, 9), t, font=tkf, fill=INK); x += _m.textlength(t, font=tkf)
+        td.ellipse((x + GAP / 2 - 7, TH / 2 - 7, x + GAP / 2 + 7, TH / 2 + 7), fill=RED); x += GAP
+TS = np.asarray(ts, np.float32)
+lab = Image.new('RGBA', (250, TH), INK + (255,)); ld = ImageDraw.Draw(lab); ld.text((22, 9), 'અપડેટ', font=GU('Bold', 34), fill=WHITE)
+ld.polygon([(218, 0), (250, TH // 2), (218, TH)], fill=RED); LAB = np.asarray(lab, np.float32)
+# captions
+cf = GU('Bold', 54)
+def chunks_for(sent):
+    words = sent['text'].split(); n = len(words); per = 4 if n > 6 else n
+    groups = [' '.join(words[k:k + per]) for k in range(0, n, per)]
+    tot = sum(len(g) for g in groups); t = sent['t']; out = []
+    for g in groups:
+        dd = sent['d'] * len(g) / tot; out.append((OFF + t, OFF + t + dd, g)); t += dd
+    return out
+CH = [c for seg in TL for s in seg['sentences'] for c in chunks_for(s)]
+_cc = {}
+def caption(text):
+    if text in _cc: return _cc[text]
+    im = Image.new('RGBA', (PW - 40, 170), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    words = text.split(); lines = []; cur = ''
+    for w_ in words:
+        t_ = (cur + ' ' + w_).strip()
+        if d.textlength(t_, font=cf) <= PW - 100: cur = t_
+        else: lines.append(cur); cur = w_
+    lines.append(cur)
+    for j, l in enumerate(lines[:2]):
+        lw = d.textlength(l, font=cf); d.text(((PW - 40 - lw) / 2, 6 + j * 76), l, font=cf, fill=WHITE, stroke_width=5, stroke_fill=(0, 0, 0, 235))
+    _cc[text] = (np.asarray(im, np.float32), min(2, len(lines))); return _cc[text]
+
+def over(dst, src, x, y, alpha=1.0):
+    h, w = src.shape[:2]; x0, y0 = max(0, x), max(0, y); x1, y1 = min(W, x + w), min(H, y + h)
+    if x1 <= x0 or y1 <= y0: return
+    s = src[y0 - y:y1 - y, x0 - x:x1 - x]; a = s[..., 3:4] / 255 * alpha
+    dst[y0:y1, x0:x1] = dst[y0:y1, x0:x1] * (1 - a) + s[..., :3] * a
+
+# ---------------- bumper ----------------
+def bumper(i):
+    tb = i / FPS; im = Image.new('RGB', (W, H), NAVY); d = ImageDraw.Draw(im)
+    e = lambda a, b: min(1, max(0, (tb - a) / (b - a)))
+    ease = lambda x: 1 - (1 - x) ** 3
+    for k in range(-H, W + H, 90):   # moving diagonal texture
+        o = int(tb * 120) % 90; d.line([(k + o, H), (k + o + H, 0)], fill=(16, 26, 56), width=22)
+    # red slabs sweep in
+    p = ease(e(0.0, 0.55)); d.polygon([(-200 + (W + 400) * p - 900, 700), (-200 + (W + 400) * p, 700), (-200 + (W + 400) * p - 140, 1220), (-200 + (W + 400) * p - 1040, 1220)], fill=RED)
+    p2 = ease(e(0.15, 0.7)); x = W + 200 - (W + 400) * p2; d.polygon([(x, 1230), (x + 1100, 1230), (x + 1060, 1290), (x - 40, 1290)], fill=WHITE)
+    # logo tile scale-in
+    s = ease(e(0.45, 0.95)); T = int(170 * s)
+    if T > 4:
+        cx, cy = W // 2, 470; d.rounded_rectangle((cx - T // 2, cy - T // 2, cx + T // 2, cy + T // 2), int(T * 0.24), fill=RED, outline=WHITE, width=max(1, int(6 * s)))
+        k = T / 170; pts = [(-45, -22), (-5, -22), (40, -55), (40, 55), (-5, 22), (-45, 22)]
+        d.polygon([(cx + px * k, cy + py * k) for px, py in pts], fill=WHITE)
+    # wordmark
+    a = ease(e(0.75, 1.25)); f = LAT(96); t1 = 'AT THIS TIME'; tw = d.textlength(t1, font=f)
+    d.text(((W - tw) / 2 + (1 - a) * 80, 600), t1, font=f, fill=WHITE)
+    f2 = LAT(34, 'Bold'); t2 = 'M  E  D  I  A'; tw2 = d.textlength(t2, font=f2)
+    if a > 0: d.text(((W - tw2) / 2, 722), t2, font=f2, fill=(255, 210, 210))
+    # title on red slab
+    b = ease(e(1.05, 1.6)); f3 = GU('Bold', 92); t3 = 'આજના મુખ્ય સમાચાર'; tw3 = d.textlength(t3, font=f3)
+    if b > 0: d.text(((W - tw3) / 2, 860 + (1 - b) * 60), t3, font=f3, fill=WHITE)
+    c = ease(e(1.4, 1.9)); f4 = GU('SemiBold', 44); t4 = J['date_gu']; tw4 = d.textlength(t4, font=f4)
+    if c > 0: d.text(((W - tw4) / 2, 1110), t4, font=f4, fill=(255, 255, 255))
+    arr = np.asarray(im, np.float32)
+    # light sweep
+    sx = int((tb - 1.6) / 0.8 * (W + 600)) - 300
+    if 0 < tb - 1.6 < 0.8:
+        xs = np.arange(W)[None, :]; glow = np.exp(-((xs - sx) / 90.0) ** 2)[..., None] * 70
+        arr = np.clip(arr + glow, 0, 255)
+    # exit wipe (red band)
+    w_ = e(BUMP - 0.45, BUMP)
+    if w_ > 0:
+        x = int(-W * 1.4 + w_ * W * 2.8); pts = np.array([[x, 0], [x + 700, 0], [x + 300, H], [x - 400, H]], np.int32)
+        cv2.fillPoly(arr, [pts], RED)
+    return arr
+
+# ---------------- segment lookup ----------------
+SEG = [(OFF + s['start'], OFF + s['start'] + s['dur'], s['name']) for s in TL]
+story_starts = [OFF + s['start'] for s in TL if s['name'].startswith('s')]
+def window_state(tsec):
+    """which window content: ('card_g'|'card_o'|k) and progress."""
+    names = [s['name'] for s in TL]
+    cur = None
+    for j, s in enumerate(TL):
+        st = OFF + s['start'] - (0.25 if j else 0)
+        if tsec >= st: cur = j
+    if cur is None: cur = 0
+    s = TL[cur]; nm = s['name']
+    end = OFF + (TL[cur + 1]['start'] if cur + 1 < len(TL) else s['start'] + s['dur'] + 1.2)
+    u = (tsec - (OFF + s['start'] - 0.25)) / max(0.1, end - (OFF + s['start'] - 0.25))
+    if nm == 'greet': return 'g', u, None
+    if nm == 'outro': return 'o', u, None
+    return int(nm[1:]) - 1, u, OFF + s['start']
+
+# ---------------- render ----------------
+proc = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
+                         '-i', J['audio'], '-map', '0:v', '-map', '1:a', '-shortest', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19',
+                         '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '192k', J['out']], stdin=subprocess.PIPE)
+stills = {int(t * FPS) for t in J.get('stills', [])}
+t0 = time.time()
+for i in range(N):
+    tsec = i / FPS
+    if tsec < BUMP - 0.45:
+        out = bumper(i)
+    else:
+        fr = BG.copy()
+        state, u, sstart = window_state(tsec)
+        if state == 'g': win = CARD_G
+        elif state == 'o': win = CARD_O
+        else: win = ken_burns(state, u) * SCRIM
+        fr[PY:PY + PH, PX:PX + PW] = fr[PY:PY + PH, PX:PX + PW] * (1 - RMASK) + win * RMASK
+        # transition wipe across window around each story start
+        for ss in story_starts + [OFF + TL[-1]['start']]:
+            q = (tsec - (ss - 0.45)) / 0.5
+            if 0 <= q <= 1:
+                x = int(PX - 500 + q * (PW + 900)); pts = np.array([[x, PY], [x + 260, PY], [x + 60, PY + PH], [x - 200, PY + PH]], np.int32)
+                m = np.zeros((H, W), np.uint8); cv2.fillPoly(m, [pts], 1); m[:PY] = 0; m[PY + PH:] = 0
+                fr[m > 0] = RED
+                pts2 = pts + np.array([[-60, 0]] * 4, np.int32); m2 = np.zeros((H, W), np.uint8); cv2.fillPoly(m2, [pts2], 1); m2[:PY] = 0; m2[PY + PH:] = 0
+                fr[(m2 > 0) & (m == 0)] = WHITE
+        # captions
+        for a_, b_, tx in CH:
+            if a_ <= tsec < b_:
+                ci, nl = caption(tx); over(fr, ci, PX + 20, PY + PH - 26 - (nl * 76 + 14)); break
+        # anchor
+        iv = int((tsec - OFF) * FPS)
+        src = anchor_src(max(0, iv))
+        src = blink(src.copy(), blink_amt(tsec))
+        img, mat = head_motion(src, MATTE, tsec, iv)
+        br = 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2)
+        aw2, ah2 = int(aw * br), int(ah * br)
+        img = cv2.resize(img, (aw2, ah2), interpolation=cv2.INTER_AREA); mat = cv2.resize(mat, (aw2, ah2))[..., None]
+        ax, ay = AX - (aw2 - aw) // 2, H - ah2
+        x0, x1 = max(0, ax), min(W, ax + aw2); sx = x0 - ax
+        fr[ay:ay + ah2, x0:x1] = fr[ay:ay + ah2, x0:x1] * (1 - mat[:, sx:sx + x1 - x0]) + img[:, sx:sx + x1 - x0] * mat[:, sx:sx + x1 - x0]
+        a = TOP[..., 3:4] / 255; fr = fr * (1 - a) + TOP[..., :3] * a
+        # story overlays with slide-in
+        if isinstance(state, int):
+            win_l, lt_l, bh = SL[state]
+            a = win_l[..., 3:4] / 255; fr = fr * (1 - a) + win_l[..., :3] * a
+            p = min(1, max(0, (tsec - sstart + 0.1) / 0.45)); p = 1 - (1 - p) ** 3
+            over(fr, lt_l, int(-W * (1 - p)), LY - 48)
+            ty = LY + bh
+        else:
+            # brand strip in place of lower third during greeting / outro
+            ty = LY + 94
+            strip = np.zeros((94 + 48, W, 4), np.float32); strip[48:, :, :3] = RED; strip[48:, :, 3] = 245
+            over(fr, strip, 0, LY - 48)
+            if not hasattr(sys, '_gl'):
+                gi = Image.new('RGBA', (W, 94), (0, 0, 0, 0)); gd = ImageDraw.Draw(gi)
+                gd.text((44, 12), 'AT THIS TIME · આજના મુખ્ય સમાચાર', font=GU('Bold', 46), fill=WHITE); sys._gl = np.asarray(gi, np.float32)
+            over(fr, sys._gl, 0, LY)
+        off = int((tsec - BUMP) * 120) % tkw
+        over(fr, TS[:, off:off + W], 0, ty); over(fr, LAB, 0, ty)
+        out = fr
+        # bumper exit wipe continues over first frames
+        if tsec < BUMP:
+            b = bumper(i); w_ = (tsec - (BUMP - 0.45)) / 0.45
+            x = int(-W * 1.4 + w_ * W * 2.8)
+            m = np.zeros((H, W), np.float32); cv2.fillPoly(m, [np.array([[x + 700, 0], [W * 3, 0], [W * 3, H], [x + 300, H]], np.int32)], 1)
+            out = b * m[..., None] + fr * (1 - m[..., None])
+    o8 = np.clip(out, 0, 255).astype(np.uint8)
+    if i in stills: Image.fromarray(o8).save(J['stills_prefix'] + f'{tsec:05.1f}s.jpg', quality=92)
+    proc.stdin.write(o8.tobytes())
+    if i % 300 == 0: print(i, N, round(time.time() - t0, 1), flush=True)
+proc.stdin.close(); proc.wait(); print('done', N, 'frames', round(time.time() - t0, 1), 's')

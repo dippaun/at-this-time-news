@@ -1,0 +1,309 @@
+"""Daily AI-anchor bulletin: pick stories, write fact-checked scripts, voice, lip-sync and compose.
+
+Used by make_reel.py --bulletin [--stories id1,id2,...] [--count 5].
+Rules baked in:
+  * real publisher photos only (items.image_src='publisher', cached under /api/media/)
+  * no crime / sexual-violence / suicide stories
+  * a story is labelled Kalavad only when Kalavad is the PRIMARY subject (items.kprimary=1 when the watcher
+    has judged it, else headline/lead heuristic); passing mentions get their own district/place
+  * every spoken line must carry a verbatim quote from the original article; lines whose quote is not
+    found in the article are dropped, and a fact-check table is written next to the MP4
+  * the news source is never named (script is filtered; on-screen text comes from our own headline)
+"""
+import os, re, sys, json, time, html, sqlite3, datetime, subprocess, urllib.request, shutil, wave
+import numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
+sys.path.insert(0, HERE)
+import tts
+
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+GREET = ['નમસ્કાર, એટ ધીસ ટાઈમ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ આજના મુખ્ય સમાચાર.']
+OUTRO = ['આ હતા આજના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ, જસદણ.']
+SOURCES = (r'(divya ?bhaskar|sandesh|gujarat ?samachar|gujarati ?jagran|jagran|etv|akila|abp|asmita|tv9|news18|zee|times of india|\btoi\b|'
+           r'dd news|gstv|vtv|bhaskar|morbi ?update|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|અકિલા|જાગરણ|ઈટીવી|ભાસ્કર)')
+SENSITIVE = (r'(દુષ્કર્મ|બળાત્કાર|છેડતી|અડપલાં|પોક્સો|pocso|rape|molest|sexual|આપઘાત|આત્મહત્યા|suicide|હત્યા|murder|ખૂન|લાશ|મૃતદેહ|'
+             r'અકસ્માત|accident|ગાંજો|ગાંજા|ડ્રગ્સ|drugs|દારૂ|liquor|ધરપકડ|arrest|આરોપી|accused|ફરિયાદ|ચોરી|theft|લૂંટ|robbery|'
+             r'અપહરણ|kidnap|પરિણીતા|પ્રેમ|affair|crime)')
+LOCAL = r'(રાજકોટ|જસદણ|ગોંડલ|ધોરાજી|જેતપુર|ઉપલેટા|વીંછિયા|આટકોટ|કોટડા|લોધિકા|પડધરી|મોરબી|જામનગર|કાલાવડ|અમરેલી|સૌરાષ્ટ્ર|Rajkot|Jasdan|Gondal|Morbi|Jamnagar|Kalavad)'
+TAG_GU = {'Agriculture': 'ખેતી', 'Industry': 'ઉદ્યોગ', 'Business': 'વેપાર', 'Gujarat': 'ગુજરાત', 'Politics': 'રાજકારણ',
+          'Weather': 'હવામાન', 'Health': 'આરોગ્ય', 'Education': 'શિક્ષણ'}
+MON = ['જાન્યુઆરી', 'ફેબ્રુઆરી', 'માર્ચ', 'એપ્રિલ', 'મે', 'જૂન', 'જુલાઈ', 'ઓગસ્ટ', 'સપ્ટેમ્બર', 'ઓક્ટોબર', 'નવેમ્બર', 'ડિસેમ્બર']
+DAY = ['સોમવાર', 'મંગળવાર', 'બુધવાર', 'ગુરુવાર', 'શુક્રવાર', 'શનિવાર', 'રવિવાર']
+PAGES = os.environ.get('PAGES_URL', 'https://dippaun.github.io/at-this-time-news')
+
+def sh(cmd, **kw):
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if r.returncode: raise RuntimeError(f'{cmd[0]} failed: {r.stderr[-800:]}')
+    return r.stdout + r.stderr
+
+def norm(s):
+    return re.sub(r'\s+', ' ', re.sub(r'[\u00ad\u200b-\u200d\ufeff]', '', html.unescape(s or ''))).strip()
+
+def date_gu(d=None):
+    d = d or datetime.datetime.now(IST); return f'{d.day} {MON[d.month - 1]} {d.year} · {DAY[d.weekday()]}'
+
+# ---------------- story selection ----------------
+def _db():
+    db = os.path.join(os.environ.get('DATA_DIR', os.path.join(ROOT, 'data')), 'app.db')
+    c = sqlite3.connect(db); c.row_factory = sqlite3.Row; return c, db
+
+def _cols(c):
+    return {r[1] for r in c.execute('pragma table_info(items)')}
+
+SEL = ('select i.id, i.title, i.link, i.description, i.image_url, i.image_src, i.published_at, i.tag, {kp} kprimary, '
+       'p.headline, p.summary, p.category, p.keywords, p.score from items i join posts p on p.item_id=i.id ')
+
+def kalavad_primary(r):
+    if r['kprimary'] is not None: return bool(r['kprimary'])
+    head = norm(r['title']); lead = norm(r['description'])[:220]
+    if 'કાલાવડ રોડ' in head or 'Kalavad Road' in head or 'Kalawad Road' in head: return False
+    hit = re.search(r'(કાલાવડ|Kalavad|Kalawad)', head[:40]) or re.match(r'\s*(કાલાવડ|Kalavad|Kalawad)', lead)
+    roundup = len(re.findall(LOCAL, head)) >= 3
+    return bool(hit) and not roundup
+
+def candidates(c, hours=36):
+    kp = 'i.kprimary' if 'kprimary' in _cols(c) else 'NULL'
+    now = time.time() * 1000
+    rows = c.execute(SEL.format(kp=kp) + "where i.image_src='publisher' and i.image_url like '/api/media/%' and i.published_at > ? "
+                     "and coalesce(p.status,'') != 'rejected' order by i.published_at desc", (now - 7 * 86400e3,)).fetchall()
+    out = []
+    for r in rows:
+        text = ' '.join([r['title'] or '', r['headline'] or '', r['summary'] or ''])
+        if (r['category'] or '') == 'Crime' or re.search(SENSITIVE, text, re.I): continue
+        if not re.search(r'[\u0A80-\u0AFF]', text): continue  # Gujarati stories only
+        if re.search(r'(youtube\.com|youtu\.be|facebook\.com|instagram\.com)', r['link'] or '') or re.search(r'(\bLIVE\b|vlog|🔴)', r['title'] or '', re.I): continue  # videos/vlogs are not news
+        kal = kalavad_primary(r)
+        fresh = r['published_at'] > now - hours * 3600e3
+        if not fresh and not kal: continue
+        score = (r['score'] or 0) / 10 + (3 if (r['category'] == 'Agriculture') else 0) + (2 if re.search(LOCAL, text) else 0)
+        score += 1.5 * (r['published_at'] - now) / 86400e3  # newer first
+        out.append((score, kal, fresh, r))
+    out.sort(key=lambda x: -x[0]); return out
+
+def pick(c, n=5):
+    cs = candidates(c); chosen = []; seen = set()
+    kal = [x for x in cs if x[1]]
+    if kal: chosen.append(kal[0][3]); seen.add(kal[0][3]['id'])
+    for s, k, fresh, r in cs:
+        if len(chosen) >= n: break
+        if r['id'] in seen or not fresh: continue
+        key = re.sub(r'\W', '', norm(r['headline'] or r['title']))[:18]  # crude de-dup of the same event
+        if key in seen: continue
+        chosen.append(r); seen |= {r['id'], key}
+    ticker = [norm(r['headline'] or r['title']) for s, k, f, r in cs if r['id'] not in seen and f][:5]
+    # bulletin order: agriculture first, the Kalavad story fourth (or last), everything else by score
+    kal_r = [r for r in chosen if kalavad_primary(r)][:1]
+    rest = sorted([r for r in chosen if r not in kal_r], key=lambda r: 0 if r['category'] == 'Agriculture' else 1)
+    chosen = rest[:3] + kal_r + rest[3:]
+    return chosen, [t for t in ticker if not re.search(SOURCES, t, re.I)]
+
+def by_ids(c, ids):
+    kp = 'i.kprimary' if 'kprimary' in _cols(c) else 'NULL'
+    rows = []
+    for i in ids:
+        r = c.execute(SEL.format(kp=kp) + 'where i.id=? order by p.id desc limit 1', (i,)).fetchone()
+        if not r:  # item without a draft post yet
+            r = c.execute(SEL.format(kp=kp).replace('join posts', 'left join posts') + 'where i.id=? limit 1', (i,)).fetchone()
+        if not r: raise SystemExit(f'story {i} not found')
+        rows.append(r)
+    return rows
+
+# ---------------- facts + script ----------------
+def article(url):
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/124 Safari/537.36'})
+        s = urllib.request.urlopen(req, timeout=20).read().decode('utf8', 'ignore')
+    except Exception:
+        return '', ''
+    full = norm(re.sub(r'<[^>]+>', ' ', re.sub(r'(?is)<(script|style)[^>]*>.*?</\1>', ' ', s)))
+    ps = [norm(re.sub(r'<[^>]+>', '', p)) for p in re.findall(r'(?is)<p[^>]*>(.*?)</p>', s)]
+    body = '\n'.join(p for p in ps if len(p) > 50 and re.search(r'[\u0A80-\u0AFF]', p))
+    return body[:6000], full + ' ' + norm(s)  # haystack for quote verification also includes JSON-LD/meta text
+
+def place_for(r, kal):
+    if kal: return 'કાલાવડ'
+    kws = []
+    try: kws = json.loads(r['keywords'] or '[]')
+    except Exception: pass
+    for k in kws + [r['title'] or '']:
+        m = re.search(LOCAL.replace('કાલાવડ|', '').replace('|Kalavad', ''), k or '')
+        if m: return m.group(1)
+    return 'ગુજરાત'
+
+def gemini_lines(r, body, kal):
+    key = os.environ.get('GEMINI_API_KEY')
+    if not key: return None
+    prompt = f"""You write one story segment of a Gujarati TV news bulletin (AT THIS TIME, Jasdan/Rajkot).
+Use ONLY facts stated in ARTICLE. Every spoken line must be backed by a VERBATIM quote copied character-for-character from ARTICLE (headline or body).
+Do not add facts, opinions, guesses, causes or consequences. No names of private persons, accused or officials (use their role instead).
+Never mention any newspaper, channel, website, or 'reports say'. Write all numbers as Gujarati words (e.g. ત્રણસો સત્તાવીસ).
+Return JSON: {{"lines":[{{"say":"Gujarati sentence ending with '.'","quote":"exact text from ARTICLE"}}], "headline":"Gujarati, max 11 words, digits allowed", "place":"Gujarati name of the town/district the story is mainly about", "tag":"one Gujarati word topic e.g. ખેતી/ઉદ્યોગ/શહેર/હવામાન"}}
+2-4 lines, 30-60 words total, broadcast style, first line states the main news.
+HEADLINE: {r['title']}
+ARTICLE:
+{body[:4500] or (r['description'] or '')}"""
+    models = [m for m in [os.environ.get('GEMINI_MODEL'), 'gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'] if m]
+    for model in dict.fromkeys(models):
+        req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                                     data=json.dumps({'contents': [{'parts': [{'text': prompt}]}], 'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.2}}).encode(),
+                                     headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+        try:
+            return json.loads(json.load(urllib.request.urlopen(req, timeout=120))['candidates'][0]['content']['parts'][0]['text'])
+        except Exception as e:
+            print('Gemini script', model, 'failed for', r['id'], str(e)[:100])
+    return None
+
+def verify(lines, hay):
+    H = norm(hay); out = []
+    for l in lines:
+        say, q = norm(l.get('say')), norm(l.get('quote'))
+        parts = [p.strip() for p in re.split(r'…|\.\.\.', q) if len(p.strip()) > 8]
+        ok = bool(parts) and all(p in H for p in parts)
+        if re.search(SOURCES, say, re.I): ok = False
+        out.append({'say': say, 'quote': q, 'match': ok})
+    return out
+
+def story_segment(r, kal, work):
+    body, hay = article(r['link'] or '')
+    hay = ' '.join([norm(r['title']), norm(r['description']), hay])
+    o = gemini_lines(r, body, kal) or {}
+    lines = verify(o.get('lines') or [], hay)
+    good = [l for l in lines if l['match']]
+    if len(good) < 2:  # extractive fallback: first complete sentences of the article body (verbatim, so self-verifying)
+        src = [x for x in tts.sentences(body.replace('\n', ' ')) if 30 < len(x) < 200 and not re.search(SOURCES, x, re.I) and not re.search(r'(\.\.\.|…)$', x)]
+        if len(src) < 2: src += [x for x in tts.sentences(norm(r['description'])) if 30 < len(x) < 200 and not re.search(r'(\.\.\.|…)', x)]
+        lines = good = [{'say': x, 'quote': x, 'match': True} for x in src[:3]]; o = {}
+    place = norm(o.get('place')) or place_for(r, kal)
+    if 'કાલાવડ' in place and not kal: place = 'જામનગર'  # Kalavad pill only for Kalavad-primary stories
+    if kal: place = 'કાલાવડ'
+    tag = 'કાલાવડ' if kal else (norm(o.get('tag')) or TAG_GU.get(r['category'] or '', 'સમાચાર'))
+    if tag == 'કાલાવડ' and not kal: tag = TAG_GU.get(r['category'] or '', 'સમાચાર')
+    head = norm(o.get('headline')) or norm(r['headline'] or r['title'])
+    if re.search(SOURCES, head, re.I): head = norm(r['headline'] or r['title'])
+    photo = os.path.join(work, f"photo-{r['id']}.jpg")
+    local = os.path.join(os.environ.get('DATA_DIR', os.path.join(ROOT, 'data')), 'media', os.path.basename(r['image_url'] or ''))
+    if os.path.exists(local): shutil.copy(local, photo)
+    else: urllib.request.urlretrieve(PAGES + '/media/' + os.path.basename(r['image_url']), photo)
+    return {'id': r['id'], 'headline': head[:90], 'tag': tag, 'location': place, 'accent': 'agri' if r['category'] == 'Agriculture' else 'news',
+            'photo': photo, 'lines': [[l['say'], l['quote']] for l in good], 'checked': lines, 'kalavad_primary': kal,
+            'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
+
+def factcheck_md(stories, ticker, path):
+    L = ['# Bulletin fact-check', '', 'Every spoken line needs a verbatim quote from the original article (checked by script); lines without one were dropped. Numbers are spoken as words.', '']
+    for n, s in enumerate(stories, 1):
+        L += [f"## {n}/{len(stories)} · item {s['id']} · `{s['tag']}` / `{s['location']}` · published {s['published']}" + (' · Kalavad-primary' if s['kalavad_primary'] else ''), '',
+              '| Script line | Source quote | Match |', '|---|---|---|']
+        L += [f"| {l['say']} | {l['quote'].replace('|', '/')} | {'yes' if l['match'] else 'no (dropped)'} |" for l in s['checked']]
+        L.append('')
+    L += ['## Ticker (our own headlines of other stories)', ''] + [f'- {t}' for t in ticker]
+    open(path, 'w', encoding='utf8').write('\n'.join(L) + '\n')
+
+# ---------------- audio ----------------
+def wav_dur(p):
+    w = wave.open(p); d = w.getnframes() / w.getframerate(); w.close(); return d
+
+def seg_audio(name, lines, work, provider):
+    out = os.path.join(work, f'{name}.wav'); text = '\n'.join(lines)
+    if provider == 'gemini': return out, 'gemini:' + tts.gemini(text, out)
+    mp3 = os.path.join(work, f'{name}.mp3'); tts.edge(' '.join(lines), mp3)
+    sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-ar', '24000', '-ac', '1', out]); return out, 'edge'
+
+def voice_segments(segs, work):
+    """One voice for the whole bulletin: Gemini for every segment, or (if any segment fails) edge-tts for all."""
+    order = ['edge'] if os.environ.get('TTS_PROVIDER') == 'edge' or not os.environ.get('GEMINI_API_KEY') else ['gemini', 'edge']
+    for prov in order:
+        try: return [seg_audio(n, l, work, prov) for n, l in segs]
+        except Exception as e: print(f'{prov} TTS failed ({str(e)[:120]}); trying the next provider')
+    raise RuntimeError('no TTS provider worked')
+
+def sentence_times(path, lines):
+    """Sentence starts from the longest pauses (silencedetect); proportional to text length when pauses are missing."""
+    dur = wav_dur(path); n = len(lines)
+    log = sh(['ffmpeg', '-hide_banner', '-i', path, '-af', 'silencedetect=noise=-35dB:d=0.22', '-f', 'null', '-'])
+    st = [float(x) for x in re.findall(r'silence_start: ([\d.]+)', log)]; en = [float(x) for x in re.findall(r'silence_end: ([\d.]+)', log)]
+    gaps = [(e - s, s, e) for s, e in zip(st, en) if 0.3 < s and e < dur - 0.2]
+    if n > 1 and len(gaps) >= n - 1:
+        cuts = sorted(g[2] - 0.05 for g in sorted(gaps, reverse=True)[:n - 1]); found = True
+    else:
+        tot = sum(len(l) for l in lines); acc = 0; cuts = []
+        for l in lines[:-1]: acc += len(l); cuts.append(dur * acc / tot)
+        found = n == 1
+    starts = [0.0] + cuts; ends = cuts + [dur]
+    return [{'t': a, 'd': b - a, 'text': l} for a, b, l in zip(starts, ends, lines)], dur, found
+
+def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.5, bumper=3.6):
+    t0 = time.time(); work = work or os.path.dirname(os.path.abspath(out)); os.makedirs(work, exist_ok=True)
+    meta = json.load(open(os.path.splitext(anchor_png)[0] + '.json'))
+    segs = [('greet', GREET)] + [(f"s{k + 1}", [l[0] for l in s['lines']]) for k, s in enumerate(job_stories)] + [('outro', OUTRO)]
+    timeline = []; t = 0.0; parts = []; prov = set()
+    for (name, lines), (p, pv) in zip(segs, voice_segments(segs, work)):
+        prov.add(pv)
+        sents, d, found = sentence_times(p, lines)
+        timeline.append({'name': name, 'start': t, 'dur': d, 'breaks_found': found, 'sentences': [{**s, 't': s['t'] + t} for s in sents]})
+        parts.append(p); t += d + gap
+    sil = os.path.join(work, 'gap.wav'); sh(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'anullsrc=r=24000:cl=mono', '-t', str(gap), sil])
+    lst = os.path.join(work, 'voice.txt'); open(lst, 'w').write(''.join(f"file '{os.path.abspath(x)}'\nfile '{os.path.abspath(sil)}'\n" for x in parts))
+    voice = os.path.join(work, 'voice_full.wav'); sh(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-ar', '24000', '-ac', '1', voice])
+    v16 = os.path.join(work, 'voice16.wav'); sh(['ffmpeg', '-v', 'error', '-y', '-i', voice, '-ar', '16000', '-ac', '1', v16])
+    t1 = time.time()
+    # lip-sync + face restore
+    w2l = os.environ.get('WAV2LIP_DIR', os.path.join(HERE, 'Wav2Lip')); lips = os.path.join(work, 'lipsync.mp4')
+    sh([sys.executable, 'inference.py', '--checkpoint_path', 'checkpoints/wav2lip_gan.pth', '--face', os.path.abspath(anchor_png), '--audio', v16,
+        '--outfile', lips, '--static', 'True', '--fps', '25', '--pads', '0', '15', '0', '0', '--resize_factor', '1', '--wav2lip_batch_size', '64'], cwd=w2l)
+    t2 = time.time()
+    talk = os.path.join(work, 'anchor_talk.mp4')
+    sh([sys.executable, os.path.join(HERE, 'restore.py'), lips, talk, meta['landmarks']], env={**os.environ, 'BASE_IMAGE': os.path.abspath(anchor_png)})
+    t3 = time.time()
+    # music bed + mix (speech-ducked, loudness normalised to -14 LUFS)
+    total = bumper + t + 1.5; music = os.path.join(work, 'music.wav')
+    stings = ','.join(f"{bumper + s['start']:.2f}" for s in timeline[1:-1])
+    sh([sys.executable, os.path.join(HERE, 'music.py'), music, f'{total:.2f}', stings, str(bumper)])
+    mix = os.path.join(work, 'mix.wav'); ms = int(bumper * 1000)
+    sh(['ffmpeg', '-v', 'error', '-y', '-i', voice, '-i', music, '-filter_complex',
+        f'[0:a]aresample=48000,adelay={ms}|{ms},apad,asplit=2[v][sc];[1:a]aresample=48000,volume=0.32[m];'
+        f'[m][sc]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=350[md];[v][md]amix=inputs=2:normalize=0:duration=longest,'
+        f'atrim=0:{total:.2f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000', '-ac', '2', mix])
+    seg_starts = [bumper + s['start'] for s in timeline]
+    auto = [1.6, seg_starts[0] + 2.5] + [s + 4.0 for s in seg_starts[1:-1]] + [seg_starts[-1] + 2.5]
+    job = {'date_gu': date_gu(), 'handle': '@at_this_time_jasdan', 'bumper_sec': bumper, 'timeline': timeline,
+           'stories': [{k: s[k] for k in ('photo', 'headline', 'tag', 'location', 'accent')} for s in job_stories],
+           'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
+           'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}},
+           'anchor_top_y': meta.get('anchor_top_y', 880), 'out': out, 'stills': sorted(set(list(stills) + auto)),
+           'stills_prefix': os.path.splitext(out)[0] + '-still-'}
+    jp = os.path.join(work, 'bulletin_job.json'); json.dump(job, open(jp, 'w'), ensure_ascii=False, indent=1)
+    sh([sys.executable, os.path.join(HERE, 'bulletin_compose.py'), jp])
+    t4 = time.time()
+    contact_sheet(job['stills_prefix'], os.path.splitext(out)[0] + '-contact.jpg')
+    return {'voice': '+'.join(sorted(prov)), 'secs': {'tts': round(t1 - t0), 'lipsync': round(t2 - t1), 'restore': round(t3 - t2),
+            'compose': round(t4 - t3), 'total': round(t4 - t0)}, 'duration': round(total, 1)}
+
+def contact_sheet(prefix, out, cols=4):
+    from PIL import Image
+    import glob
+    fs = sorted(glob.glob(prefix + '*.jpg'))
+    if not fs: return
+    ims = [Image.open(f).resize((270, 480)) for f in fs]; rows = (len(ims) + cols - 1) // cols
+    sheet = Image.new('RGB', (cols * 270 + (cols + 1) * 8, rows * 480 + (rows + 1) * 8), (20, 20, 24))
+    for k, im in enumerate(ims): sheet.paste(im, (8 + (k % cols) * 278, 8 + (k // cols) * 488))
+    sheet.save(out, quality=88)
+
+def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=None):
+    c, db = _db()
+    if ids: rows, ticker = by_ids(c, ids), []
+    else: rows, ticker = pick(c, count)
+    if len(rows) < 2: raise SystemExit(f'only {len(rows)} usable stories (publisher photo, non-sensitive, last 36h)')
+    work = work or os.path.join('/tmp', f'bulletin-{int(time.time())}'); os.makedirs(work, exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(out)) or '.', exist_ok=True)
+    stories = []
+    for r in rows:
+        if not (r['image_url'] or '').startswith('/api/media/') or r['image_src'] == 'pollinations':  # real photos only, never AI images
+            print('skip', r['id'], '(no real publisher photo)'); continue
+        s = story_segment(r, kalavad_primary(r), work)
+        if len(s['lines']) >= 1: stories.append(s)
+    if not ticker:
+        _, ticker = pick(c, count); ticker = [t for t in ticker if t not in {s['headline'] for s in stories}][:5]
+    factcheck_md(stories, ticker, os.path.splitext(out)[0] + '-factcheck.md')
+    json.dump(stories, open(os.path.join(work, 'stories.json'), 'w'), ensure_ascii=False, indent=1)
+    res = build(stories, ticker, out, anchor or os.path.join(HERE, 'assets', 'anchor-female-v2.png'), stills, work)
+    res.update({'out': out, 'stories': [s['id'] for s in stories]}); return res

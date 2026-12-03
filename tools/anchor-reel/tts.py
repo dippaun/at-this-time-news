@@ -1,7 +1,8 @@
 """Pluggable Gujarati TTS for the anchor reel.
 
-Provider order: ElevenLabs when ELEVENLABS_API_KEY is set (TTS_PROVIDER=elevenlabs|edge forces one),
-otherwise Microsoft Edge neural voices (free, no key).
+Provider order: ElevenLabs when ELEVENLABS_API_KEY is set (TTS_PROVIDER=elevenlabs|gemini|edge forces one),
+otherwise Microsoft Edge neural voices (free, no key). The daily bulletin uses gemini() per segment (free tier,
+GEMINI_API_KEY, voice GEMINI_VOICE=Kore) with edge as the fallback.
 Writes <out>.mp3 and returns sentence timings [{t, d, text}] used for captions.
 The API key is read from the environment only and is never printed or written anywhere.
 """
@@ -39,8 +40,44 @@ def edge(text, out, voice=EDGE_VOICE, rate='+12%'):
                 elif ch['type'] in ('SentenceBoundary', 'WordBoundary'):
                     subs.append({'t': ch['offset'] / 1e7, 'd': ch['duration'] / 1e7, 'text': ch['text']})
         return subs
-    subs = asyncio.run(go())
+    for k in range(4):
+        try: subs = asyncio.run(go()); break
+        except Exception as e:
+            if k == 3: raise
+            print('edge-tts retry', k + 1, str(e)[:80]); import time; time.sleep(5 * (k + 1))
     return subs or _proportional(text, _dur(out))
+
+# ---------------- Gemini TTS (free tier) ----------------
+GEMINI_TTS_MODEL = os.environ.get('GEMINI_TTS_MODEL', 'gemini-2.5-flash-preview-tts')
+GEMINI_VOICE = os.environ.get('GEMINI_VOICE', 'Kore')
+GEMINI_STYLE = ('You are a professional Gujarati TV news anchor. Read the following Gujarati news text exactly as written, '
+                'in a clear, confident, warm newsreader voice with a brisk broadcast pace and short natural pauses between sentences:\n')
+
+def gemini(text, out_wav, voice=GEMINI_VOICE, tries=2):
+    """Writes 24 kHz mono 16-bit WAV. Tries GEMINI_TTS_MODEL, then newer free TTS models (a 429 daily quota is per
+    model). Raises on failure (the caller falls back to edge)."""
+    import wave, time
+    key = os.environ.get('GEMINI_API_KEY')
+    if not key: raise RuntimeError('no GEMINI_API_KEY')
+    body = {'contents': [{'parts': [{'text': GEMINI_STYLE + text}]}],
+            'generationConfig': {'responseModalities': ['AUDIO'], 'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': voice}}}}}
+    last = None
+    for model in dict.fromkeys([GEMINI_TTS_MODEL, 'gemini-3.1-flash-tts-preview', 'gemini-3.8-flash-tts']):
+        for k in range(tries):
+            try:
+                req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                                             data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+                r = json.load(urllib.request.urlopen(req, timeout=180))
+                pcm = base64.b64decode(r['candidates'][0]['content']['parts'][0]['inlineData']['data'])
+                w = wave.open(out_wav, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(pcm); w.close()
+                return model
+            except urllib.error.HTTPError as e:
+                last = e
+                if e.code in (404, 429): break  # no access / daily quota for this model: next model
+                time.sleep(10 * (k + 1))
+            except Exception as e:
+                last = e; time.sleep(10 * (k + 1))
+    raise RuntimeError(f'Gemini TTS failed: {str(last)[:160]}')
 
 # ---------------- ElevenLabs ----------------
 def _el(path, body=None, method=None):
