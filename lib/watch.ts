@@ -72,6 +72,22 @@ export async function enrichItem(it: any): Promise<{ text: string; images: strin
   return { text: a.text, images, videos: a.videos };
 }
 
+/** Take an item out of the Kalavad edition: drafted posts are relabelled to their real place, undrafted ones are dropped. */
+function moveOut(it: any, vplace: string, lead: string, stat: { relabelled: number; dropped: number }) {
+  const d = db();
+  const place = vplace || (villagesIn(`${it.title} ${lead}`).length ? '' : 'જામનગર');
+  if (it.post_id) {
+    const p = d.prepare('SELECT caption FROM posts WHERE id=?').get(it.post_id) as any;
+    const cap = String(p?.caption || '').replace(/#Kalavad\s*/g, '').replace(/#કાલાવડ\s*/g, '').replace(/\s+$/, '') + (place ? ` ${placeHashtag(place)} #${place.replace(/\s+/g, '')}` : '');
+    d.prepare("UPDATE items SET tag='', place=?, kprimary=0 WHERE id=?").run(place || 'ગુજરાત', it.id);
+    d.prepare('UPDATE posts SET caption=?, rev=rev+1, updated_at=? WHERE id=?').run(cap, Date.now(), it.post_id);
+    stat.relabelled++;
+  } else {
+    d.prepare("UPDATE items SET tag='', place=?, kprimary=0, processed=3 WHERE id=?").run(place || '', it.id);
+    stat.dropped++;
+  }
+}
+
 /** Strict Kalavad relevance for freshly watched items: read the page, ask Gemini (yes/no + reason), relabel non-primary items. */
 export async function classifyKeyword(wsId: number, key = 'kalavad', limit = Number(process.env.KCLASSIFY_PER_RUN || 24)) {
   const d = db();
@@ -85,20 +101,19 @@ export async function classifyKeyword(wsId: number, key = 'kalavad', limit = Num
       const v = await judge(it.title, lead);
       stat.checked++;
       d.prepare('UPDATE items SET kprimary=?, kscore=?, kreason=?, kplace=? WHERE id=?').run(v.primary ? 1 : 0, v.score, `${v.by}: ${v.reason}`.slice(0, 200), v.place || '', it.id);
+      d.prepare('UPDATE items SET kdone=2 WHERE id=?').run(it.id);
       if (v.primary) { stat.primary++; continue; }
-      const place = v.place || (villagesIn(`${it.title} ${lead}`).length ? '' : 'જામનગર');
-      if (it.post_id) { // already drafted: keep the post but move it out of Kalavad (e.g. the Jamnagar ganja roundup)
-        const p = d.prepare('SELECT caption FROM posts WHERE id=?').get(it.post_id) as any;
-        const cap = String(p?.caption || '').replace(/#Kalavad\s*/g, '').replace(/#કાલાવડ\s*/g, '').replace(/\s+$/, '') + (place ? ` ${placeHashtag(place)} #${place.replace(/\s+/g, '')}` : '');
-        d.prepare("UPDATE items SET tag='', place=? WHERE id=?").run(place || 'ગુજરાત', it.id);
-        d.prepare('UPDATE posts SET caption=?, rev=rev+1, updated_at=? WHERE id=?').run(cap, Date.now(), it.post_id);
-        stat.relabelled++;
-      } else {
-        d.prepare("UPDATE items SET tag='', place=?, processed=3 WHERE id=?").run(place || '', it.id); // never drafted
-        stat.dropped++;
-      }
+      moveOut(it, v.place, lead, stat);
     } catch (e: any) { log(wsId, 'warn', `Kalavad check failed for #${it.id}: ${String(e.message).slice(0, 80)}`); }
   }
-  if (stat.checked) log(wsId, 'info', `Kalavad relevance check: ${stat.checked} items, ${stat.primary} primary, ${stat.relabelled} relabelled, ${stat.dropped} dropped`);
+  // One-off deterministic re-check of items accepted earlier (no Gemini): highway/road-name stories are not Kalavad news.
+  const old = d.prepare(`SELECT i.*, (SELECT id FROM posts p WHERE p.item_id=i.id) post_id FROM items i WHERE i.ws_id=? AND i.tag=? AND i.kprimary=1 AND COALESCE(i.kdone,0)<2 LIMIT 80`).all(wsId, key) as any[];
+  for (const it of old) {
+    const lead = (it.body || it.description || '').slice(0, 700);
+    const h = kalavadHeuristic(it.title, lead);
+    d.prepare('UPDATE items SET kdone=2 WHERE id=?').run(it.id);
+    if (h.road && !h.villages.some((v) => !/kalavad/i.test(v.en))) { d.prepare('UPDATE items SET kreason=? WHERE id=?').run('heuristic: Kalavad only appears in a road/highway name', it.id); moveOut(it, '', lead, stat); }
+  }
+  if (stat.checked || stat.relabelled || stat.dropped) log(wsId, 'info', `Kalavad relevance check: ${stat.checked} items, ${stat.primary} primary, ${stat.relabelled} relabelled, ${stat.dropped} dropped`);
   return stat;
 }

@@ -20,7 +20,7 @@ const ALIASES = ['કાલાવડ', 'કાલાવાડ', 'kalavad', 'kala
 /** Other places whose news a "Kalavad" headline may merely be listing (district-wide roundups). Jamnagar itself is neutral (it is the district). */
 const OTHERS = ['જામજોધપુર', 'લાલપુર', 'ધ્રોલ', 'જોડિયા', 'ખંભાળિયા', 'દ્વારકા', 'ભાણવડ', 'કલ્યાણપુર', 'વેરાડ', 'રાજકોટ', 'ગોંડલ', 'જેતપુર', 'મોરબી', 'પોરબંદર', 'અમરેલી', 'જુનાગઢ', 'ઉપલેટા', 'લોધિકા', 'પડધરી', 'બોટાદ', 'સુરેન્દ્રનગર', 'કચ્છ', 'અમદાવાદ', 'સુરત', 'વડોદરા', 'ગાંધીનગર', 'ધોરાજી',
   'jamjodhpur', 'lalpur', 'dhrol', 'jodiya', 'khambhalia', 'dwarka', 'bhanvad', 'kalyanpur', 'verad', 'rajkot', 'gondal', 'jetpur', 'morbi', 'porbandar', 'amreli', 'junagadh', 'upleta', 'lodhika', 'paddhari', 'botad', 'surendranagar', 'kutch', 'ahmedabad', 'surat', 'vadodara', 'gandhinagar', 'dhoraji'];
-const ROAD = /(જામનગર|રાજકોટ|ધોરાજી|જેતપુર|ગોંડલ|પોરબંદર|porbandar|jamnagar|rajkot|dhoraji)\s*[-–—]\s*(કાલાવડ|kalavad|kalawad)\s*(રોડ|હાઇવે|highway|road|બાયપાસ|nh[- ]?\d*)|(કાલાવડ|kalavad|kalawad)\s*[-–—]\s*(જામનગર|રાજકોટ|ધોરાજી|જેતપુર|ગોંડલ|જામજોધપુર|porbandar|પોરબંદર|jamnagar|rajkot|dhoraji)\s*(રોડ|હાઇવે|highway|road|nh[- ]?\d*)/i;
+const ROAD = /(જામનગર|રાજકોટ|ધોરાજી|જેતપુર|ગોંડલ|પોરબંદર|porbandar|jamnagar|rajkot|dhoraji)\s*[-–—]\s*(કાલાવડ|kalavad|kalawad)\s*(રોડ|હા[ઇઈ]વે|highway|road|બાયપાસ|nh[- ]?\d*)|(કાલાવડ|kalavad|kalawad)\s*[-–—]\s*(જામનગર|રાજકોટ|ધોરાજી|જેતપુર|ગોંડલ|જામજોધપુર|porbandar|પોરબંદર|jamnagar|rajkot|dhoraji)\s*(રોડ|હા[ઇઈ]વે|highway|road|nh[- ]?\d*)/i;
 
 const norm = (s: string) => (s || '').toLowerCase().replace(/\s+/g, ' ');
 const stripVillages = (t: string) => { let x = t; for (const v of [...villages()].sort((a, b) => b.gu.length - a.gu.length)) x = x.split(v.gu.toLowerCase()).join(' ').split(v.en.toLowerCase()).join(' '); return x; };
@@ -108,12 +108,15 @@ Answer as JSON: {"primary": boolean, "place": "Gujarati name (one or two words) 
 }
 
 /** Final decision: Gemini yes/no when available (never overrides a title that is a pure roundup), else the heuristic. */
+const guOnly = (p: string) => (/^[\u0A80-\u0AFF\s]{2,30}$/.test(p || '') ? p.trim() : ''); // Gemini sometimes returns other scripts
 export async function judge(title: string, lead: string): Promise<{ primary: boolean; score: number; place: string; reason: string; by: string }> {
   const h = kalavadHeuristic(title, lead);
-  const base = { score: h.score, place: h.place };
+  const base = { score: h.score, place: guOnly(h.place) };
   if (h.score < 20) return { ...base, primary: false, reason: 'Kalavad not in headline/lead', by: 'heuristic' };
+  // A highway / road named after Kalavad (Jamnagar-Kalavad road, Kalavad-Rajkot highway) is not Kalavad news unless a taluka village is named.
+  if (h.road && !h.villages.some((v) => !/kalavad/i.test(v.en))) return { ...base, primary: false, reason: 'Kalavad only appears in a road/highway name', by: 'heuristic' };
   const g = await geminiVerdict(title, lead);
-  if (g) return { ...base, primary: g.primary && !h.roundup, place: g.primary ? '' : g.place || h.place, reason: g.primary && h.roundup ? `roundup of several places; ${g.reason}` : g.reason, by: 'gemini' };
+  if (g) return { ...base, primary: g.primary && !h.roundup, place: g.primary ? '' : guOnly(g.place) || base.place, reason: g.primary && h.roundup ? `roundup of several places; ${g.reason}` : g.reason, by: 'gemini' };
   const why = h.roundup ? `roundup listing ${h.others.slice(0, 3).join(', ')}` : h.road ? 'Kalavad only in a road name' : h.inTitle ? 'Kalavad in headline' : h.villages.length ? `village ${h.villages[0].gu}` : 'weak mention';
   return { ...base, primary: h.score >= 50 && !h.roundup, reason: why, by: 'heuristic' };
 }
