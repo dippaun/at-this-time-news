@@ -1,0 +1,80 @@
+{
+  "source": "Agmarknet via data.gov.in",
+  "resource": "9ef84268-d588-465a-a308-a864a43d0070",
+  "market": "Kalawad APMC",
+  "note": "Official fallback cache used only when data.gov.in is unreachable from CI (often blocked outside India). Never invent prices; replace by a live fetch whenever one succeeds.",
+  "records": [
+    {
+      "state": "Gujarat",
+      "district": "Jamnagar",
+      "market": "Kalawad APMC",
+      "commodity": "Wheat",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "03/12/2026",
+      "min_price": 2500,
+      "max_price": 2985,
+      "modal_price": 2650
+    },
+    {
+      "state": "Gujarat",
+      "district": "Jamnagar",
+      "market": "Kalawad APMC",
+      "commodity": "Black Gram(Urd Beans)(Whole)",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "03/12/2026",
+      "min_price": 8250,
+      "max_price": 9025,
+      "modal_price": 8525
+    },
+    {
+      "state": "Gujarat",
+      "district": "Jamnagar",
+      "market": "Kalawad APMC",
+      "commodity": "Cummin Seed(Jeera)",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "03/12/2026",
+      "min_price": 25150,
+      "max_price": 25150,
+      "modal_price": 25150
+    },
+    {
+      "state": "Gujarat",
+      "district": "Jamnagar",
+      "market": "Kalawad APMC",
+      "commodity": "Bengal Gram(Gram)(Whole)",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "03/12/2026",
+      "min_price": 7000,
+      "max_price": 7385,
+      "modal_price": 7185
+    },
+    {
+      "state": "Gujarat",
+      "district": "Jamnagar",
+      "market": "Kalawad APMC",
+      "commodity": "Cotton",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "03/12/2026",
+      "min_price": 8855,
+      "max_price": 9730,
+      "modal_price": 9125
+    },
+    {
+      "state": "Gujarat",
+      "district": "Jamnagar",
+      "market": "Kalawad APMC",
+      "commodity": "Groundnut",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "03/12/2026",
+      "min_price": 6000,
+      "max_price": 8025,
+      "modal_price": 7825
+    }
+  ]
+}

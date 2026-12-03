@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 /**
  * REAL mandi (APMC) rates — no sample data.
  *  Primary: official Rajkot APMC daily rates (apmcrajkot.com), already ₹ per 20 kg, arrivals in quintals.
@@ -123,6 +125,15 @@ async function kalawad(): Promise<SetIn[]> {
     if (sets.length) return sets;
     last = `${j.via || 'ok'}, ${(j.records || []).length} records, 0 Kalawad after filter`;
   }
+  // data.gov.in is often unreachable from GitHub-hosted runners (geo/network). Use the last official snapshot in the repo, never invented numbers.
+  try {
+    const snap = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'config/kalawad-agmarknet.json'), 'utf8'));
+    const sets = parseKalawad(snap.records || []);
+    if (sets.length) {
+      log(null, 'info', `Kalavad mandi: using official Agmarknet snapshot (${sets.map((x) => `${x.date} ${x.rows.length} rows`).join(', ')}; live fetch: ${last})`);
+      return sets;
+    }
+  } catch { /* no snapshot */ }
   log(null, 'warn', `Kalavad mandi: no official Kalawad APMC rows (${last})`);
   return [];
 }
