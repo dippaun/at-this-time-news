@@ -37,8 +37,13 @@ export async function maybeTriggerReel(wsId: number): Promise<{ triggered: boole
   d.prepare("UPDATE items SET reel_state='' WHERE reel_state='requested' AND reel_at < ?").run(Date.now() - CLAIM_MS);
   if (!process.env.GITHUB_TOKEN || process.env.REELS_DISABLED === '1') return { triggered: false, reason: 'no GITHUB_TOKEN (not running in CI) or disabled' };
   if (d.prepare("SELECT 1 FROM items WHERE ws_id=? AND tag='kalavad' AND reel_state='requested' LIMIT 1").get(wsId)) return { triggered: false, reason: 'a reel is already being produced' };
-  const rows = d.prepare(`SELECT i.id FROM items i JOIN posts p ON p.item_id=i.id AND p.status != 'rejected' WHERE i.ws_id=? AND i.tag='kalavad' AND i.kprimary=1 AND COALESCE(i.reel_state,'')=''
-    AND i.image_url LIKE '/api/media/%' AND i.published_at > ? ORDER BY i.published_at DESC LIMIT ?`).all(wsId, Date.now() - 3 * 86400e3, BATCH_MAX) as { id: number }[];
+  // Only stories with a real article/caption (~300+ chars of facts) and an image count toward the 4–5 batch.
+  // Short IG/FB photo posts are skipped so the bulletin is not left with 1 usable story.
+  const rows = d.prepare(`SELECT i.id FROM items i JOIN posts p ON p.item_id=i.id AND p.status != 'rejected'
+    WHERE i.ws_id=? AND i.tag='kalavad' AND i.kprimary=1 AND COALESCE(i.reel_state,'')=''
+      AND i.image_url LIKE '/api/media/%'
+      AND (length(trim(coalesce(i.body,''))) >= 300 OR length(trim(coalesce(i.description,''))) >= 300 OR length(trim(coalesce(p.summary,''))) >= 300)
+      AND i.published_at > ? ORDER BY i.published_at DESC LIMIT ?`).all(wsId, Date.now() - 21 * 86400e3, BATCH_MAX) as { id: number }[];
   if (rows.length < BATCH_MIN) return { triggered: false, reason: `${rows.length}/${BATCH_MIN} new stories waiting` };
   const ids = rows.map((r) => r.id).reverse(); // oldest first = bulletin order
   const tag = `kalavad-reel-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`;

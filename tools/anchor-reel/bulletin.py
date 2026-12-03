@@ -2,7 +2,7 @@
 
 Used by make_reel.py --bulletin [--stories id1,id2,...] [--count 5].
 Rules baked in:
-  * real publisher photos only (items.image_src='publisher', cached under /api/media/)
+  * stories need a real article/caption (~300+ chars of facts) and an image (cached under /api/media/); thin IG/FB posts are skipped
   * no crime / sexual-violence / suicide stories
   * a story is labelled Kalavad only when Kalavad is the PRIMARY subject (items.kprimary=1 when the watcher
     has judged it, else headline/lead heuristic); passing mentions get their own district/place
@@ -50,8 +50,18 @@ def _db():
 def _cols(c):
     return {r[1] for r in c.execute('pragma table_info(items)')}
 
+def _sel(c):
+    cols = _cols(c)
+    return SEL.format(kp='i.kprimary' if 'kprimary' in cols else 'NULL',
+                      body='i.body' if 'body' in cols else "''")
+
+MIN_CHARS = 300  # same bar as the Kalavad portal reel batch: a real article/caption, not a 1-line IG post
+
+def usable_text(r):
+    return max(len(norm(r['body'] if 'body' in r.keys() else '')), len(norm(r['description'] or '')), len(norm(r['summary'] or '')))
+
 SEL = ('select i.id, i.title, i.link, i.description, i.image_url, i.image_src, i.published_at, i.tag, {kp} kprimary, '
-       'p.headline, p.summary, p.category, p.keywords, p.score from items i join posts p on p.item_id=i.id ')
+       '{body} body, p.headline, p.summary, p.category, p.keywords, p.score from items i join posts p on p.item_id=i.id ')
 
 def kalavad_primary(r):
     if r['kprimary'] is not None: return bool(r['kprimary'])
@@ -61,14 +71,14 @@ def kalavad_primary(r):
     roundup = len(re.findall(LOCAL, head)) >= 3
     return bool(hit) and not roundup
 
-def candidates(c, hours=36):
-    kp = 'i.kprimary' if 'kprimary' in _cols(c) else 'NULL'
+def candidates(c, hours=21 * 24):
     now = time.time() * 1000
-    rows = c.execute(SEL.format(kp=kp) + "where i.image_src='publisher' and i.image_url like '/api/media/%' and i.published_at > ? "
-                     "and coalesce(p.status,'') != 'rejected' order by i.published_at desc", (now - 7 * 86400e3,)).fetchall()
+    rows = c.execute(_sel(c) + "where i.image_url like '/api/media/%' and i.published_at > ? "
+                     "and coalesce(p.status,'') != 'rejected' order by i.published_at desc", (now - 21 * 86400e3,)).fetchall()
     out = []
     for r in rows:
         text = ' '.join([r['title'] or '', r['headline'] or '', r['summary'] or ''])
+        if usable_text(r) < MIN_CHARS: continue  # need a real article, not a 1-line social caption
         if (r['category'] or '') == 'Crime' or re.search(SENSITIVE, text, re.I): continue
         if not re.search(r'[\u0A80-\u0AFF]', text): continue  # Gujarati stories only
         if re.search(r'(youtube\.com|youtu\.be|facebook\.com|instagram\.com)', r['link'] or '') or re.search(r'(\bLIVE\b|vlog|🔴)', r['title'] or '', re.I): continue  # videos/vlogs are not news
@@ -98,12 +108,12 @@ def pick(c, n=5):
     return chosen, [t for t in ticker if not re.search(SOURCES, t, re.I)]
 
 def by_ids(c, ids):
-    kp = 'i.kprimary' if 'kprimary' in _cols(c) else 'NULL'
     rows = []
+    sel = _sel(c)
     for i in ids:
-        r = c.execute(SEL.format(kp=kp) + 'where i.id=? order by p.id desc limit 1', (i,)).fetchone()
+        r = c.execute(sel + 'where i.id=? order by p.id desc limit 1', (i,)).fetchone()
         if not r:  # item without a draft post yet
-            r = c.execute(SEL.format(kp=kp).replace('join posts', 'left join posts') + 'where i.id=? limit 1', (i,)).fetchone()
+            r = c.execute(sel.replace('join posts', 'left join posts') + 'where i.id=? limit 1', (i,)).fetchone()
         if not r: raise SystemExit(f'story {i} not found')
         rows.append(r)
     return rows
@@ -164,8 +174,12 @@ def verify(lines, hay):
     return out
 
 def story_segment(r, kal, work):
-    body, hay = article(r['link'] or '')
-    hay = ' '.join([norm(r['title']), norm(r['description']), hay])
+    cached = norm((r['body'] if 'body' in r.keys() else '') or '')
+    fetched, hay = article(r['link'] or '') if (r['link'] and len(cached) < 800) else ('', cached)
+    body = fetched if len(fetched) > len(cached) else cached
+    if len(body) < MIN_CHARS:
+        body = body or norm(r['description'] or '') or norm(r['summary'] or '')
+    hay = ' '.join([norm(r['title']), norm(r['description']), norm(r['summary'] or ''), body, hay])
     o = gemini_lines(r, body, kal) or {}
     lines = verify(o.get('lines') or [], hay)
     good = [l for l in lines if l['match']]
@@ -288,19 +302,44 @@ def contact_sheet(prefix, out, cols=4):
     for k, im in enumerate(ims): sheet.paste(im, (8 + (k % cols) * 278, 8 + (k // cols) * 488))
     sheet.save(out, quality=88)
 
+def backfill(c, have, need):
+    """Add more Kalavad-primary stories with a real article until we have `need` rows (portal batch rule)."""
+    have_ids = {r['id'] for r in have}
+    extra = []
+    for _s, kal, _f, r in candidates(c):
+        if len(have) + len(extra) >= need: break
+        if r['id'] in have_ids or not kal or usable_text(r) < MIN_CHARS: continue
+        if not (r['image_url'] or '').startswith('/api/media/'): continue
+        extra.append(r); have_ids.add(r['id'])
+    return have + extra
+
 def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=None):
     c, db = _db()
+    target = max(4, min(5, count or 5))
     if ids: rows, ticker = by_ids(c, ids), []
     else: rows, ticker = pick(c, count)
-    if len(rows) < 2: raise SystemExit(f'only {len(rows)} usable stories (publisher photo, non-sensitive, last 36h)')
+    # Same bar as the Kalavad portal: keep stories with ~300+ chars of facts and an image; drop thin IG/FB captions.
+    rows = [r for r in rows if usable_text(r) >= MIN_CHARS and (r['image_url'] or '').startswith('/api/media/')]
+    if len(rows) < target:
+        rows = backfill(c, rows, target)
+    if len(rows) < 2: raise SystemExit(f'only {len(rows)} usable stories (article text >= {MIN_CHARS} chars, image)')
     work = work or os.path.join('/tmp', f'bulletin-{int(time.time())}'); os.makedirs(work, exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(out)) or '.', exist_ok=True)
     stories = []
     for r in rows:
-        if not (r['image_url'] or '').startswith('/api/media/') or r['image_src'] == 'pollinations':  # real photos only, never AI images
-            print('skip', r['id'], '(no real publisher photo)'); continue
         s = story_segment(r, kalavad_primary(r), work)
         if len(s['lines']) >= 1: stories.append(s)
+        else: print('skip', r['id'], '(could not write a fact-checked script)')
+    if len(stories) < target:
+        more = backfill(c, list(rows), target + 3)
+        seen = {s['id'] for s in stories}
+        for r in more:
+            if r['id'] in seen: continue
+            s = story_segment(r, kalavad_primary(r), work)
+            if len(s['lines']) >= 1:
+                stories.append(s); seen.add(r['id'])
+            if len(stories) >= target: break
+    if len(stories) < 2: raise SystemExit(f'only {len(stories)} stories produced a script')
     if not ticker:
         _, ticker = pick(c, count); ticker = [t for t in ticker if t not in {s['headline'] for s in stories}][:5]
     factcheck_md(stories, ticker, os.path.splitext(out)[0] + '-factcheck.md')

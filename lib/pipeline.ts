@@ -194,7 +194,7 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
   const runId = Number(run.lastInsertRowid);
   log(wsId, 'info', `Pipeline started (${trigger}) for "${ws?.name}"`);
   try {
-    if (fullPass()) await refreshRates().catch((e) => log(wsId, 'warn', `Mandi refresh failed: ${e.message}`));
+    await refreshRates().catch((e) => log(wsId, 'warn', `Mandi refresh failed: ${e.message}`));
     // General portal feeds (many Google News queries) only on the hourly pass; the 5-minute passes are Kalavad-only and light.
     const f = fullPass() ? await fetchSources(wsId) : { fetched: 0, added: 0 };
     await runWatch(wsId).catch((e) => log(wsId, 'warn', `Keyword watch failed: ${e.message}`));

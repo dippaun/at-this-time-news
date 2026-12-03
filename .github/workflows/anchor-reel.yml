@@ -57,12 +57,14 @@ jobs:
         run: |
           PY=tools/anchor-reel/venv/bin/python; MR=tools/anchor-reel/make_reel.py; mkdir -p out
           if [ -z "$STORY_ID" ]; then   # bulletin: explicit ids, or auto-pick the day's top stories
-            "$PY" "$MR" --bulletin --stories "$STORIES" --count "${COUNT:-5}" --out "out/reel.mp4" --stills 1,8,20
+            "$PY" "$MR" --bulletin --stories "$STORIES" --count "${COUNT:-5}" --out "out/reel.mp4" --stills 1,8,20 | tee out/reel-log.txt
             echo "bulletin=1" >> "$GITHUB_OUTPUT"
           else
-            "$PY" "$MR" --story-id "$STORY_ID" --out "out/reel.mp4" --stills 1,8,20
+            "$PY" "$MR" --story-id "$STORY_ID" --out "out/reel.mp4" --stills 1,8,20 | tee out/reel-log.txt
           fi
           ffmpeg -y -loglevel error -ss 2 -i out/reel.mp4 -frames:v 1 -q:v 3 out/poster.jpg || true
+          grep -oE '"stories": \[[0-9, ]*\]' out/reel-log.txt | tail -1 | tr -dc "0-9," > out/story-ids.txt || true
+          echo "rendered stories: $(cat out/story-ids.txt)"
       - uses: actions/upload-artifact@v4
         with: { name: 'anchor-reel', path: out/ }
       - name: Publish reel as a GitHub Release (shown on the Kalavad portal)
@@ -72,7 +74,8 @@ jobs:
           STORIES: ${{ inputs.stories }}
           TAG: ${{ inputs.tag }}
         run: |
-          IDS="${STORIES:-${{ inputs.story_id }}}"
+          IDS="$(cat out/story-ids.txt 2>/dev/null || true)"
+          IDS="${IDS:-${STORIES:-${{ inputs.story_id }}}}"
           gh release create "$TAG" out/reel.mp4 out/poster.jpg --title "કાલાવડ સમાચાર બુલેટિન" --notes "stories: $IDS" --target "${{ github.sha }}"
       - name: Publish bulletin at a fixed URL (releases/download/anchor-bulletin-latest/bulletin.mp4)
         if: steps.render.outputs.bulletin == '1'
