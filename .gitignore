@@ -12,3 +12,9 @@ next-env.d.ts
 tsconfig.tsbuildinfo
 .DS_Store
 out/
+
+# anchor reel tool: local venv, cloned Wav2Lip and downloaded model weights
+tools/anchor-reel/venv
+tools/anchor-reel/Wav2Lip
+tools/anchor-reel/models
+__pycache__/

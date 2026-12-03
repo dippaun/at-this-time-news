@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""AI anchor reel (9:16, 1080x1920, 30fps, H.264 + AAC) for one story.
+
+  python tools/anchor-reel/make_reel.py --story-id 4942 --out data/frames/4942-anchor.mp4
+  python tools/anchor-reel/make_reel.py --job job.json --out reel.mp4     # explicit facts/photos
+
+Steps: Gujarati anchor script (Gemini, facts only; extractive fallback) -> TTS (ElevenLabs if
+ELEVENLABS_API_KEY else edge-tts) -> Wav2Lip lip-sync on the fictional anchor portrait -> GFPGAN face
+restore -> composite (story photo Ken Burns window, anchor cut-out, brand mark, red lower third,
+ticker, burned-in Gujarati captions). The news source is never named on screen or in the script.
+Heavy (CPU ~6-15 min per reel), so it only runs when asked: never from the 15-minute Pages cycle.
+"""
+import os, re, sys, json, time, sqlite3, argparse, subprocess, urllib.request, html
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
+sys.path.insert(0, HERE)
+import tts
+
+INTRO = 'નમસ્કાર, આ છે એટ ધીસ ટાઈમ ન્યૂઝ.'
+OUTRO = 'વધુ સમાચાર માટે જોતા રહો, એટ ધીસ ટાઈમ.'
+SOURCES = r'(divya ?bhaskar|sandesh|gujarat ?samachar|abp|asmita|tv9|news18|zee|times of india|toi|dd news|gstv|vtv|bhaskar|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર)'
+
+def sh(cmd, **kw):
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if r.returncode: raise RuntimeError(f'{cmd[0]} failed: {r.stderr[-800:]}')
+    return r.stdout
+
+def article_text(url):
+    """Best effort: paragraphs of the original article, used only as facts for the script."""
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/120 Safari/537.36'})
+        s = urllib.request.urlopen(req, timeout=15).read().decode('utf8', 'ignore')
+        ps = [html.unescape(re.sub(r'<[^>]+>', '', p)).strip() for p in re.findall(r'<p[^>]*>(.*?)</p>', s, re.S)]
+        ps = [p for p in ps if len(p) > 60 and re.search(r'[\u0A80-\u0AFF]', p)]
+        return '\n'.join(ps)[:5000]
+    except Exception:
+        return ''
+
+def from_db(sid):
+    db = os.path.join(os.environ.get('DATA_DIR', os.path.join(ROOT, 'data')), 'app.db')
+    c = sqlite3.connect(db); c.row_factory = sqlite3.Row
+    r = c.execute('select p.headline, p.summary, p.keywords, p.category, i.title, i.link, i.description, i.image_url, i.image_orig, i.image_src '
+                  'from items i left join posts p on p.item_id=i.id where i.id=? order by p.id desc limit 1', (sid,)).fetchone()
+    if not r: sys.exit(f'story {sid} not found in {db}')
+    kws = json.loads(r['keywords'] or '[]')
+    media = os.path.join(os.path.dirname(db), 'media', os.path.basename(r['image_url'] or ''))
+    pages = os.environ.get('PAGES_URL', 'https://dippaun.github.io/at-this-time-news')
+    if r['image_url'] and os.path.exists(media): photo = media
+    elif r['image_url'] and r['image_url'].startswith('/api/media/'): photo = pages + '/media/' + os.path.basename(r['image_url'])
+    else: photo = r['image_orig'] or ''
+    return {'headline': r['headline'] or r['title'], 'summary': r['summary'] or r['description'] or '', 'link': r['link'],
+            'photos': [photo] if photo else [], 'photo_kind': r['image_src'], 'location': (kws[0] if kws else 'ગુજરાત'),
+            'category': r['category']}
+
+def gemini_script(facts):
+    key = os.environ.get('GEMINI_API_KEY')
+    if not key: return None
+    model = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash')
+    prompt = f"""You write Gujarati TV news anchor scripts for AT THIS TIME (Jasdan/Rajkot).
+Use ONLY the facts below. Do not add facts, names of accused/private persons, guesses or opinions.
+Never mention any newspaper, channel, website or 'reports say'.
+Return JSON: {{"script": "...", "headline": "...", "ticker": ["...", "...", "..."]}}
+- script: Gujarati, 55-85 words, 4-6 short sentences ending with '.', first sentence exactly "{INTRO}", last sentence exactly "{OUTRO}". Write numbers as Gujarati words (e.g. ચાર લાખ અઠ્ઠાવીસ હજાર).
+- headline: Gujarati, max 12 words, factual, for a red lower-third.
+- ticker: 3-4 short Gujarati fact lines (digits allowed, ₹ allowed).
+FACTS:
+Headline: {facts['headline']}
+Summary: {facts['summary']}
+Article: {facts.get('article','')[:4000]}"""
+    body = {'contents': [{'parts': [{'text': prompt}]}], 'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.3}}
+    try:
+        req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', data=json.dumps(body).encode(),
+                                     headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+        r = json.load(urllib.request.urlopen(req, timeout=90))
+        out = json.loads(r['candidates'][0]['content']['parts'][0]['text'])
+        if re.search(SOURCES, json.dumps(out, ensure_ascii=False), re.I): return None
+        return out
+    except Exception as e:
+        print('Gemini script failed, using extractive script:', str(e)[:160]); return None
+
+def fallback_script(f):
+    summ = [s for s in tts.sentences(f['summary']) if not re.search(SOURCES, s, re.I)][:3]
+    head = f['headline'].rstrip('.') + '.'
+    return {'script': ' '.join([INTRO, head] + summ + [OUTRO]), 'headline': f['headline'], 'ticker': summ or [f['headline']]}
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--story-id', type=int, help='story id as in /story/<id>/ on the site'); ap.add_argument('--job'); ap.add_argument('--out', required=True)
+    ap.add_argument('--script', help='use this Gujarati script text file instead of generating one')
+    ap.add_argument('--anchor', default=os.path.join(HERE, 'assets', 'anchor-female.png'))
+    ap.add_argument('--work', default=None); ap.add_argument('--stills', default='')
+    a = ap.parse_args()
+    if os.environ.get('ANCHOR_REEL', '1') in ('0', 'false', 'off'): sys.exit('ANCHOR_REEL is off')
+    t0 = time.time()
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    f = json.load(open(a.job, encoding='utf8')) if a.job else from_db(a.story_id)
+    work = a.work or os.path.join('/tmp', f'anchor-{a.story_id or "job"}-{int(t0)}'); os.makedirs(work, exist_ok=True)
+    # photos -> local files
+    photos = []
+    for k, p in enumerate(f.get('photos') or []):
+        if p.startswith('http'):
+            dst = os.path.join(work, f'photo{k}.jpg'); urllib.request.urlretrieve(p, dst); p = dst
+        photos.append(p)
+    if not photos: sys.exit('story has no photo; anchor reel needs at least one real image')
+    # script
+    if a.script: s = {'script': open(a.script, encoding='utf8').read().strip(), 'headline': f.get('headline'), 'ticker': f.get('ticker') or []}
+    else:
+        if f.get('link') and not f.get('article'): f['article'] = article_text(f['link'])
+        s = gemini_script(f) or fallback_script(f)
+    s['ticker'] = f.get('ticker') or s.get('ticker') or []
+    json.dump(s, open(os.path.join(work, 'script.json'), 'w'), ensure_ascii=False, indent=1)
+    # voice
+    audio = os.path.join(work, 'voice.mp3'); subs, provider = tts.synth(s['script'], audio)
+    sh(['ffmpeg', '-v', 'error', '-y', '-i', audio, '-ar', '16000', '-ac', '1', os.path.join(work, 'voice16.wav')])
+    t1 = time.time()
+    # lip-sync (Wav2Lip GAN, CPU) + face restore (GFPGAN 1.4 ONNX)
+    w2l = os.environ.get('WAV2LIP_DIR', os.path.join(HERE, 'Wav2Lip'))
+    sh([sys.executable, 'inference.py', '--checkpoint_path', 'checkpoints/wav2lip_gan.pth', '--face', os.path.abspath(a.anchor),
+        '--audio', os.path.join(work, 'voice16.wav'), '--outfile', os.path.join(work, 'lipsync.mp4'), '--static', 'True',
+        '--fps', '25', '--pads', '0', '15', '0', '0', '--resize_factor', '1', '--wav2lip_batch_size', '64'], cwd=w2l)
+    t2 = time.time()
+    meta = json.load(open(os.path.splitext(a.anchor)[0] + '.json'))
+    sh([sys.executable, os.path.join(HERE, 'restore.py'), os.path.join(work, 'lipsync.mp4'), os.path.join(work, 'anchor_talk.mp4'), meta['landmarks']])
+    t3 = time.time()
+    job = {'anchor': os.path.join(work, 'anchor_talk.mp4'), 'matte': os.path.splitext(a.anchor)[0] + '-matte.png', 'audio': audio,
+           'photos': photos, 'subs': subs, 'headline': s.get('headline') or f['headline'], 'tag': f.get('tag') or 'સમાચાર',
+           'location': f.get('location', 'ગુજરાત'), 'chip': f.get('chip', 'તાજા સમાચાર'), 'ticker': s['ticker'],
+           'anchor_head_top': meta['head_top'], 'anchor_top_y': 900, 'anchor_face_x': meta['face_x'], 'out': a.out,
+           'stills': [float(x) for x in a.stills.split(',') if x], 'stills_prefix': os.path.splitext(a.out)[0] + '-still-'}
+    jp = os.path.join(work, 'job.json'); json.dump(job, open(jp, 'w'), ensure_ascii=False, indent=1)
+    sh([sys.executable, os.path.join(HERE, 'compose.py'), jp])
+    t4 = time.time()
+    print(json.dumps({'out': a.out, 'voice': provider, 'secs': {'tts': round(t1 - t0), 'lipsync': round(t2 - t1), 'restore': round(t3 - t2),
+                      'compose': round(t4 - t3), 'total': round(t4 - t0)}}, ensure_ascii=False))
+
+if __name__ == '__main__':
+    main()
