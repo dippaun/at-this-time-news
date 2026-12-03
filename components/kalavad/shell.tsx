@@ -4,7 +4,8 @@ import { Instagram } from '@/components/ui/icons';
 import { BrandMark } from '@/components/portal/brand';
 import { portalWorkspace } from '@/components/portal/portal-shell';
 import { kalavadStories } from '@/lib/queries';
-import { KalavadHeader, KNAV } from './header';
+import { KalavadHeader } from './header';
+import { KNAV } from './nav';
 
 export function KalavadShell({ children }: { children: React.ReactNode }) {
   const ws = portalWorkspace(); const s = ws.settings;

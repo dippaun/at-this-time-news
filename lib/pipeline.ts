@@ -9,6 +9,7 @@ import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
 import { refreshRates } from './mandi';
 import { runWatch, classifyKeyword, enrichItem } from './watch';
+import { fullPass } from './watch-sources';
 import { syncReels, maybeTriggerReel } from './reels';
 import { loadKeywords } from './keywords';
 
@@ -193,8 +194,9 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
   const runId = Number(run.lastInsertRowid);
   log(wsId, 'info', `Pipeline started (${trigger}) for "${ws?.name}"`);
   try {
-    await refreshRates().catch((e) => log(wsId, 'warn', `Mandi refresh failed: ${e.message}`));
-    const f = await fetchSources(wsId);
+    if (fullPass()) await refreshRates().catch((e) => log(wsId, 'warn', `Mandi refresh failed: ${e.message}`));
+    // General portal feeds (many Google News queries) only on the hourly pass; the 5-minute passes are Kalavad-only and light.
+    const f = fullPass() ? await fetchSources(wsId) : { fetched: 0, added: 0 };
     await runWatch(wsId).catch((e) => log(wsId, 'warn', `Keyword watch failed: ${e.message}`));
     const kc = await classifyKeyword(wsId).catch((e) => { log(wsId, 'warn', `Kalavad relevance check failed: ${e.message}`); return { relabelled: 0, dropped: 0 }; });
     // Only new items; agriculture first, industry second, Rajkot boost, then newest.

@@ -1,11 +1,16 @@
-# AI-anchor reel: ONE story (story_id) or a Kalavad bulletin of several stories (stories=1,2,3; dispatched by the pages cycle, never on the cron itself).
-# Output: 1080x1920 MP4 artifact. Voice = ElevenLabs when the ELEVENLABS_API_KEY secret exists, else free edge-tts.
+# AI-anchor reel: ONE story (story_id), a bulletin of explicit stories (stories=1,2,3; dispatched by the pages cycle,
+# never on the cron itself), or - with both empty - the daily bulletin of the auto-picked top `count` stories.
+# Output: 1080x1920 MP4 artifact (+ stills, contact sheet, fact-check). Bulletins: Gemini TTS (free tier) with edge-tts
+# fallback; single-story reels: ElevenLabs when the ELEVENLABS_API_KEY secret exists, else edge-tts.
+# Stable URLs: a `tag` publishes the MP4 as a release asset (releases/download/<tag>/reel.mp4); every bulletin also
+# replaces releases/download/anchor-bulletin-latest/bulletin.mp4.
 name: anchor-reel
 on:
   workflow_dispatch:
     inputs:
       story_id: { description: 'Story id, as in /story/<id>/ on the site (single-story reel)', required: false, default: '' }
-      stories: { description: 'Comma separated story ids for a bulletin reel (oldest first)', required: false, default: '' }
+      stories: { description: 'Comma separated story ids for a bulletin reel (oldest first). Empty + empty story_id = daily auto bulletin', required: false, default: '' }
+      count: { description: 'Daily auto bulletin: number of top stories', required: false, default: '5' }
       tag: { description: 'Release tag to publish the MP4 under (kalavad-reel-<ts>)', required: false, default: '' }
       voice: { description: 'ElevenLabs voice id (optional, default Kanika)', required: false, default: '' }
       edge_voice: { description: 'Free voice when no ElevenLabs key', required: false, default: 'gu-IN-DhwaniNeural' }
@@ -14,7 +19,7 @@ concurrency: { group: anchor-reel, cancel-in-progress: false }
 jobs:
   reel:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       DATA_DIR: ${{ github.workspace }}/data
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -48,14 +53,14 @@ jobs:
         env:
           STORIES: ${{ inputs.stories }}
           STORY_ID: ${{ inputs.story_id }}
+          COUNT: ${{ inputs.count }}
         run: |
           PY=tools/anchor-reel/venv/bin/python; MR=tools/anchor-reel/make_reel.py; mkdir -p out
-          FIRST="${STORY_ID:-${STORIES%%,*}}"
-          if [ -n "$STORIES" ] && "$PY" "$MR" --help | grep -q -- '--bulletin'; then
-            "$PY" "$MR" --bulletin --stories "$STORIES" --out "out/reel.mp4" --stills 1,8,20
+          if [ -z "$STORY_ID" ]; then   # bulletin: explicit ids, or auto-pick the day's top stories
+            "$PY" "$MR" --bulletin --stories "$STORIES" --count "${COUNT:-5}" --out "out/reel.mp4" --stills 1,8,20
+            echo "bulletin=1" >> "$GITHUB_OUTPUT"
           else
-            [ -n "$STORIES" ] && echo "::warning::make_reel.py has no --bulletin yet; rendering the first story only"
-            "$PY" "$MR" --story-id "$FIRST" --out "out/reel.mp4" --stills 1,8,20
+            "$PY" "$MR" --story-id "$STORY_ID" --out "out/reel.mp4" --stills 1,8,20
           fi
           ffmpeg -y -loglevel error -ss 2 -i out/reel.mp4 -frames:v 1 -q:v 3 out/poster.jpg || true
       - uses: actions/upload-artifact@v4
@@ -69,3 +74,11 @@ jobs:
         run: |
           IDS="${STORIES:-${{ inputs.story_id }}}"
           gh release create "$TAG" out/reel.mp4 out/poster.jpg --title "કાલાવડ સમાચાર બુલેટિન" --notes "stories: $IDS" --target "${{ github.sha }}"
+      - name: Publish bulletin at a fixed URL (releases/download/anchor-bulletin-latest/bulletin.mp4)
+        if: steps.render.outputs.bulletin == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp out/reel.mp4 out/bulletin.mp4
+          gh release view anchor-bulletin-latest >/dev/null 2>&1 || gh release create anchor-bulletin-latest --title "AT THIS TIME – આજના મુખ્ય સમાચાર (latest)" --notes "Latest AI-anchor bulletin. Replaced on every run." --latest=false --target "${{ github.sha }}"
+          gh release upload anchor-bulletin-latest out/bulletin.mp4 out/poster.jpg --clobber

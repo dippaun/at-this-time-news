@@ -9,7 +9,7 @@ import { SECTIONS } from '@/lib/kalavad';
 import { portalWorkspace, SectionTitle } from '@/components/portal/portal-shell';
 import { KalavadShell } from '@/components/kalavad/shell';
 import { KCard, KLead, KCompact, kHref } from '@/components/kalavad/cards';
-import { KNAV } from '@/components/kalavad/header';
+import { KNAV } from '@/components/kalavad/nav';
 import { SmartImage } from '@/components/ui/client';
 import { EmptyState } from '@/components/ui/empty';
 import { Badge } from '@/components/ui/badge';

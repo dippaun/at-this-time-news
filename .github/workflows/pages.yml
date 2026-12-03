@@ -38,6 +38,7 @@ jobs:
       WATCH_MAX_PER_RUN: '6'
       WATCH_KEYWORDS_EXTRA: ${{ github.event.inputs.keywords || vars.WATCH_KEYWORDS_EXTRA || '' }}
       PORT: '3000'
+      WATCH_ALL: ${{ github.event_name != 'schedule' && '1' || '' }}   # manual/push runs do the full sweep; cron runs only the light Kalavad pass (full sweep hourly)
       GITHUB_TOKEN: ${{ github.token }}   # used only to sync/dispatch reels (never printed)
     steps:
       - uses: actions/checkout@v4

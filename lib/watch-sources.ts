@@ -8,6 +8,7 @@ import fs from 'fs';
 import path from 'path';
 import { mentions, isNoise, type Keyword } from './keywords';
 import { kalavadQueries } from './kalavad';
+import { kvGet, kvSet } from './db';
 
 export type Mention = { via: string; title: string; link: string; description: string; publisher: string; image: string; published: number };
 export type SourceReport = { source: string; ok: boolean; found: number; error?: string };
@@ -26,8 +27,14 @@ async function get(url: string, ms = 20000, headers: Record<string, string> = {}
 }
 const items = (x: string): any[] => { const j = xml.parse(x); const i = j?.rss?.channel?.item || []; return Array.isArray(i) ? i : [i]; };
 
+/** Full sweep once an hour (or WATCH_ALL=1); the 5-minute passes only rotate through a few queries so Google News never rate-limits the runner. */
+export const fullPass = () => process.env.WATCH_ALL === '1' || new Date().getUTCMinutes() < 5;
+const gnDown = () => Date.now() < Number(kvGet('gn_down_until') || 0);
 async function rss(url: string, via: string, defaultPublisher = ''): Promise<Mention[]> {
+  const isGn = url.includes('news.google.com');
+  if (isGn && gnDown()) throw new Error('Google News cooling down');
   const r = await get(url);
+  if (isGn && (r.status === 503 || r.status === 429)) kvSet('gn_down_until', String(Date.now() + 20 * 60e3)); // circuit breaker
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const body = await r.text();
   if (!body.includes('<rss')) throw new Error('not RSS');
@@ -44,7 +51,8 @@ async function rss(url: string, via: string, defaultPublisher = ''): Promise<Men
 const GN: [string, string, string][] = [['gu-IN', 'IN', 'gu'], ['en-IN', 'IN', 'en'], ['hi-IN', 'IN', 'hi']];
 async function googleNews(aliases: string[]): Promise<Mention[]> {
   const out: Mention[] = [];
-  for (const a of aliases) for (const [hl, gl, l] of GN) {
+  const combos = aliases.flatMap((a) => GN.map((g) => [a, ...g] as [string, string, string, string]));
+  for (const [a, hl, gl, l] of fullPass() ? combos : rotate(combos, 3)) {
     try { out.push(...(await rss(`https://news.google.com/rss/search?q=${encodeURIComponent(`${a} when:45d`)}&hl=${hl}&gl=${gl}&ceid=${gl}:${l}`, 'google-news'))); } catch { /* next */ }
     await sleep(700);
   }
@@ -141,7 +149,8 @@ export const socialConfig = (): Social => { try { return JSON.parse(fs.readFileS
 async function googleNewsSites(aliases: string[]): Promise<Mention[]> {
   const out: Mention[] = [];
   const sites = CUR?.key === 'kalavad' ? socialConfig().googleNewsSites || [] : [];
-  for (const site of sites) for (const [hl, gl, l, a] of [['gu-IN', 'IN', 'gu', aliases.find((x) => !/^[A-Za-z ]+$/.test(x)) || aliases[0]], ['en-IN', 'IN', 'en', aliases.find((x) => /^[A-Za-z ]+$/.test(x)) || aliases[0]]]) {
+  const combos = sites.flatMap((site) => [['gu-IN', 'IN', 'gu', aliases.find((x) => !/^[A-Za-z ]+$/.test(x)) || aliases[0]], ['en-IN', 'IN', 'en', aliases.find((x) => /^[A-Za-z ]+$/.test(x)) || aliases[0]]].map((c) => ({ site, c })));
+  for (const { site, c: [hl, gl, l, a] } of fullPass() ? combos : rotate(combos, 2)) {
     try {
       const list = await rss(`https://news.google.com/rss/search?q=${encodeURIComponent(`site:${site} ${a} when:45d`)}&hl=${hl}&gl=${gl}&ceid=${gl}:${l}`, 'google-news');
       out.push(...list.map((m) => ({ ...m, via: site.startsWith('facebook') ? 'facebook' : site.startsWith('instagram') ? 'instagram' : 'google-news' })));

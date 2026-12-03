@@ -6,11 +6,8 @@ import { Menu, X, ArrowUpRight } from 'lucide-react';
 import { ThemeToggle } from '@/components/ui/client';
 import { BrandMark } from '@/components/portal/brand';
 import { cn } from '@/lib/utils';
+import { KNAV } from './nav';
 
-export const KNAV = [
-  { id: 'krushi', gu: 'કૃષિ / મંડી' }, { id: 'gaam', gu: 'ગામડાં' }, { id: 'civic', gu: 'નગરપાલિકા' }, { id: 'crime', gu: 'ક્રાઇમ' },
-  { id: 'events', gu: 'ઉત્સવ' }, { id: 'video', gu: 'YouTube' }, { id: 'reels', gu: 'રીલ્સ' },
-];
 
 /** "AT THIS TIME – કાલાવડ" header with section anchors and a live ticker of the newest Kalavad headlines. */
 export function KalavadHeader({ brand, ticker }: { brand: any; ticker: { id: number; title: string }[] }) {
