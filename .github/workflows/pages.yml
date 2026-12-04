@@ -44,9 +44,9 @@ jobs:
       FETCH_INTERVAL_MINUTES: '0'
       MAX_ITEMS_PER_RUN: '6'
       IMAGE_BACKFILL_PER_RUN: '12'
-      IMAGE_AI_PER_RUN: ${{ github.event.inputs.repair == '1' && '45' || '8' }}          # story-specific AI images per run for posts (headline-card guarantee is unlimited)
+      IMAGE_AI_PER_RUN: ${{ github.event.inputs.repair == '1' && '50' || '8' }}          # story-specific AI images per run for posts (headline-card guarantee is unlimited)
       IMAGE_REPAIR: ${{ github.event.inputs.repair == '1' && '1' || '' }}
-      IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '600000' || '300000' }}
+      IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '720000' || '300000' }}
       WATCH_MAX_PER_RUN: '6'
       WATCH_KEYWORDS_EXTRA: ${{ github.event.inputs.keywords || vars.WATCH_KEYWORDS_EXTRA || '' }}
       PORT: '3000'

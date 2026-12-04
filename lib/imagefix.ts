@@ -16,7 +16,7 @@ import { db, kvGet, kvSet, log, getWorkspace, DATA_DIR } from './db';
 import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, writeJpeg, imageUsable } from './media';
 import { fetchWithTimeout, sha, resolveGoogleNews } from './fetcher';
 import { readArticle, ytId } from './article';
-import { generateImage, batchPrompts, fallbackScene, isGenericPrompt } from './imagegen';
+import { generateImage, batchPrompts, isGenericPrompt } from './imagegen';
 import { renderImageCard } from './render';
 
 const g = globalThis as any;
@@ -113,6 +113,13 @@ async function headlineCard(it: any, wsId: number): Promise<boolean> {
   return true;
 }
 
+/** English photo prompt from the story itself — never a stock category scene. */
+function storyPrompt(it: any, extra = ''): string {
+  const head = noEmoji(it.headline || it.title);
+  const body = String(it.body || it.description || extra || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  return `Documentary news photograph of this exact Gujarat story: "${head}".${body ? ` Context: ${body}` : ''} Show the specific subject named in the headline (the crop, product, vehicle, building, place or event), authentic Saurashtra / Gujarat setting, natural daylight, people only from behind or far away. No text, signs, logos or generic street/field scene.`;
+}
+
 export type GuaranteeResult = { total: number; ok: number; fixedFast: number; ai: number; cards: number; generic: number; missingAfter: number };
 const retryGate = (key: string, hours: number) => {
   if (process.env.IMAGE_REPAIR === '1') hours = 0; // repair runs ignore the cool-down
@@ -151,7 +158,7 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     const prompts = await batchPrompts(batch.map(({ it }) => ({ id: it.id, title: noEmoji(it.headline || it.title), focus: it.focus, category: it.category, text: String(it.body || it.description || '').slice(0, 500) }))).catch(() => ({} as Record<number, string>));
     for (const { it, have } of batch) {
       if (Date.now() > deadline) break;
-      const prompt = prompts[it.id] || fallbackScene(it.focus, it.category, `${it.headline || ''} ${it.title}`);
+      const prompt = (prompts[it.id] && !isGenericPrompt(prompts[it.id]) && prompts[it.id]) || storyPrompt(it);
       const gen = await generateImage(it.id, prompt, it.title, `|${sha(prompt).slice(0, 6)}`).catch(() => null);
       if (gen) {
         const via = gen.via === 'cache' ? 'pollinations' : gen.via;
