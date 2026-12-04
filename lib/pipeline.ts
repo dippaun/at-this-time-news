@@ -5,6 +5,8 @@ import { fetchSources, enrichFromPage, resolveGoogleNews } from './fetcher';
 import { summarize, aiStatus, scrubSource } from './summarize';
 import { kvGet, kvSet } from './db';
 import { renderFrame, renderReelFrame, renderSlide, slideCount, FrameData } from './render';
+import { renderPostV3, renderReelV3, hasRealImage } from './render-v3';
+import { designFor, DEFAULT_DESIGN, type Design } from './design';
 import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
 import { runImageJobs } from './imagefix';
@@ -20,10 +22,12 @@ g.__gnsRunning = g.__gnsRunning || new Set<number>();
 const noEmoji = (s: string) => (s || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').trim();
 
 /** Bump when the frame design changes: busts server-side and static (Pages) frame caches. */
-export const DESIGN = 'v2';
-export function framePath(postId: number, rev: number, slide = 0) {
-  return path.join(DATA_DIR, 'frames', `${postId}-${rev}-${DESIGN}${slide ? `-s${slide}` : ''}.png`);
+export const DESIGN = DEFAULT_DESIGN;
+export function framePath(postId: number, rev: number, slide = 0, design: Design = DESIGN) {
+  return path.join(DATA_DIR, 'frames', `${postId}-${rev}-${design}${slide ? `-s${slide}` : ''}.png`);
 }
+/** Design for a post: ?design override > workspace setting > env > v3. */
+export const designOfPost = (p: any, override?: string | null): Design => designFor(getWorkspace(p.ws_id)?.settings, override);
 
 const MANDI_RE = /(યાર્ડ|apmc|એપીએમસી|mandi|મંડી|market yard|marketing yard|બજાર ભાવ|ભાવ|price|rate)/i;
 const RAJKOT_RE = /rajkot|રાજકોટ|gondal|ગોંડલ|saurashtra|સૌરાષ્ટ્ર|jasdan|જસદણ/i;
@@ -65,7 +69,10 @@ export function ratesForPost(p: any): RateSet | null {
 }
 
 export async function frameDataForPost(p: any): Promise<FrameData> {
+  const fl = JSON.parse(p.flags || '{}');
+  const kh = fl.kh === p.headline && fl.hook ? { kicker: fl.kicker || '', hook: fl.hook } : {}; // AI kicker/hook only while the headline is unedited
   return {
+    ...kh,
     headline: noEmoji(p.headline), summary: noEmoji(p.summary), keywords: JSON.parse(p.keywords || '[]').map(noEmoji),
     category: p.category || 'Gujarat', focus: p.focus, publishedAt: p.published_at, image: p.image_src === 'card' ? null : await loadImageDataUri(p.image_url),
     lang: p.lang, rajkot: RAJKOT_RE.test(`${p.title} ${p.headline}`), reporter: p.reporter || '',
@@ -89,14 +96,15 @@ export function settingsForPost(p: any, s: WorkspaceSettings): WorkspaceSettings
 }
 export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.image_src, i.publisher, i.published_at, i.title, i.link, i.tag, i.via, i.place FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
 
-export async function renderPost(postId: number): Promise<string> {
+export async function renderPost(postId: number, designOverride?: string | null): Promise<string> {
   const p = postWithItem(postId);
   if (!p) throw new Error('post not found');
   const ws = getWorkspace(p.ws_id)!;
-  const png = await renderFrame(normTpl(p.template), settingsForPost(p, ws.settings), await frameDataForPost(p));
-  const out = framePath(p.id, p.rev);
+  const fd = await frameDataForPost(p), st = settingsForPost(p, ws.settings), design = designOfPost(p, designOverride);
+  const png = design === 'v3' && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd) : await renderFrame(normTpl(p.template), st, fd);
+  const out = framePath(p.id, p.rev, 0, design);
   fs.writeFileSync(out, png);
-  db().prepare('UPDATE posts SET image_path=? WHERE id=?').run(out, p.id);
+  if (!designOverride) db().prepare('UPDATE posts SET image_path=? WHERE id=?').run(out, p.id);
   return out;
 }
 
@@ -105,22 +113,27 @@ export function slidesForPost(p: any): number {
   return slideCount({ summary: noEmoji(p.summary), rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : yardRates(p) } as any);
 }
 /** Carousel slide n as PNG (cached on disk per revision). */
-export async function renderSlidePng(postId: number, n: number): Promise<Buffer> {
+export async function renderSlidePng(postId: number, n: number, designOverride?: string | null): Promise<Buffer> {
   const p = postWithItem(postId);
   if (!p) throw new Error('post not found');
-  const f = framePath(p.id, p.rev, n);
+  const design = designOfPost(p, designOverride);
+  const f = framePath(p.id, p.rev, n, design);
   if (fs.existsSync(f)) return fs.readFileSync(f);
   const ws = getWorkspace(p.ws_id)!;
-  const png = await renderSlide(n, settingsForPost(p, ws.settings), await frameDataForPost(p));
+  const fd = await frameDataForPost(p), st = settingsForPost(p, ws.settings);
+  // v3: the cover slide (1) is the v3 poster with a swipe hint; slides 2-3 (summary, rates) stay v2 so they match the carousel text layout
+  const png = design === 'v3' && n === 1 && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { swipe: true }) : await renderSlide(n, st, fd);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, png);
   return png;
 }
 
-export async function renderReelPng(postId: number, transparentBand = false) {
+export async function renderReelPng(postId: number, transparentBand = false, designOverride?: string | null) {
   const p = postWithItem(postId);
   const ws = getWorkspace(p.ws_id)!;
-  return renderReelFrame(settingsForPost(p, ws.settings), await frameDataForPost(p), transparentBand);
+  const fd = await frameDataForPost(p), st = settingsForPost(p, ws.settings);
+  if (!transparentBand && designOfPost(p, designOverride) === 'v3' && hasRealImage(fd)) return renderReelV3(st, fd);
+  return renderReelFrame(st, fd, transparentBand);
 }
 
 /** Brand caption: Gujarati headline (1-2 lines) + 3-4 hashtags incl. #atthistime #viralpost + topic tag. No emojis, no source. */
@@ -166,7 +179,7 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   if (img && img.via !== 'publisher' && img.via !== 'local') log(wsId, 'info', `Generated image (${img.via}) for "${s.headline.slice(0, 50)}"`);
   const hasImage = !!(await loadImageDataUri(it.image_url));
   const tpl = pickTemplate({ ...it, title: `${it.title} ${s.headline}` }, s, hasImage, ws.settings.template);
-  const flags = JSON.stringify({ person: !!s.person, yard: s.yard || '', imagePrompt: s.imagePrompt || '' });
+  const flags = JSON.stringify({ person: !!s.person, yard: s.yard || '', imagePrompt: s.imagePrompt || '', kicker: s.kicker || '', hook: s.hook || '', kh: s.headline });
   // Keyword-watch mentions are always DRAFTS: never auto-approved / auto-published.
   const status = !it.tag && ws.settings.autoApproveScore > 0 && s.score >= ws.settings.autoApproveScore ? 'approved' : 'pending';
   const existing = d.prepare('SELECT id, rev FROM posts WHERE item_id=?').get(itemId) as any;

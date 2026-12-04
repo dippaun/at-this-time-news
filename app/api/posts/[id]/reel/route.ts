@@ -1,6 +1,9 @@
 import { guard } from '@/lib/auth';
 import { db, DATA_DIR, log } from '@/lib/db';
-import { postWithItem, renderReelPng } from '@/lib/pipeline';
+import { postWithItem, renderReelPng, designOfPost, frameDataForPost, settingsForPost } from '@/lib/pipeline';
+import { composeReelV3, storyMediaForPost } from '@/lib/reel-v3';
+import { getWorkspace } from '@/lib/db';
+import { normDesign } from '@/lib/design';
 import { loadImageDataUri, mediaFile } from '@/lib/media';
 import { REEL_BAND } from '@/lib/render';
 import fs from 'fs';
@@ -14,15 +17,22 @@ export const maxDuration = 120;
 /**
  * 9:16 brand reel (6s, 1080x1920): the story photo slowly zooms inside the middle band,
  * under the full-bleed AT THIS TIME overlay (brand mark, location pill, scrim, headline).
+ * Design v3 (default): 15s (?sec=6..60) crimson poster, fixed kicker+hook header, rounded white frame playing the story's photos with
+ * Ken Burns + crossfade (or its video), logo badge top-right, bottom 360px empty for the Instagram UI. ?design=v2 keeps the old 6s reel.
  */
-export async function POST(_: Request, { params }: P) {
+export async function POST(req: Request, { params }: P) {
   const g = await guard('editor'); if ('res' in g) return g.res;
   const { id } = await params;
   const p = postWithItem(Number(id));
   if (!p) return Response.json({ error: 'not found' }, { status: 404 });
   const dir = path.join(DATA_DIR, 'frames');
-  const out = path.join(dir, `${p.id}-${p.rev}-v2-reel.mp4`);
-  if (!fs.existsSync(out)) {
+  const q = new URL(req.url).searchParams;
+  const media = designOfPost(p, normDesign(q.get('design'))) === 'v3' ? storyMediaForPost(p) : [];
+  const sec = Math.max(6, Math.min(60, Number(q.get('sec')) || 15));
+  const out = path.join(dir, media.length ? `${p.id}-${p.rev}-v3-reel-${sec}.mp4` : `${p.id}-${p.rev}-v2-reel.mp4`);
+  if (!fs.existsSync(out) && media.length) {
+    await composeReelV3({ settings: settingsForPost(p, getWorkspace(p.ws_id)!.settings), data: await frameDataForPost(p), media, seconds: sec, out });
+  } else if (!fs.existsSync(out)) {
     const hasPhoto = !!(await loadImageDataUri(p.image_url));
     const photo = mediaFile(p.image_url || '');
     const { top, height } = REEL_BAND;

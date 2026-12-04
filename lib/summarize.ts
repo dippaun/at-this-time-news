@@ -63,8 +63,8 @@ FAITHFULNESS RULE: use ONLY facts stated in the Title and Details above. Never a
 STRICT RULE: never mention the news source, publisher, newspaper, TV channel, website, URL, "via", "source" or "reported by" in ANY field (these posts are published under our own brand).
 Return ONLY a JSON object with keys:
 "headline": punchy headline, max 12 words,
-"kicker": the SAME headline split for a TV-style poster, part 1: a short context line (4-8 words, max 46 characters, e.g. place + what happened) that leads into the hook,
-"hook": part 2: the punchy main line that completes the headline (2-4 words, max 26 characters; put the key number/outcome here, e.g. "15 મિનિટ છવાશે અંધારપટ"). kicker + hook must read as one natural sentence, use ONLY facts from the story, no exclamation marks, no clickbait that the story does not support, never a person's name for an accused,
+"kicker": the headline split for a TV-style poster, part 1: the first words of YOUR headline (place + subject, up to 8 words, max 46 characters) that lead into the hook,
+"hook": part 2: the remaining words of YOUR headline, the punchy payoff (2-4 words, max 26 characters; the key number/outcome goes here, e.g. "15 મિનિટ છવાશે અંધારપટ"). kicker + hook must be the headline's own words in the same order (you may drop a few filler words, but never add, reword or reorder), no exclamation marks, no clickbait that the story does not support, never a person's name for an accused,
 "summary": 2-3 short factual sentences (max 55 words). Do not invent facts beyond the story,
 "keywords": array of 5-8 keywords,
 "hashtags": array of 5-8 hashtags each starting with #,
@@ -80,7 +80,7 @@ Return ONLY a JSON object with keys:
 function toSummary(o: any, it: In, provider: Provider, model: string): Summary {
   const tags = (o.hashtags || []).map((h: string) => (String(h).startsWith('#') ? h : `#${h}`).replace(/\s+/g, '')).slice(0, 8);
   if (!o.headline || !o.summary) throw new Error('AI JSON missing headline/summary');
-  const kh = acceptKickerHook(o.kicker, o.hook) || splitHeadline(String(o.headline));
+  const kh = acceptKickerHook(o.kicker, o.hook, String(o.headline)) || splitHeadline(String(o.headline));
   return {
     headline: String(o.headline).trim(),
     kicker: kh.kicker, hook: kh.hook,

@@ -72,7 +72,8 @@ for (const u of assets) {
       const cached = path.join(FRAME_CACHE, path.basename(u));
       keepFrames.add(path.basename(u));
       if (!fs.existsSync(cached)) {
-        const r = await get(`${BASE}/api/frame/${m[1]}${m[3] === '-reel' ? '?format=reel' : m[3] ? `?slide=${m[3].slice(2)}` : `?v=${m[2]}`}`);
+        const dz = (u.match(/-(v\d+)(?:-reel|-s\d)?\.jpg$/) || [])[1] || 'v3'; // design is part of the file name
+        const r = await get(`${BASE}/api/frame/${m[1]}${m[3] === '-reel' ? '?format=reel&' : m[3] ? `?slide=${m[3].slice(2)}&` : `?v=${m[2]}&`}design=${dz}`);
         if (!r.ok) { miss++; continue; }
         toJpg(Buffer.from(await r.arrayBuffer()), cached);
       }

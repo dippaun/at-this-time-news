@@ -21,7 +21,7 @@ type Geo = { w: number; h: number; hdrTop: number; hdrH: number; fx: number; fy:
 /** Post: header in the top ~29%, frame fills the rest with a 20px margin.
  *  Reel: IG's top UI keeps ~150px, the frame ends at y=1560 so the bottom 360px stay empty for captions/buttons. */
 export const POST_GEO: Geo = { w: 1080, h: 1350, hdrTop: 30, hdrH: 366, fx: 20, fy: 410, fw: 1040, fh: 920, reel: false };
-export const REEL_GEO: Geo = { w: 1080, h: 1920, hdrTop: 150, hdrH: 420, fx: 20, fy: 600, fw: 1040, fh: 960, reel: true };
+export const REEL_GEO: Geo = { w: 1080, h: 1920, hdrTop: 150, hdrH: 410, fx: 20, fy: 600, fw: 1040, fh: 960, reel: true };
 
 // ---------------------------------------------------------------- fonts + measuring
 const FONT_DIR = path.join(process.cwd(), 'public', 'fonts');
@@ -171,22 +171,27 @@ function HeaderBlock({ g, plan }: { g: Geo; plan: HeaderPlan }) {
 const innerW = (g: Geo) => g.fw - 2 * V3.BORDER;
 const innerH = (g: Geo) => g.fh - 2 * V3.BORDER;
 /** Overlay inside the frame: location pill (top-left), logo badge (top-right), bottom scrim with handle + date. */
-function FrameFx({ g, s, d }: { g: Geo; s: WorkspaceSettings; d: FrameData }) {
+function FrameFx({ g, s, d, swipe }: { g: Geo; s: WorkspaceSettings; d: FrameData; swipe?: boolean }) {
   const iw = innerW(g), ih = innerH(g), badge = g.reel ? 138 : 128;
   return (
     <div style={{ display: 'flex', position: 'absolute', left: 0, top: 0, width: iw, height: ih }}>
       <div style={{ display: 'flex', position: 'absolute', left: 0, bottom: 0, width: iw, height: 190, background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.62) 100%)' }} />
       <div style={{ display: 'flex', position: 'absolute', right: 20, top: 20 }}><LogoBadge s={s} size={badge} /></div>
-      {s.location ? (
-        <div style={{ display: 'flex', alignItems: 'center', position: 'absolute', left: 22, top: 24, height: 56, borderRadius: 56, background: 'rgba(10,13,20,0.62)', padding: '0 24px 0 18px', gap: 12 }}>
-          <div style={{ display: 'flex', width: 16, height: 16, borderRadius: 16, background: V3.YELLOW }} />
-          <div style={{ display: 'flex', fontFamily: HV, fontWeight: 700, fontSize: 34, color: '#fff', lineHeight: 1.25 }}>{s.location}</div>
-        </div>
-      ) : null}
       <div style={{ display: 'flex', position: 'absolute', left: 26, bottom: 20, width: iw - 52, justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', fontFamily: LATIN, fontWeight: 700, fontSize: 28, color: '#fff', letterSpacing: 0.4 }}>{s.handle || '@at_this_time_jasdan'}</div>
-        <div style={{ display: 'flex', fontFamily: HV, fontWeight: 600, fontSize: 28, color: 'rgba(255,255,255,0.92)', lineHeight: 1.3 }}>{dateLine(d.publishedAt)}</div>
+        {swipe ? <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: 48, borderRadius: 48, padding: '0 22px', background: V3.YELLOW, fontFamily: HV, fontWeight: 700, fontSize: 28, color: '#5C070C', lineHeight: 1.3 }}>સ્વાઇપ કરો ›</div>
+          : <div style={{ display: 'flex', fontFamily: HV, fontWeight: 600, fontSize: 28, color: 'rgba(255,255,255,0.92)', lineHeight: 1.3 }}>{dateLine(d.publishedAt)}</div>}
       </div>
+    </div>
+  );
+}
+/** Location tab sitting on the frame's top-left edge (never covers the photo, so publisher watermarks stay clear of it). */
+function LocPill({ g, s }: { g: Geo; s: WorkspaceSettings }) {
+  if (!s.location) return null;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', position: 'absolute', left: g.fx + 28, top: g.fy - 28, height: 56, borderRadius: 56, background: '#FFFFFF', padding: '0 26px 0 20px', gap: 12, boxShadow: '0 6px 16px rgba(60,0,0,0.38)' }}>
+      <div style={{ display: 'flex', width: 16, height: 16, borderRadius: 16, background: s.primary || '#E31E24' }} />
+      <div style={{ display: 'flex', fontFamily: HV, fontWeight: 700, fontSize: 34, color: '#B8111A', lineHeight: 1.25 }}>{s.location}</div>
     </div>
   );
 }
@@ -211,24 +216,25 @@ const seedOf = (d: FrameData) => hash(`${d.headline}|${d.publishedAt}`);
 
 export const hasRealImage = (d: FrameData) => !!d.image;
 
-/** Post geometry adapts to the header: the frame starts 36px below the header block (min header 270px) and fills the rest. */
+/** Post geometry adapts to the header: the frame starts 50px below (room for the location tab) the header block (min header 270px) and fills the rest. */
 function adapt(g: Geo, plan: HeaderPlan): Geo {
   if (g.reel) return g;
   const hdrH = Math.min(g.hdrH, Math.max(270, Math.ceil(plan.height)));
-  const fy = g.hdrTop + hdrH + 36;
+  const fy = g.hdrTop + hdrH + 50;
   return { ...g, hdrH, fy, fh: g.h - 20 - fy };
 }
-async function renderFull(g0: Geo, s: WorkspaceSettings, d: FrameData) {
+async function renderFull(g0: Geo, s: WorkspaceSettings, d: FrameData, opt: { swipe?: boolean } = {}) {
   const plan = await planFor(g0, d); const g = adapt(g0, plan);
   return png(
     <div style={{ display: 'flex', position: 'relative', width: g.w, height: g.h, overflow: 'hidden', background: '#B8111A' }}>
       <Background g={g} s={s} seed={seedOf(d)} />
       <HeaderBlock g={g} plan={plan} />
-      <PhotoFrame g={g} photo={d.image}><FrameFx g={g} s={s} d={d} /></PhotoFrame>
+      <PhotoFrame g={g} photo={d.image}><FrameFx g={g} s={s} d={d} swipe={opt.swipe} /></PhotoFrame>
+      <LocPill g={g} s={s} />
     </div>, g.w, g.h);
 }
 /** 4:5 feed post. */
-export const renderPostV3 = (s: WorkspaceSettings, d: FrameData) => renderFull(POST_GEO, s, d);
+export const renderPostV3 = (s: WorkspaceSettings, d: FrameData, opt: { swipe?: boolean } = {}) => renderFull(POST_GEO, s, d, opt);
 /** 9:16 reel still (also the poster / cover frame). */
 export const renderReelV3 = (s: WorkspaceSettings, d: FrameData) => renderFull(REEL_GEO, s, d);
 
@@ -244,6 +250,7 @@ export async function renderReelV3Layers(s: WorkspaceSettings, d: FrameData) {
   const fx = await png(
     <div style={{ display: 'flex', position: 'relative', width: g.w, height: g.h }}>
       <div style={{ display: 'flex', position: 'absolute', left: g.fx + V3.BORDER, top: g.fy + V3.BORDER, width: iw, height: ih, borderRadius: r, overflow: 'hidden' }}><FrameFx g={g} s={s} d={d} /></div>
+      <LocPill g={g} s={s} />
     </div>, g.w, g.h);
   const mask = await png(<div style={{ display: 'flex', width: iw, height: ih, background: '#000' }}><div style={{ display: 'flex', width: iw, height: ih, borderRadius: r, background: '#fff' }} /></div>, iw, ih);
   return { base, fx, mask, window: { x: g.fx + V3.BORDER, y: g.fy + V3.BORDER, w: iw, h: ih }, plan };

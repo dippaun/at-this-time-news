@@ -1,6 +1,7 @@
 import { getWorkspace } from '@/lib/db';
-import { renderPost, settingsForPost, framePath, postWithItem, frameDataForPost, renderReelPng, renderSlidePng, normTpl, ratesForPost } from '@/lib/pipeline';
+import { renderPost, designOfPost, settingsForPost, framePath, postWithItem, frameDataForPost, renderReelPng, renderSlidePng, normTpl, ratesForPost } from '@/lib/pipeline';
 import { renderFrame } from '@/lib/render';
+import { normDesign } from '@/lib/design';
 import fs from 'fs';
 export const dynamic = 'force-dynamic';
 type P = { params: Promise<{ id: string }> };
@@ -8,6 +9,7 @@ type P = { params: Promise<{ id: string }> };
 /**
  * Public PNG of a post's frame.
  *  ?tpl=news|story|mandi  live preview with another template (not saved)
+ *  ?design=v2|v3          render with another design (default: workspace setting, env FRAME_DESIGN, else v3)
  *  ?format=reel           9:16 reel frame (1080x1920)
  *  ?slide=1|2|3           carousel slide (1 cover with swipe hint, 2 summary, 3 APMC rates / key points)
  *  ?download=1            force download
@@ -20,17 +22,19 @@ export async function GET(req: Request, { params }: P) {
   const tpl = u.searchParams.get('tpl');
   const reel = u.searchParams.get('format') === 'reel';
   const slide = Number(u.searchParams.get('slide') || 0);
+  const dz = normDesign(u.searchParams.get('design'));
+  const design = designOfPost(p, dz);
   let png: Buffer;
   try {
-    if (reel) png = await renderReelPng(p.id);
-    else if (slide >= 1 && slide <= 3) png = await renderSlidePng(p.id, slide);
+    if (reel) png = await renderReelPng(p.id, false, dz);
+    else if (slide >= 1 && slide <= 3) png = await renderSlidePng(p.id, slide, dz);
     else if (tpl && normTpl(tpl) !== normTpl(p.template)) {
       const fd = await frameDataForPost(p);
       if (normTpl(tpl) === 'mandi') fd.rates = ratesForPost(p);
       png = await renderFrame(normTpl(tpl), settingsForPost(p, getWorkspace(p.ws_id)!.settings), fd);
     } else {
-      let f = framePath(p.id, p.rev);
-      if (!fs.existsSync(f)) f = await renderPost(p.id);
+      let f = framePath(p.id, p.rev, 0, design);
+      if (!fs.existsSync(f)) f = await renderPost(p.id, dz);
       png = fs.readFileSync(f);
     }
   } catch (e: any) {

@@ -29,6 +29,7 @@ export type WorkspaceSettings = {
   reporterDefault: string;
   language: 'en' | 'gu';
   template: 'auto' | TemplateId;
+  design: 'auto' | 'v2' | 'v3'; // frame design: auto = env FRAME_DESIGN, else v3
   maxPerRun: number;
   model: string; // Claude model
   aiProvider: 'auto' | 'gemini' | 'claude' | 'extractive';
@@ -55,6 +56,7 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
   reporterDefault: '',
   language: 'gu',
   template: 'auto',
+  design: 'auto',
   maxPerRun: Number(process.env.MAX_ITEMS_PER_RUN || 10),
   model: process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001',
   aiProvider: (process.env.AI_PROVIDER as any) || 'auto',

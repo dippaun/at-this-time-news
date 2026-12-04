@@ -31,11 +31,19 @@ export function splitHeadline(headline: string): { kicker: string; hook: string 
   return { kicker: clean(words.slice(0, -best).join(' ')), hook: clean(words.slice(-best).join(' ')) };
 }
 
-/** Accept the AI's kicker/hook only when they look right; else null so the caller falls back to splitHeadline. */
-export function acceptKickerHook(kicker: unknown, hook: unknown): { kicker: string; hook: string } | null {
+/** Accept the AI's kicker/hook only when they look right; else null so the caller falls back to splitHeadline.
+ *  With `headline` given, kicker+hook must be the headline's own words in order (a subsequence keeping >= 75% of them):
+ *  rejects reworded, reordered, repeated or invented words so the poster never says more than the post. */
+export function acceptKickerHook(kicker: unknown, hook: unknown, headline?: string): { kicker: string; hook: string } | null {
   const k = clean(String(kicker || '')), h = clean(String(hook || ''));
   if (!h || len(h) < 4 || len(h) > HOOK_MAX + 8) return null;
   if (len(k) > KICKER_MAX + 25) return null;
   if (/https?:|www\./i.test(k + h)) return null;
+  if (headline) {
+    const norm = (t: string) => clean(t).split(' ').filter(Boolean);
+    const src = norm(headline), got = [...norm(k), ...norm(h)];
+    let j = 0; for (const w of got) { while (j < src.length && src[j] !== w) j++; if (j >= src.length) return null; j++; }
+    if (got.length < src.length * 0.75) return null;
+  }
   return { kicker: k, hook: h };
 }
