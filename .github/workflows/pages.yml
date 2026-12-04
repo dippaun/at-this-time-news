@@ -32,7 +32,7 @@ concurrency: { group: pages-cycle, cancel-in-progress: false }
 jobs:
   cycle:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
     env:
       NEXT_PUBLIC_STATIC: '1'
@@ -45,6 +45,7 @@ jobs:
       MAX_ITEMS_PER_RUN: '6'
       IMAGE_BACKFILL_PER_RUN: '12'
       IMAGE_AI_PER_RUN: ${{ github.event.inputs.repair == '1' && '45' || '8' }}          # story-specific AI images per run for posts (headline-card guarantee is unlimited)
+      IMAGE_REPAIR: ${{ github.event.inputs.repair == '1' && '1' || '' }}
       IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '600000' || '300000' }}
       WATCH_MAX_PER_RUN: '6'
       WATCH_KEYWORDS_EXTRA: ${{ github.event.inputs.keywords || vars.WATCH_KEYWORDS_EXTRA || '' }}
@@ -91,7 +92,7 @@ jobs:
       - name: Anything new? (5-minute runs skip export + deploy when nothing changed; hourly pass always deploys)
         id: decide
         run: |
-          if { [ "${{ github.event_name }}" != "schedule" ] && [ "${{ github.event.inputs.light }}" != "1" ]; } || [ -f data/changed.flag ] || [ "$(date -u +%M)" -lt 5 ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "go=0" >> "$GITHUB_OUTPUT"; echo "No new Kalavad/portal content - skipping export and deploy"; fi
+          if { [ "${{ github.event_name }}" != "schedule" ] && [ "${{ github.event.inputs.light }}" != "1" ]; } || [ -f data/changed.flag ] || [ -f data/static-frames/.deferred ] || [ "$(date -u +%M)" -lt 5 ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "go=0" >> "$GITHUB_OUTPUT"; echo "No new Kalavad/portal content - skipping export and deploy"; fi
       - name: Export static site
         if: steps.decide.outputs.go == '1'
         run: node scripts/export-static.mjs

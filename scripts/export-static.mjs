@@ -61,20 +61,27 @@ if (process.env.CRON_SECRET) {
 }
 
 let ok = 0, miss = 0;
-for (const u of assets) {
+// Frames render on the app in parallel (4 workers) and within a time budget: whatever does not fit is deferred to the next run
+// (renders are cached in data/static-frames, and a .deferred marker makes the next 5-minute run export + deploy again).
+const BUDGET_MS = Number(process.env.EXPORT_BUDGET_MS || 9 * 60e3);
+const deadline = Date.now() + BUDGET_MS;
+const deferred = new Set();
+const list = [...assets];
+async function doAsset(u) {
   try {
     if (u.startsWith('/media/')) {
       const f = path.join(DATA, 'media', path.basename(u));
       if (fs.existsSync(f)) { write(u, fs.readFileSync(f)); ok++; } else miss++;
     } else if (u.startsWith('/frames/')) {
       const m = u.match(/\/frames\/(\d+)-(\d+)-[a-z0-9]+-v\d+(-reel|-s\d)?\.jpg$/);
-      if (!m) continue;
+      if (!m) return;
       const cached = path.join(FRAME_CACHE, path.basename(u));
       keepFrames.add(path.basename(u));
       if (!fs.existsSync(cached)) {
+        if (Date.now() > deadline) { deferred.add(u); return; }
         const dz = (u.match(/-(v\d+)(?:-reel|-s\d)?\.jpg$/) || [])[1] || 'v3'; // design is part of the file name
         const r = await get(`${BASE}/api/frame/${m[1]}${m[3] === '-reel' ? '?format=reel&' : m[3] ? `?slide=${m[3].slice(2)}&` : `?v=${m[2]}&`}design=${dz}`);
-        if (!r.ok) { miss++; continue; }
+        if (!r.ok) { miss++; return; }
         toJpg(Buffer.from(await r.arrayBuffer()), cached);
       }
       write(u, fs.readFileSync(cached)); ok++;
@@ -84,6 +91,9 @@ for (const u of assets) {
     }
   } catch (e) { miss++; console.warn('asset', u, e.message); }
 }
+await Promise.all(Array.from({ length: 4 }, async () => { for (let u; (u = list.shift()); ) await doAsset(u); }));
+const DEFER_MARK = path.join(FRAME_CACHE, '.deferred');
+if (deferred.size) { fs.writeFileSync(DEFER_MARK, String(deferred.size)); keepFrames.add('.deferred'); console.warn(`export budget reached: ${deferred.size} frames deferred to the next run`); } else fs.rmSync(DEFER_MARK, { force: true });
 console.log(`assets: ${ok} written, ${miss} missing`);
 // Only keep frame renders still in use (persisted between runs via the Actions cache)
 for (const f of fs.readdirSync(FRAME_CACHE)) if (!keepFrames.has(f)) fs.rmSync(path.join(FRAME_CACHE, f));
@@ -98,7 +108,7 @@ const stories = [...pages].filter((p) => p.startsWith('/story/')).length;
 write('build.json', JSON.stringify({ builtAt: new Date().toISOString(), pages: pages.size, stories, assets: ok }));
 // Build-time image guard: nothing the admin panel or the portals reference may be missing from the site.
 if (manifest) {
-  const gone = [...manifest.media, ...manifest.frames].filter((u) => !fs.existsSync(path.join(OUT, u)) || fs.statSync(path.join(OUT, u)).size < 1500);
+  const gone = [...manifest.media, ...manifest.frames].filter((u) => !deferred.has(u) && !fs.existsSync(path.join(OUT, u)) || fs.statSync(path.join(OUT, u)).size < 1500);
   console.log(`image guard: ${manifest.media.length + manifest.frames.length - gone.length}/${manifest.media.length + manifest.frames.length} assets present`);
   if (gone.length) { console.error('image guard FAILED, missing:', gone.slice(0, 20).join(', '), gone.length > 20 ? `(+${gone.length - 20} more)` : ''); process.exit(1); }
 }

@@ -114,7 +114,9 @@ async function headlineCard(it: any, wsId: number): Promise<boolean> {
 }
 
 export type GuaranteeResult = { total: number; ok: number; fixedFast: number; ai: number; cards: number; generic: number; missingAfter: number };
-const retryGate = (key: string, hours: number) => { const last = Number(kvGet(key) || 0); if (Date.now() - last < hours * 3600e3) return false; kvSet(key, String(Date.now())); return true; };
+const retryGate = (key: string, hours: number) => {
+  if (process.env.IMAGE_REPAIR === '1') hours = 0; // repair runs ignore the cool-down
+  const last = Number(kvGet(key) || 0); if (Date.now() - last < hours * 3600e3) return false; kvSet(key, String(Date.now())); return true; };
 
 /** Make sure every live post (and every Kalavad edition story) has a loadable local image. Returns the counts. */
 export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budgetMs?: number } = {}): Promise<GuaranteeResult> {
@@ -142,7 +144,8 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     if (!have || generic || isCard) todoAi.push({ it, have, generic, isCard });
   }
   // (d) story-specific AI images: missing first, then generic ones, then cards (upgrade), capped + throttled
-  todoAi.sort((a, b) => Number(a.have) - Number(b.have) || Number(b.generic) - Number(a.generic));
+  const rank = (x: any) => (!x.have ? 0 : x.isCard ? 1 : 2); // missing, then headline cards, then generic stock-scene images
+  todoAi.sort((a, b) => rank(a) - rank(b));
   const batch = todoAi.filter((x) => !x.have || retryGate(`imgai:${x.it.id}`, 6)).slice(0, aiCap);
   if (batch.length && Date.now() < deadline) {
     const prompts = await batchPrompts(batch.map(({ it }) => ({ id: it.id, title: noEmoji(it.headline || it.title), focus: it.focus, category: it.category, text: String(it.body || it.description || '').slice(0, 500) }))).catch(() => ({} as Record<number, string>));
