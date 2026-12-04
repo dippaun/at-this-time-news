@@ -63,6 +63,9 @@ const KEYWORD_SCENES: [RegExp, string][] = [
   [/પાણી|water|ડેમ|dam/i, 'Reservoir dam with flowing water in Saurashtra, Gujarat'],
   [/સોનું|gold|ચાંદી|silver|બજાર|market|શેર|stock|ભાવ|price|મોંઘવારી|inflation/i, 'Busy wholesale market street in Rajkot with shops and goods, people far away'],
 ];
+const GENERIC_SET = new Set<string>([...Object.values(FALLBACK_SCENES), ...KEYWORD_SCENES.map((k) => k[1])]);
+/** True for the stock "category scene" prompts (and vague street/field scenes): such images look the same for many stories. */
+export const isGenericPrompt = (p?: string | null) => !!p && (GENERIC_SET.has(p.trim()) || /\b(street scene|everyday life|dusty street|small town in saurashtra)\b/i.test(p));
 export const fallbackScene = (focus?: string, category?: string, text = '') =>
   KEYWORD_SCENES.find(([re]) => re.test(text))?.[1] || FALLBACK_SCENES[category || ''] || FALLBACK_SCENES[focus || ''] || FALLBACK_SCENES.Gujarat;
 
@@ -112,9 +115,9 @@ async function pollinations(prompt: string, seed: number): Promise<Buffer | null
 }
 
 /** Generate (once) an illustrative image for a story. Returns the local URL or null. */
-export async function generateImage(itemId: number, prompt: string, title = ''): Promise<{ url: string; via: string } | null> {
+export async function generateImage(itemId: number, prompt: string, title = '', salt = ''): Promise<{ url: string; via: string } | null> {
   // Name includes a hash of the story title so a reset DB (reused ids) can never pick up another story's image.
-  const file = `gen-${itemId}-${sha(title || prompt).slice(0, 10)}.jpg`;
+  const file = `gen-${itemId}-${sha((title || prompt) + salt).slice(0, 10)}.jpg`;
   const out = path.join(MEDIA_DIR, file);
   if (fs.existsSync(out) && fs.statSync(out).size > 2000) return { url: LOCAL_PREFIX + file, via: 'cache' };
   const gem = await geminiImage(prompt);
@@ -146,16 +149,16 @@ export async function ensureItemImage(it: { id: number; image_url?: string; ws_i
 }
 
 /** One Gemini text call → English photo prompts for a batch of headlines (for portal items that have no post yet). */
-async function batchPrompts(items: { id: number; title: string; focus: string; category: string }[]): Promise<Record<number, string>> {
+export async function batchPrompts(items: { id: number; title: string; focus: string; category: string; text?: string }[]): Promise<Record<number, string>> {
   const key = process.env.GEMINI_API_KEY;
   const out: Record<number, string> = {};
   if (!key || !items.length || Date.now() < Number(kvGet('gemini_down_until') || 0)) return out;
   try {
     await throttleGemini();
-    const list = items.map((x) => `${x.id}: ${x.title}`).join('\n');
+    const list = items.map((x) => `${x.id}: ${x.title}${x.text ? ` — ${x.text.replace(/\s+/g, ' ').slice(0, 380)}` : ''}`).join('\n');
     const r = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_DEFAULT)}:generateContent`, 30000, {
       method: 'POST', headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `For each Gujarat news headline below (id: headline), write ONE English sentence (max 30 words) describing a realistic, news-appropriate photograph to illustrate it (scene, setting, objects, light) in Gujarat, India. No text, signs, logos or identifiable faces (people only from behind or far away). Return a JSON array of {"id": number, "prompt": string}.\n\n${list}` }] }],
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `For each Gujarat news headline below (id: headline), write ONE English sentence (max 30 words) describing a realistic, news-appropriate photograph that shows the SPECIFIC subject of THAT story (the exact crop, product, vehicle, building, place or event named), never a generic street or field scene, in Gujarat, India. No text, signs, logos or identifiable faces (people only from behind or far away). Return a JSON array of {"id": number, "prompt": string}.\n\n${list}` }] }],
         generationConfig: { responseMimeType: 'application/json', temperature: 0.4, maxOutputTokens: 2500 } }),
     });
     if (!r.ok) return out;

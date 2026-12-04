@@ -52,6 +52,14 @@ while (queue.length) {
 }
 console.log(`pages: ${pages.size} (${n404} failed)`);
 
+// Every post (public pages + the Supabase admin panel) must have its frame and image in the site, not only the ones the crawled pages list.
+let manifest = null;
+if (process.env.CRON_SECRET) {
+  const mr = await fetch(APP + BASE + '/api/assets/', { headers: { authorization: 'Bearer ' + process.env.CRON_SECRET }, signal: AbortSignal.timeout(300000) }).catch(() => null);
+  if (mr?.ok) { manifest = await mr.json(); for (const u of [...manifest.media, ...manifest.frames]) assets.add(u); console.log(`manifest: ${manifest.posts} posts, ${manifest.stories} stories, ${manifest.media.length} images, ${manifest.frames.length} frames, ${manifest.repaired} repaired`); }
+  else { console.error('assets manifest unavailable:', mr?.status); process.exit(1); }
+}
+
 let ok = 0, miss = 0;
 for (const u of assets) {
   try {
@@ -87,4 +95,10 @@ for (const f of fs.readdirSync('public')) if (f !== 'fonts') fs.cpSync(path.join
 write('.nojekyll', '');
 const stories = [...pages].filter((p) => p.startsWith('/story/')).length;
 write('build.json', JSON.stringify({ builtAt: new Date().toISOString(), pages: pages.size, stories, assets: ok }));
+// Build-time image guard: nothing the admin panel or the portals reference may be missing from the site.
+if (manifest) {
+  const gone = [...manifest.media, ...manifest.frames].filter((u) => !fs.existsSync(path.join(OUT, u)) || fs.statSync(path.join(OUT, u)).size < 1500);
+  console.log(`image guard: ${manifest.media.length + manifest.frames.length - gone.length}/${manifest.media.length + manifest.frames.length} assets present`);
+  if (gone.length) { console.error('image guard FAILED, missing:', gone.slice(0, 20).join(', '), gone.length > 20 ? `(+${gone.length - 20} more)` : ''); process.exit(1); }
+}
 if (miss > ok / 4 || stories < 3) { console.error('Too many missing assets or too few stories — not deploying'); process.exit(1); }

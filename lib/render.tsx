@@ -444,6 +444,30 @@ async function toPng(el: any, w: number, h: number) {
   return new Resvg(svg, { fitTo: { mode: 'width', value: w }, font: { loadSystemFonts: false }, background: 'rgba(0,0,0,0)' }).render().asPng();
 }
 
+
+/** Landscape 1280x880 "headline card" used as the item image when no photo can be found or generated: headline over a category background. */
+function ImageCard({ s, d }: { s: WorkspaceSettings; d: FrameData }) {
+  const v = variantOf(d), acc = accentOf(v, s), w = 1280, h = 880, pad = 72, tw = w - pad * 2;
+  const size = autoSize(d.headline, tw, 4, [76, 70, 64, 58, 52, 48, 44]);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', width: w - 2 * pad, height: h - 2 * pad, position: 'relative', overflow: 'hidden', justifyContent: 'space-between', padding: pad,
+      background: v === 'agri' ? 'linear-gradient(150deg, #052e16 0%, #166534 58%, #ca8a04 125%)' : `linear-gradient(150deg, ${INK} 0%, #1e2a5a 58%, ${s.primary || RED} 135%)` }}>
+      <div style={{ display: 'flex', position: 'absolute', right: 40, top: 30, fontFamily: HV, fontWeight: 700, fontSize: 400, color: 'rgba(255,255,255,0.08)' }}>{tagLabel(d)}</div>
+      <div style={{ display: 'flex' }}>
+        <div style={{ display: 'flex', background: acc, borderRadius: 12, padding: '8px 28px', fontFamily: HV, fontWeight: 700, fontSize: 34, color: WHITE }}>{tagLabel(d)}</div>
+      </div>
+      <div style={{ display: 'block', fontFamily: HV, fontWeight: 700, fontSize: size, lineHeight: 1.28, color: WHITE, lineClamp: 4, width: tw, marginBottom: 80 }}>{d.headline}</div>
+      <div style={{ display: 'flex', position: 'absolute', left: pad, bottom: 52, width: tw, alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', fontFamily: 'Noto Sans', fontWeight: 900, fontSize: 34, letterSpacing: 1, color: WHITE }}>{String(s.brandName || 'AT THIS TIME').toUpperCase()}</div>
+        <div style={{ display: 'flex', width: 140, height: 8, borderRadius: 8, background: acc }} />
+      </div>
+    </div>
+  );
+}
+export async function renderImageCard(s: WorkspaceSettings, d: FrameData): Promise<Buffer> {
+  return toPng(<ImageCard s={s} d={d} />, 1280, 880);
+}
+
 export async function renderFrame(tpl: string, s: WorkspaceSettings, d: FrameData): Promise<Buffer> {
   const el = tpl === 'mandi' && d.rates ? <RatesCard s={s} d={d} /> : tpl === 'story' ? <SummaryCard s={s} d={d} n={1} total={1} withPhoto /> : <Cover s={s} d={d} />;
   return toPng(el, W, H);

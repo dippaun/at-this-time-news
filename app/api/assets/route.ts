@@ -1,0 +1,43 @@
+import fs from 'fs';
+import path from 'path';
+import { db, listWorkspaces } from '@/lib/db';
+import { MEDIA_DIR } from '@/lib/media';
+import { frameUrl } from '@/lib/site';
+import { slidesForPost, postWithItem } from '@/lib/pipeline';
+import { guaranteeImages } from '@/lib/imagefix';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
+
+/**
+ * Build-time manifest for the static export: every frame + image the public pages AND the admin panel (Supabase) point at.
+ * Self-repairing: any live post whose image file is missing is re-fetched / replaced by a headline card first (no network-heavy AI here).
+ */
+export async function GET(req: Request) {
+  const secret = process.env.CRON_SECRET;
+  if ((req.headers.get('authorization') || '') !== `Bearer ${secret}` || !secret) return Response.json({ error: 'unauthorized' }, { status: 401 });
+  const have = (u: string) => { const f = path.join(MEDIA_DIR, path.basename(u)); return fs.existsSync(f) && fs.statSync(f).size > 2000; };
+  const collect = () => {
+    const d = db();
+    const posts = d.prepare("SELECT p.id, p.rev, p.updated_at, p.item_id, i.image_url FROM posts p JOIN items i ON i.id=p.item_id WHERE p.status != 'rejected' AND i.processed != 3 ORDER BY p.id DESC").all() as any[];
+    const items = d.prepare("SELECT id, image_url FROM items WHERE processed != 3 AND ((tag='kalavad' AND kprimary=1) OR id IN (SELECT item_id FROM posts WHERE status != 'rejected')) ORDER BY id DESC LIMIT 1400").all() as any[];
+    const missing = items.filter((i) => !i.image_url?.startsWith('/api/media/') || !have(i.image_url)).map((i) => i.id);
+    return { posts, items, missing };
+  };
+  let c = collect();
+  let repaired = 0;
+  if (c.missing.length) {
+    for (const ws of listWorkspaces()) await guaranteeImages(ws.id, { aiCap: 0, budgetMs: 90000 });
+    repaired = c.missing.length; c = collect();
+  }
+  const media = [...new Set(c.items.map((i) => i.image_url).filter((u: string) => u?.startsWith('/api/media/')).map((u: string) => '/media/' + path.basename(u)))];
+  const frames: string[] = [];
+  c.posts.forEach((p, idx) => {
+    frames.push(frameUrl(p.id, p.rev, 'post', p.updated_at));
+    if (idx < 60) { // admin carousel slides for the newest drafts
+      let n = 1; try { n = slidesForPost(postWithItem(p.id)); } catch { /* single image */ }
+      for (let k = 1; k < n; k++) frames.push(frameUrl(p.id, p.rev, `s${k}` as any, p.updated_at));
+    }
+  });
+  const base = process.env.NEXT_PUBLIC_BASE_PATH || '';
+  return Response.json({ media, frames: frames.map((f) => (base && f.startsWith(base) ? f.slice(base.length) : f)), posts: c.posts.length, stories: c.items.length, repaired, stillMissing: c.missing.length });
+}

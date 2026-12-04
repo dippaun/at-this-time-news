@@ -12,6 +12,10 @@ on:
         description: 'Extra village/place keywords to watch, comma separated (Kalavad is always watched)'
         required: false
         default: ''
+      repair:
+        description: 'Image repair run: bigger AI/image budget to backfill story-specific images (1 = on)'
+        required: false
+        default: ''
       light:
         description: 'Light 5-minute pass (set by the keep-alive chain); blank = full sweep'
         required: false
@@ -40,6 +44,8 @@ jobs:
       FETCH_INTERVAL_MINUTES: '0'
       MAX_ITEMS_PER_RUN: '6'
       IMAGE_BACKFILL_PER_RUN: '12'
+      IMAGE_AI_PER_RUN: ${{ github.event.inputs.repair == '1' && '45' || '8' }}          # story-specific AI images per run for posts (headline-card guarantee is unlimited)
+      IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '600000' || '300000' }}
       WATCH_MAX_PER_RUN: '6'
       WATCH_KEYWORDS_EXTRA: ${{ github.event.inputs.keywords || vars.WATCH_KEYWORDS_EXTRA || '' }}
       PORT: '3000'
@@ -77,6 +83,7 @@ jobs:
       - name: Fetch news, summarise, images
         run: |
           export CRON_SECRET=$(openssl rand -hex 16)
+          echo "CRON_SECRET=$CRON_SECRET" >> "$GITHUB_ENV"   # same ephemeral value for the export step (never printed)
           nohup npx next start -p 3000 > app.log 2>&1 &
           for i in $(seq 1 30); do curl -sf -o /dev/null localhost:3000/at-this-time-news/api/health/ && break; sleep 2; done
           curl -s -m 900 -X POST "localhost:3000/at-this-time-news/api/cron/?wait=1" -H "Authorization: Bearer $CRON_SECRET" | head -c 3000; echo

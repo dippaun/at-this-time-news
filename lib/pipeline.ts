@@ -7,6 +7,7 @@ import { kvGet, kvSet } from './db';
 import { renderFrame, renderReelFrame, renderSlide, slideCount, FrameData } from './render';
 import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
+import { runImageJobs } from './imagefix';
 import { refreshRates } from './mandi';
 import { runWatch, classifyKeyword, enrichItem } from './watch';
 import { fullPass } from './watch-sources';
@@ -66,7 +67,7 @@ export function ratesForPost(p: any): RateSet | null {
 export async function frameDataForPost(p: any): Promise<FrameData> {
   return {
     headline: noEmoji(p.headline), summary: noEmoji(p.summary), keywords: JSON.parse(p.keywords || '[]').map(noEmoji),
-    category: p.category || 'Gujarat', focus: p.focus, publishedAt: p.published_at, image: await loadImageDataUri(p.image_url),
+    category: p.category || 'Gujarat', focus: p.focus, publishedAt: p.published_at, image: p.image_src === 'card' ? null : await loadImageDataUri(p.image_url),
     lang: p.lang, rajkot: RAJKOT_RE.test(`${p.title} ${p.headline}`), reporter: p.reporter || '',
     rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : yardRates(p),
     tag: (p.tag && loadKeywords().find((x) => x.key === p.tag)?.gu) || '',
@@ -86,7 +87,7 @@ export function settingsForPost(p: any, s: WorkspaceSettings): WorkspaceSettings
   if (p.place && !k) return { ...s, location: p.place, cityTag: `#${String(p.place).replace(/\s+/g, '')}` };
   return k?.gu ? { ...s, location: k.gu, cityTag: `#${k.label.replace(/\s+/g, '')}` } : s;
 }
-export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.publisher, i.published_at, i.title, i.link, i.tag, i.via, i.place FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
+export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.image_src, i.publisher, i.published_at, i.title, i.link, i.tag, i.via, i.place FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
 
 export async function renderPost(postId: number): Promise<string> {
   const p = postWithItem(postId);
@@ -278,7 +279,7 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
   } finally {
     g.__gnsRunning.delete(wsId);
     // Images everywhere: cache publisher photos / generate missing ones in the background (throttled).
-    backfillImages(wsId).catch((e) => log(wsId, 'warn', `Image backfill failed: ${e.message}`));
+    runImageJobs(wsId, backfillImages).catch((e) => log(wsId, 'warn', `Image backfill failed: ${e.message}`));
   }
 }
 

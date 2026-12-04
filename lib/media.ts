@@ -33,21 +33,25 @@ export async function writeJpeg(buf: Buffer, out: string, cropBottomPct = 0): Pr
   }
 }
 
-/** Make sure an image is cached on disk. Returns the file path or null. */
-export async function ensureMedia(url: string): Promise<string | null> {
+const BROWSER_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
+/** Make sure an image is cached on disk. Returns the file path or null.
+ *  Tries a plain GET first, then a browser-like GET with the article as Referer (many CDNs 403 hotlinks / bare clients). */
+export async function ensureMedia(url: string, referer = ''): Promise<string | null> {
   if (!url) return null;
   const out = mediaFile(url);
   if (fs.existsSync(out) && fs.statSync(out).size > 2000) return out;
   if (isLocal(url) || !/^https?:/.test(url)) return null;
-  try {
-    const r = await fetchWithTimeout(url, 10000, { headers: { accept: 'image/*' } });
-    if (!r.ok || !/image|octet/.test(r.headers.get('content-type') || 'image')) return null;
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length < 2000) return null; // tracking pixels / tiny logos
-    return (await writeJpeg(buf, out)) ? out : null;
-  } catch {
-    return null;
+  const attempts: Record<string, string>[] = [{ accept: 'image/*' }, { accept: 'image/avif,image/webp,image/*,*/*;q=0.8', 'user-agent': BROWSER_UA, ...(referer ? { referer } : {}) }];
+  for (const headers of attempts) {
+    try {
+      const r = await fetchWithTimeout(url, 12000, { headers });
+      if (!r.ok || !/image|octet/.test(r.headers.get('content-type') || 'image')) continue;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length < 2000) continue; // tracking pixels / tiny logos
+      if (await writeJpeg(buf, out)) return out;
+    } catch { /* next attempt */ }
   }
+  return null;
 }
 
 /** Image (publisher-cached or generated) as a data URI for satori frames. */
