@@ -279,7 +279,8 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.5, b
         f'atrim=0:{total:.2f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000', '-ac', '2', mix])
     seg_starts = [bumper + s['start'] for s in timeline]
     auto = [1.6, seg_starts[0] + 2.5] + [s + 4.0 for s in seg_starts[1:-1]] + [seg_starts[-1] + 2.5]
-    job = {'date_gu': date_gu(), 'handle': '@at_this_time_jasdan', 'bumper_sec': bumper, 'timeline': timeline,
+    job = {'style': os.environ.get('BULLETIN_STYLE', 'v3'),   # v3 = crimson poster (default), v2 = navy studio
+           'date_gu': date_gu(), 'handle': '@at_this_time_jasdan', 'bumper_sec': bumper, 'timeline': timeline,
            'stories': [{k: s[k] for k in ('photo', 'headline', 'tag', 'location', 'accent')} for s in job_stories],
            'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
            'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}},

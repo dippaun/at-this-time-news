@@ -4,7 +4,7 @@ captions, wipe transitions) -> outro with handle. Ticker throughout. Anchor gets
 neck-pivot head motion driven by speech energy, and breathing.
 usage: bulletin_compose.py job.json
 """
-import json, sys, os, math, subprocess, time, wave
+import json, sys, os, math, subprocess, time, wave, re
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 J = json.load(open(sys.argv[1], encoding='utf8'))
@@ -14,6 +14,7 @@ RED = (227, 30, 36); GREEN = (22, 163, 74); INK = (10, 13, 20); WHITE = (255, 25
 GU = lambda w, s: ImageFont.truetype(os.path.join(FONTS, f'HindVadodara-{w}.ttf'), s, layout_engine=ImageFont.Layout.RAQM)
 LAT = lambda s, w='Black': ImageFont.truetype(os.path.join(FONTS, f'NotoSans-{w}.ttf'), s)
 BUMP = J.get('bumper_sec', 3.6); OFF = BUMP
+V3 = J.get('style', 'v2') == 'v3'   # v3 = 'crimson poster' (see DESIGN-V3.md): shard-red bg, yellow kicker + white hook header per story, anchor + photo inside a rounded white frame
 TL = J['timeline']                       # [{name,start,dur,sentences:[{t,d,text}]}] in voice time
 stories = J['stories']; NS = len(stories)
 total = OFF + TL[-1]['start'] + TL[-1]['dur'] + 1.2
@@ -23,7 +24,7 @@ rng = np.random.default_rng(11)
 acc = lambda s: GREEN if s.get('accent') == 'agri' else RED
 
 # ---------------- layout constants ----------------
-PX, PY, PW, PH = 36, 176, 1008, 690
+PX, PY, PW, PH = (25, 605, 1030, 950) if V3 else (36, 176, 1008, 690)   # v3: frame y 600-1560, bottom 360px stay empty for the Instagram UI
 LY = 1452; TH = 70
 
 def cover(im, w, h):
@@ -84,6 +85,8 @@ A = J['anchor']; cap = cv2.VideoCapture(A['video']); AF = cap.get(5); AW = int(c
 MATTE = cv2.resize(np.asarray(Image.open(A['matte']).convert('L'), np.float32) / 255, (AW, AH))
 TOPY = J.get('anchor_top_y', 880); SC = (H - TOPY) / (AH - A['head_top'])
 aw, ah = int(AW * SC), int(AH * SC); AX = int(W / 2 - A['face_x'] * SC); AY = H - ah
+if V3:   # anchor sits bottom-right INSIDE the frame (coordinates local to the frame window)
+    SC = 540 / (AH - A['head_top']); aw, ah = int(AW * SC), int(AH * SC); AX = int(PW - 300 - A['face_x'] * SC); AY = PH - ah
 # speech energy envelope (for head motion), sampled at FPS on the voice timeline
 def envelope(path):
     w = wave.open(path); sr = w.getframerate(); a = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
@@ -208,7 +211,7 @@ def caption(text):
     words = text.split(); lines = []; cur = ''
     for w_ in words:
         t_ = (cur + ' ' + w_).strip()
-        if d.textlength(t_, font=cf) <= PW - 100: cur = t_
+        if d.textlength(t_, font=cf) <= (PW - 360 if V3 else PW - 100): cur = t_   # v3: keep clear of the logo badge
         else: lines.append(cur); cur = w_
     lines.append(cur)
     for j, l in enumerate(lines[:2]):
@@ -216,7 +219,7 @@ def caption(text):
     _cc[text] = (np.asarray(im, np.float32), min(2, len(lines))); return _cc[text]
 
 def over(dst, src, x, y, alpha=1.0):
-    h, w = src.shape[:2]; x0, y0 = max(0, x), max(0, y); x1, y1 = min(W, x + w), min(H, y + h)
+    h, w = src.shape[:2]; x0, y0 = max(0, x), max(0, y); x1, y1 = min(dst.shape[1], x + w), min(dst.shape[0], y + h)
     if x1 <= x0 or y1 <= y0: return
     s = src[y0 - y:y1 - y, x0 - x:x1 - x]; a = s[..., 3:4] / 255 * alpha
     dst[y0:y1, x0:x1] = dst[y0:y1, x0:x1] * (1 - a) + s[..., :3] * a
@@ -278,6 +281,156 @@ def window_state(tsec):
     if nm == 'outro': return 'o', u, None
     return int(nm[1:]) - 1, u, OFF + s['start']
 
+
+# ================= v3 "crimson poster" style =================
+_M = ImageDraw.Draw(Image.new('L', (1, 1)))
+BAL = lambda sz: ImageFont.truetype(os.path.join(FONTS, 'BalooBhai2-ExtraBold.ttf'), sz, layout_engine=ImageFont.Layout.RAQM)
+YELLOW = (255, 214, 10); CRIM = (184, 17, 26)
+_FUNC = re.compile(r'^(છે|હતા|હતી|હતો|હતું|અને|માટે|સાથે|થી|ના|ની|નો|નું|માં|પર|એ|કે|તો|પણ|જ|પછી|બાદ|દ્વારા|થયા|થયો|થઈ|કરાયું|કરાઈ|કરાયો|કરાયા)$')
+def split_headline(t):
+    """kicker + hook from a headline (same rules as lib/headline.ts); used when the job carries no AI kicker/hook."""
+    t = re.sub(r'\s+', ' ', t or '').strip(); words = t.split()
+    if len(words) <= 3 or len(t) <= 22: return '', t
+    best, bs = -1, 1e9
+    for n in range(2, min(4, len(words) - 1) + 1):
+        hk = ' '.join(words[-n:])
+        if _FUNC.match(words[-n]) or len(hk) > 34: continue
+        sc = abs(len(hk) - 18) + (8 if re.search(r'[0-9૦-૯]', words[-n - 1] if len(words) > n else '') else 0)
+        if sc < bs: bs, best = sc, n
+    if best < 0: best = min(3, len(words) - 1)
+    return ' '.join(words[:-best]), ' '.join(words[-best:])
+def _w100(t): return _M.textlength(t, font=BAL(100))
+def _wrap(text, n):
+    words = text.split(); sp = max(18, _w100('અ અ') - _w100('અઅ'))
+    if n <= 1 or len(words) <= 1: return [' '.join(words)], _w100(' '.join(words))
+    wd = [_w100(w_) for w_ in words]; N = len(words); k = min(n, N); pre = [0]
+    for x in wd: pre.append(pre[-1] + x)
+    seg = lambda a, b: pre[b] - pre[a] + sp * (b - a - 1)
+    dp = [[1e18] * (N + 1) for _ in range(k + 1)]; cut = [[0] * (N + 1) for _ in range(k + 1)]; dp[0][0] = 0
+    for j in range(1, k + 1):
+        for i in range(j, N + 1):
+            for m in range(j - 1, i):
+                v = max(dp[j - 1][m], seg(m, i))
+                if v < dp[j][i]: dp[j][i], cut[j][i] = v, m
+    lines = []; i = N
+    for j in range(k, 0, -1): m = cut[j][i]; lines.insert(0, ' '.join(words[m:i])); i = m
+    return lines, dp[k][N]
+def _plan(text, maxsize, min1, min2, maxlines, maxw):
+    if not text: return [], 0
+    for n in range(1, maxlines + 1):
+        lines, w = _wrap(text, n); size = min(maxsize, int(maxw * 100 / (w * 1.015)))
+        if len(lines) < n and n > 1: break
+        if size >= (min1 if n == 1 else min2 if n == 2 else 0) or n == maxlines: return lines, max(size, 30)
+    lines, w = _wrap(text, maxlines); return lines, max(30, int(maxw * 100 / (w * 1.015)))
+HY0, HYH, HY1 = 150, 410, 640    # header zone y 150-560; overlay crop rows HY0..HY1 also hold the location tab on the frame edge
+def header_layer(kicker, hook, pill=''):
+    """RGBA crop (rows HY0..HY1): yellow kicker (~60px) + white hook (~110px), auto-fitted, shadowed; optional white location tab on the frame edge."""
+    maxw = W - 104; kl, ks = _plan(kicker, 60, 50, 38, 2, maxw); hl, hs = _plan(hook, 112, 92, 66, 3, maxw)
+    hgt = lambda: len(kl) * ks * 1.22 + (4 if kl and hl else 0) + len(hl) * hs * 1.14
+    for _ in range(60):
+        if hgt() <= HYH: break
+        if hs >= 58 and hs * 1.14 * len(hl) > ks * 1.22 * len(kl): hs -= 3
+        elif ks > 34: ks -= 2
+        else: hs -= 3
+    L = Image.new('RGBA', (W, HY1 - HY0), (0, 0, 0, 0)); sh = Image.new('RGBA', L.size, (0, 0, 0, 0)); d = ImageDraw.Draw(L); ds = ImageDraw.Draw(sh)
+    y = (HYH - hgt()) / 2
+    for lines, size, col, lh, sa in ((kl, ks, YELLOW, 1.22, 130), (hl, hs, WHITE, 1.14, 150)):
+        f = BAL(size)
+        for l in lines:
+            ds.text((W / 2, y + 5), l, font=f, fill=(60, 0, 0, sa), anchor='ma'); d.text((W / 2, y), l, font=f, fill=col + (255,), anchor='ma'); y += size * lh
+        if lines is kl and kl and hl: y += 4
+    sh = sh.filter(ImageFilter.GaussianBlur(7)); L = Image.alpha_composite(sh, L)
+    if pill:
+        d = ImageDraw.Draw(L); pf = GU('Bold', 34); pw = d.textlength(pill, font=pf); x0, y0 = PX + 28, PY - 5 - 28 - HY0
+        d.rounded_rectangle((x0, y0, x0 + pw + 66, y0 + 56), 28, fill=WHITE); d.ellipse((x0 + 20, y0 + 20, x0 + 36, y0 + 36), fill=RED)
+        d.text((x0 + 48, y0 + 5), pill, font=pf, fill=CRIM)
+    return np.asarray(L, np.float32)
+def shards_bg():
+    r = np.random.default_rng(7); ys = np.linspace(0, 1, H)
+    stops = np.array([[242, 41, 47], [227, 30, 36], [184, 17, 26], [150, 9, 15]], np.float32); ts = [0, .38, .78, 1]
+    col = np.stack([np.interp(ys, ts, stops[:, c]) for c in range(3)], -1)[:, None, :]; cv = (col * np.ones((1, W, 1), np.float32)).astype(np.float32)
+    nc = 6; cw = W / nc; nr = int(math.ceil(H / (cw * 0.92))); ch = H / nr; P = []
+    for ry in range(nr + 1):
+        P.append([(cx * cw + (0 if cx in (0, nc) else (r.random() - .5) * cw * .7), ry * ch + (0 if ry in (0, nr) else (r.random() - .5) * ch * .7)) for cx in range(nc + 1)])
+    def tri(a, b, c):
+        dark = r.random() < .68; op = (.06 + r.random() * .3) if dark else (.03 + r.random() * .1)
+        cc = np.array(((92, 7, 12) if r.random() < .5 else (126, 10, 16)) if dark else (255, 77, 82), np.float32)
+        pts = np.array([a, b, c], np.int32); x0, y0 = pts.min(0); x1, y1 = pts.max(0)
+        x0, y0 = max(0, x0), max(0, y0); x1, y1 = min(W, x1 + 1), min(H, y1 + 1)
+        if x1 <= x0 or y1 <= y0: return
+        m = np.zeros((y1 - y0, x1 - x0), np.uint8); cv2.fillConvexPoly(m, pts - np.array([x0, y0]), 1, cv2.LINE_AA)
+        a_ = (m.astype(np.float32) * op)[..., None]; cv[y0:y1, x0:x1] = cv[y0:y1, x0:x1] * (1 - a_) + cc * a_
+    for ry in range(nr):
+        for cx in range(nc):
+            a, b, d_, e = P[ry][cx], P[ry][cx + 1], P[ry + 1][cx], P[ry + 1][cx + 1]
+            if r.random() < .5: tri(a, b, d_); tri(b, e, d_)
+            else: tri(a, b, e); tri(a, e, d_)
+    xx = (np.arange(W)[None, :] - W / 2) / (W * .55); yy = (np.arange(H)[:, None] - H * .17) / (H * .3)
+    cv += (np.exp(-(xx ** 2 + yy ** 2))[..., None] * 0.2) * (np.array([255, 120, 110], np.float32) - cv) * 0.9
+    clean = np.clip(cv, 0, 255).astype(np.float32); im = Image.fromarray(clean.astype(np.uint8)).convert('RGBA')
+    sh = Image.new('RGBA', im.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).rounded_rectangle((PX - 5, PY - 5 + 14, PX + PW + 5, PY + PH + 5 + 14), 30, fill=(60, 0, 0, 120)); im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(16)))
+    ImageDraw.Draw(im).rounded_rectangle((PX - 5, PY - 5, PX + PW + 4, PY + PH + 4), 29, fill=WHITE)
+    return clean, np.asarray(im.convert('RGB'), np.float32)   # (plain shard background, same with the white frame backing + shadow)
+def tile(d, cx, cy, T, bw):
+    d.rounded_rectangle((cx - T // 2, cy - T // 2, cx + T // 2, cy + T // 2), int(T * .2), fill=RED, outline=WHITE, width=bw)
+    k = T / 170
+    d.polygon([(cx + px_ * k, cy + py_ * k - 12 * k) for px_, py_ in [(-45, -22), (-5, -22), (40, -55), (40, 55), (-5, 22), (-45, 22)]], fill=WHITE)
+    f = LAT(max(12, int(T * .13)), 'Black'); d.text((cx, cy + 50 * k), 'AT THIS', font=f, fill=WHITE, anchor='mm'); d.text((cx, cy + 50 * k + f.size * 1.05), 'TIME', font=f, fill=WHITE, anchor='mm')
+if V3:
+    BG3C, BG3 = shards_bg()
+    HDR = {'g': header_layer(J['date_gu'], 'આજના મુખ્ય સમાચાર'), 'o': header_layer('વધુ સમાચાર માટે', 'ફોલો કરો')}
+    for k_, s_ in enumerate(stories):
+        kk, hh = (s_.get('kicker') or '', s_.get('hook') or '') if s_.get('hook') else split_headline(s_['headline'])
+        HDR[k_] = header_layer(kk, hh, s_.get('location') if s_.get('tag') == 'કાલાવડ' or s_.get('pill') else '')
+    def card3(title, sub, sub2=''):
+        im = Image.fromarray(np.clip(BG3C[PY:PY + PH, PX:PX + PW] * 0.55, 0, 255).astype(np.uint8)).convert('RGB'); d = ImageDraw.Draw(im)
+        cx = 330   # left of centre: the anchor stands bottom-right inside the frame
+        tile(d, cx, 250, 220, 8)
+        d.text((cx, 420), title, font=BAL(78), fill=WHITE, anchor='ma'); d.text((cx, 530), sub, font=GU('SemiBold', 34), fill=(255, 235, 235), anchor='ma')
+        if sub2: d.text((cx, 595), sub2, font=LAT(36, 'Bold'), fill=YELLOW, anchor='ma')
+        return np.asarray(im, np.float32)
+    CARD3_G = card3('આજના મુખ્ય સમાચાર', J['date_gu'], f'{NS} TOP STORIES'); CARD3_O = card3('AT THIS TIME', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_jasdan'))
+    fx = Image.new('RGBA', (PW, PH), (0, 0, 0, 0)); d = ImageDraw.Draw(fx)
+    for y_ in range(210): d.line([(0, y_), (PW, y_)], fill=(0, 0, 0, int(120 * (1 - y_ / 210) ** 1.5)))
+    for y_ in range(150): d.line([(0, PH - 1 - y_), (PW, PH - 1 - y_)], fill=(0, 0, 0, int(120 * (1 - y_ / 150))))
+    tile(d, PW - 20 - 69, 20 + 69, 138, 7); d.text((26, PH - 40), J.get('handle', '@at_this_time_jasdan'), font=LAT(28, 'Bold'), fill=WHITE, stroke_width=3, stroke_fill=(0, 0, 0, 200), anchor='lm')
+    FX3 = np.asarray(fx, np.float32)
+    def paste_mat(dst, img, mat, ax, ay):
+        h, w = img.shape[:2]; x0, y0 = max(0, ax), max(0, ay); x1, y1 = min(dst.shape[1], ax + w), min(dst.shape[0], ay + h)
+        if x1 <= x0 or y1 <= y0: return
+        sx, sy = x0 - ax, y0 - ay; m = mat[sy:sy + y1 - y0, sx:sx + x1 - x0]; dst[y0:y1, x0:x1] = dst[y0:y1, x0:x1] * (1 - m) + img[sy:sy + y1 - y0, sx:sx + x1 - x0] * m
+    def bumper3(i):
+        tb = i / FPS; e = lambda a, b: min(1, max(0, (tb - a) / (b - a))); ease = lambda x: 1 - (1 - x) ** 3
+        im = Image.fromarray(BG3C.astype(np.uint8)).convert('RGBA'); T = int(250 * ease(e(.15, .75)))
+        if T > 8: d = ImageDraw.Draw(im); tile(d, W // 2, 640, T, max(2, int(9 * T / 250)))
+        for (a0, a1, y_, txt, f, col) in ((.7, 1.2, 800, 'AT THIS TIME', LAT(104), WHITE), (.9, 1.4, 930, 'M  E  D  I  A', LAT(36, 'Bold'), (255, 220, 220)),
+                                          (1.1, 1.7, 1010, 'આજના મુખ્ય સમાચાર', BAL(112), YELLOW), (1.5, 2.1, 1190, J['date_gu'], GU('SemiBold', 46), WHITE)):
+            a = ease(e(a0, a1))
+            if a > 0:
+                lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); ImageDraw.Draw(lay).text((W / 2, y_ + (1 - a) * 40), txt, font=f, fill=col + (int(255 * a),), anchor='ma'); im = Image.alpha_composite(im, lay)
+        return np.asarray(im.convert('RGB'), np.float32)
+    def frame_v3(i, tsec):
+        if tsec < BUMP - 0.45: return bumper3(i)
+        fr = BG3.copy(); state, u, sstart = window_state(tsec)
+        wl = (CARD3_G if state == 'g' else CARD3_O if state == 'o' else ken_burns(state, u) * SCRIM).copy()
+        for ss in story_starts + [OFF + TL[-1]['start']]:   # diagonal wipe between stories (window-local)
+            q = (tsec - (ss - 0.45)) / 0.5
+            if 0 <= q <= 1:
+                x = int(-500 + q * (PW + 900)); pts = np.array([[x, 0], [x + 260, 0], [x + 60, PH], [x - 200, PH]], np.int32)
+                m = np.zeros((PH, PW), np.uint8); cv2.fillPoly(m, [pts], 1); wl[m > 0] = RED
+                m2 = np.zeros((PH, PW), np.uint8); cv2.fillPoly(m2, [pts + np.array([[-60, 0]] * 4, np.int32)], 1); wl[(m2 > 0) & (m == 0)] = WHITE
+        a = FX3[..., 3:4] / 255; wl = wl * (1 - a) + FX3[..., :3] * a
+        for a_, b_, tx in CH:
+            if a_ <= tsec < b_: ci, nl = caption(tx); over(wl, ci, 20, 22); break
+        iv = int((tsec - OFF) * FPS); src = blink(anchor_src(max(0, iv)).copy(), blink_amt(tsec)); img, mat = head_motion(src, MATTE, tsec, iv)
+        br = 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2); aw2, ah2 = int(aw * br), int(ah * br)
+        img = cv2.resize(img, (aw2, ah2), interpolation=cv2.INTER_AREA); mat = cv2.resize(mat, (aw2, ah2))[..., None]
+        paste_mat(wl, img, mat, AX - (aw2 - aw) // 2, PH - ah2)
+        fr[PY:PY + PH, PX:PX + PW] = fr[PY:PY + PH, PX:PX + PW] * (1 - RMASK) + wl * RMASK
+        over(fr, HDR[state], 0, HY0)
+        if tsec < BUMP: w_ = (tsec - (BUMP - 0.45)) / 0.45; fr = bumper3(i) * (1 - w_) + fr * w_
+        return fr
+
 # ---------------- render ----------------
 proc = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
                          '-i', J['audio'], '-map', '0:v', '-map', '1:a', '-shortest', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19',
@@ -286,7 +439,9 @@ stills = {int(t * FPS) for t in J.get('stills', [])}
 t0 = time.time()
 for i in range(N):
     tsec = i / FPS
-    if tsec < BUMP - 0.45:
+    if V3:
+        out = frame_v3(i, tsec)
+    elif tsec < BUMP - 0.45:
         out = bumper(i)
     else:
         fr = BG.copy()

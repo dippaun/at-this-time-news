@@ -32,3 +32,9 @@ Precedence: `?design=` > workspace setting `design` > env > **v3**.
 ## Samples
 `DATA_DIR=<copy of state dir> node scripts/dev-run.cjs scripts/render-v3-samples.tsx <outDir> <itemId> <itemId>`
 (runs the real rewrite + render; use a COPY of the state DB).
+
+## Anchor bulletin (tools/anchor-reel)
+`bulletin_compose.py` has a `style` key in its job JSON: `v3` (default via `bulletin.py`, env `BULLETIN_STYLE=v2` keeps the navy studio look).
+v3: shard-crimson background, header per story (kicker + hook from `stories[].kicker/hook`, else split from the headline; greeting / outro have their own),
+the story photo (Ken Burns, wipes, spoken captions at the top) plays inside the rounded white frame with the fictional anchor standing bottom-right
+inside the same frame, logo badge top-right, handle bottom-left, white location tab on the frame edge for Kalavad stories. No ticker / lower third, the bottom 360 px stay empty for the Instagram UI.
