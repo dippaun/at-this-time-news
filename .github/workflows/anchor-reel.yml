@@ -1,5 +1,6 @@
 # AI-anchor reel: ONE story (story_id), a bulletin of explicit stories (stories=1,2,3; dispatched by the pages cycle,
-# never on the cron itself), or - with both empty - the daily bulletin of the auto-picked top `count` stories.
+# never on the cron itself), or - with both empty - the daily Kalavad bulletin (latest strict-Kalavad stories, BULLETIN_MODE=top for the
+# old mixed top stories). Bulletins use the v3 'crimson poster' layout with the AI reporter as a bottom-left PiP (BULLETIN_STYLE=v2: old look).
 # Output: 1080x1920 MP4 artifact (+ stills, contact sheet, fact-check). Bulletins: Gemini TTS (free tier) with edge-tts
 # fallback; single-story reels: ElevenLabs when the ELEVENLABS_API_KEY secret exists, else edge-tts.
 # Stable URLs: a `tag` publishes the MP4 as a release asset (releases/download/<tag>/reel.mp4); every bulletin also
@@ -9,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       story_id: { description: 'Story id, as in /story/<id>/ on the site (single-story reel)', required: false, default: '' }
-      stories: { description: 'Comma separated story ids for a bulletin reel (oldest first). Empty + empty story_id = daily auto bulletin', required: false, default: '' }
+      stories: { description: 'Comma separated story ids for a bulletin reel (oldest first). Empty + empty story_id = daily Kalavad bulletin', required: false, default: '' }
       count: { description: 'Daily auto bulletin: number of top stories', required: false, default: '5' }
       tag: { description: 'Release tag to publish the MP4 under (kalavad-reel-<ts>)', required: false, default: '' }
       voice: { description: 'ElevenLabs voice id (optional, default Kanika)', required: false, default: '' }

@@ -19,6 +19,10 @@ import tts
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 GREET = ['નમસ્કાર, એટ ધીસ ટાઈમ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ આજના મુખ્ય સમાચાર.']
 OUTRO = ['આ હતા આજના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ, જસદણ.']
+# Kalavad daily bulletin (all stories Kalavad-primary): its own intro / outro and on-screen title
+GREET_K = ['નમસ્કાર, એટ ધીસ ટાઈમ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ કાલાવડના મુખ્ય સમાચાર.']
+OUTRO_K = ['આ હતા કાલાવડના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ જસદણ.']
+TITLE_K = 'કાલાવડ ના આજના સમાચાર'
 SOURCES = (r'(divya ?bhaskar|sandesh|gujarat ?samachar|gujarati ?jagran|jagran|etv|akila|abp|asmita|tv9|news18|zee|times of india|\btoi\b|'
            r'dd news|gstv|vtv|bhaskar|morbi ?update|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|અકિલા|જાગરણ|ઈટીવી|ભાસ્કર)')
 SENSITIVE = (r'(દુષ્કર્મ|બળાત્કાર|છેડતી|અડપલાં|પોક્સો|pocso|rape|molest|sexual|આપઘાત|આત્મહત્યા|suicide|હત્યા|murder|ખૂન|લાશ|મૃતદેહ|'
@@ -52,7 +56,7 @@ def _cols(c):
 
 def _sel(c):
     cols = _cols(c)
-    return SEL.format(kp='i.kprimary' if 'kprimary' in cols else 'NULL',
+    return SEL.format(kp='i.kprimary' if 'kprimary' in cols else 'NULL', media='i.media' if 'media' in cols else "''",
                       body='i.body' if 'body' in cols else "''")
 
 MIN_CHARS = 300  # same bar as the Kalavad portal reel batch: a real article/caption, not a 1-line IG post
@@ -61,7 +65,7 @@ def usable_text(r):
     return max(len(norm(r['body'] if 'body' in r.keys() else '')), len(norm(r['description'] or '')), len(norm(r['summary'] or '')))
 
 SEL = ('select i.id, i.title, i.link, i.description, i.image_url, i.image_src, i.published_at, i.tag, {kp} kprimary, '
-       '{body} body, p.headline, p.summary, p.category, p.keywords, p.score from items i join posts p on p.item_id=i.id ')
+       '{media} media, {body} body, p.headline, p.summary, p.category, p.keywords, p.score from items i join posts p on p.item_id=i.id ')
 
 def kalavad_primary(r):
     if r['kprimary'] is not None: return bool(r['kprimary'])
@@ -107,6 +111,69 @@ def pick(c, n=5):
     chosen = rest[:3] + kal_r + rest[3:]
     return chosen, [t for t in ticker if not re.search(SOURCES, t, re.I)]
 
+def pick_kalavad(c, n=5, min_n=4, days=45):
+    """Daily Kalavad bulletin: strict Kalavad-primary stories with a real article (300+ chars) and real photos, from the
+    latest day that has any; older days (up to `days` back) are added newest first until there are `n` stories (at least `min_n` wanted)."""
+    now = time.time() * 1000; out = []
+    for r in c.execute(_sel(c) + "where i.published_at > ? and coalesce(p.status,'') != 'rejected' order by i.published_at desc", (now - days * 86400e3,)).fetchall():
+        text = ' '.join([r['title'] or '', r['headline'] or '', r['summary'] or ''])
+        if not kalavad_primary(r) or usable_text(r) < MIN_CHARS or not story_photos(r): continue
+        if (r['category'] or '') == 'Crime' or re.search(SENSITIVE, text, re.I) or re.search(r'(જુગાર|gambl|ગુમ|missing)', text, re.I): continue
+        if re.search(r'(youtube\.com|youtu\.be|facebook\.com|instagram\.com)', r['link'] or '') or re.search(r'(\bLIVE\b|vlog|🔴)', r['title'] or '', re.I): continue
+        key = re.sub(r'\W', '', norm(r['headline'] or r['title']))[:18]
+        if any(key == re.sub(r'\W', '', norm(x['headline'] or x['title']))[:18] for x in out): continue
+        out.append(r)
+    if not out: return [], []
+    day = lambda r: datetime.datetime.fromtimestamp(r['published_at'] / 1000, IST).date()
+    chosen = [r for r in out if day(r) == day(out[0])]
+    for r in out:
+        if len(chosen) >= n: break
+        if r not in chosen: chosen.append(r)
+    return list(reversed(chosen[:n])), []   # oldest first = bulletin order
+
+def media_file(u):
+    """Local cached copy of /api/media/<file> (DATA_DIR/media), else downloaded from the Pages site; '' if missing."""
+    if not (u or '').startswith('/api/media/'): return ''
+    d = os.path.join(os.environ.get('DATA_DIR', os.path.join(ROOT, 'data')), 'media'); os.makedirs(d, exist_ok=True)
+    f = os.path.join(d, os.path.basename(u))
+    if not os.path.exists(f):
+        try: urllib.request.urlretrieve(PAGES + '/media/' + os.path.basename(u), f)
+        except Exception: return ''
+    return f
+
+_SHARED = None
+def shared_media():
+    """Images used by 3+ different stories are site banners / ads (e.g. a charity banner in every gallery), never story photos."""
+    global _SHARED
+    if _SHARED is None:
+        c, _ = _db(); cnt = {}
+        for (u, m) in c.execute("select image_url, coalesce(media,'') from items" if 'media' in _cols(c) else "select image_url, '' from items"):
+            us = set(re.findall(r'/api/media/[\w.-]+', (u or '') + ' ' + (m or '')))
+            for x in us: cnt[x] = cnt.get(x, 0) + 1
+        _SHARED = {u for u, n in cnt.items() if n >= 3}
+    return _SHARED
+
+def photo_ok(f):
+    try:
+        from PIL import Image
+        w, h = Image.open(f).size; return min(w, h) >= 250 and max(w, h) / min(w, h) <= 2.2   # no thin banners / thumbnails
+    except Exception: return False
+
+def story_photos(r):
+    """The story's REAL photos: the article gallery (items.media) plus the cover, never AI-generated covers (gen-*)."""
+    urls = []
+    try: urls += json.loads(r['media'] or '{}').get('images', []) if 'media' in r.keys() and r['media'] else []
+    except Exception: pass
+    urls = [r['image_url']] + urls if r['image_url'] else urls
+    seen, out = set(), []
+    for u in urls:
+        if not u or '/gen-' in u or u in seen or u in shared_media(): continue
+        seen.add(u)
+        if (r['image_src'] or '') in ('pollinations', 'ai', 'card') and u == r['image_url']: continue
+        f = media_file(u)
+        if f and photo_ok(f): out.append(u)
+    return out
+
 def by_ids(c, ids):
     rows = []
     sel = _sel(c)
@@ -147,7 +214,7 @@ def gemini_lines(r, body, kal):
 Use ONLY facts stated in ARTICLE. Every spoken line must be backed by a VERBATIM quote copied character-for-character from ARTICLE (headline or body).
 Do not add facts, opinions, guesses, causes or consequences. No names of private persons, accused or officials (use their role instead).
 Never mention any newspaper, channel, website, or 'reports say'. Write all numbers as Gujarati words (e.g. ત્રણસો સત્તાવીસ).
-Return JSON: {{"lines":[{{"say":"Gujarati sentence ending with '.'","quote":"exact text from ARTICLE"}}], "headline":"Gujarati, max 11 words, digits allowed", "place":"Gujarati name of the town/district the story is mainly about", "tag":"one Gujarati word topic e.g. ખેતી/ઉદ્યોગ/શહેર/હવામાન"}}
+Return JSON: {{"lines":[{{"say":"Gujarati sentence ending with '.'","quote":"exact text from ARTICLE"}}], "headline":"Gujarati, max 11 words, digits allowed", "place":"Gujarati name of the town/district the story is mainly about", "tag":"one Gujarati word topic e.g. ખેતી/ઉદ્યોગ/શહેર/હવામાન", "kicker":"first words of your headline (place + subject, max 46 characters)", "hook":"the remaining words of your headline, the punchy payoff (2-4 words, max 26 characters); kicker + hook = the headline words in the same order"}}
 2-4 lines, 30-60 words total, broadcast style, first line states the main news.
 HEADLINE: {r['title']}
 ARTICLE:
@@ -194,12 +261,21 @@ def story_segment(r, kal, work):
     if tag == 'કાલાવડ' and not kal: tag = TAG_GU.get(r['category'] or '', 'સમાચાર')
     head = norm(o.get('headline')) or norm(r['headline'] or r['title'])
     if re.search(SOURCES, head, re.I): head = norm(r['headline'] or r['title'])
-    photo = os.path.join(work, f"photo-{r['id']}.jpg")
-    local = os.path.join(os.environ.get('DATA_DIR', os.path.join(ROOT, 'data')), 'media', os.path.basename(r['image_url'] or ''))
-    if os.path.exists(local): shutil.copy(local, photo)
-    else: urllib.request.urlretrieve(PAGES + '/media/' + os.path.basename(r['image_url']), photo)
+    photos = []
+    for j, u in enumerate(story_photos(r) or [r['image_url']]):
+        f = media_file(u)
+        if f and photo_ok(f): dst = os.path.join(work, f"photo-{r['id']}-{j}.jpg"); shutil.copy(f, dst); photos.append(dst)
+    if not photos: raise RuntimeError(f"story {r['id']}: no photo")
+    photo = photos[0]
+    kicker, hook = norm(o.get('kicker')), norm(o.get('hook'))
+    hw, got = head.split(), (kicker + ' ' + hook).split(); j = 0; ok = bool(hook) and len(hook) <= 42
+    for w_ in got:
+        while j < len(hw) and hw[j] != w_: j += 1
+        if j >= len(hw): ok = False; break
+        j += 1
+    if not ok or len(got) < 0.75 * len(hw): kicker, hook = '', ''   # compose splits the headline itself
     return {'id': r['id'], 'headline': head[:90], 'tag': tag, 'location': place, 'accent': 'agri' if r['category'] == 'Agriculture' else 'news',
-            'photo': photo, 'lines': [[l['say'], l['quote']] for l in good], 'checked': lines, 'kalavad_primary': kal,
+            'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': [[l['say'], l['quote']] for l in good], 'checked': lines, 'kalavad_primary': kal,
             'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
 
 def factcheck_md(stories, ticker, path):
@@ -219,12 +295,22 @@ def wav_dur(p):
 def seg_audio(name, lines, work, provider):
     out = os.path.join(work, f'{name}.wav'); text = '\n'.join(lines)
     if provider == 'gemini': return out, 'gemini:' + tts.gemini(text, out)
+    if provider == 'elevenlabs':
+        mp3 = os.path.join(work, f'{name}.mp3'); tts.elevenlabs(' '.join(lines), mp3)
+        sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-ar', '24000', '-ac', '1', out]); return out, 'elevenlabs'
     mp3 = os.path.join(work, f'{name}.mp3'); tts.edge(' '.join(lines), mp3)
     sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-ar', '24000', '-ac', '1', out]); return out, 'edge'
 
 def voice_segments(segs, work):
     """One voice for the whole bulletin: Gemini for every segment, or (if any segment fails) edge-tts for all."""
     order = ['edge'] if os.environ.get('TTS_PROVIDER') == 'edge' or not os.environ.get('GEMINI_API_KEY') else ['gemini', 'edge']
+    if os.environ.get('ELEVENLABS_API_KEY') and os.environ.get('TTS_PROVIDER') != 'edge':   # ElevenLabs only when the account has the characters
+        try:
+            sub = json.load(tts._el('/v1/user/subscription')); need = sum(len(' '.join(l)) for _, l in segs) * 1.1
+            left = sub.get('character_limit', 0) - sub.get('character_count', 0)
+            if left >= need: order = ['elevenlabs'] + order
+            else: print(f'ElevenLabs: {left} characters left < {int(need)} needed; using {order[0]}')
+        except Exception as e: print('ElevenLabs check failed', str(e)[:80])
     for prov in order:
         try: return [seg_audio(n, l, work, prov) for n, l in segs]
         except Exception as e: print(f'{prov} TTS failed ({str(e)[:120]}); trying the next provider')
@@ -248,7 +334,8 @@ def sentence_times(path, lines):
 def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.5, bumper=3.6):
     t0 = time.time(); work = work or os.path.dirname(os.path.abspath(out)); os.makedirs(work, exist_ok=True)
     meta = json.load(open(os.path.splitext(anchor_png)[0] + '.json'))
-    segs = [('greet', GREET)] + [(f"s{k + 1}", [l[0] for l in s['lines']]) for k, s in enumerate(job_stories)] + [('outro', OUTRO)]
+    kal = all(s.get('kalavad_primary') for s in job_stories)
+    segs = [('greet', GREET_K if kal else GREET)] + [(f"s{k + 1}", [l[0] for l in s['lines']]) for k, s in enumerate(job_stories)] + [('outro', OUTRO_K if kal else OUTRO)]
     timeline = []; t = 0.0; parts = []; prov = set()
     for (name, lines), (p, pv) in zip(segs, voice_segments(segs, work)):
         prov.add(pv)
@@ -281,7 +368,8 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.5, b
     auto = [1.6, seg_starts[0] + 2.5] + [s + 4.0 for s in seg_starts[1:-1]] + [seg_starts[-1] + 2.5]
     job = {'style': os.environ.get('BULLETIN_STYLE', 'v3'),   # v3 = crimson poster (default), v2 = navy studio
            'date_gu': date_gu(), 'handle': '@at_this_time_jasdan', 'bumper_sec': bumper, 'timeline': timeline,
-           'stories': [{k: s[k] for k in ('photo', 'headline', 'tag', 'location', 'accent')} for s in job_stories],
+           'title': TITLE_K if kal else 'આજના મુખ્ય સમાચાર',
+           'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent')} for s in job_stories],
            'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
            'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}},
            'anchor_top_y': meta.get('anchor_top_y', 880), 'out': out, 'stills': sorted(set(list(stills) + auto)),
@@ -310,7 +398,7 @@ def backfill(c, have, need):
     for _s, kal, _f, r in candidates(c):
         if len(have) + len(extra) >= need: break
         if r['id'] in have_ids or not kal or usable_text(r) < MIN_CHARS: continue
-        if not (r['image_url'] or '').startswith('/api/media/'): continue
+        if not story_photos(r): continue
         extra.append(r); have_ids.add(r['id'])
     return have + extra
 
@@ -318,9 +406,10 @@ def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=
     c, db = _db()
     target = max(4, min(5, count or 5))
     if ids: rows, ticker = by_ids(c, ids), []
+    elif os.environ.get('BULLETIN_MODE', 'kalavad') == 'kalavad': rows, ticker = pick_kalavad(c, max(4, min(6, count or 5)))
     else: rows, ticker = pick(c, count)
     # Same bar as the Kalavad portal: keep stories with ~300+ chars of facts and an image; drop thin IG/FB captions.
-    rows = [r for r in rows if usable_text(r) >= MIN_CHARS and (r['image_url'] or '').startswith('/api/media/')]
+    rows = [r for r in rows if usable_text(r) >= MIN_CHARS and story_photos(r)]   # real photos only (no AI covers / banners)
     if len(rows) < target:
         rows = backfill(c, rows, target)
     if len(rows) < 2: raise SystemExit(f'only {len(rows)} usable stories (article text >= {MIN_CHARS} chars, image)')
@@ -328,7 +417,8 @@ def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=
     os.makedirs(os.path.dirname(os.path.abspath(out)) or '.', exist_ok=True)
     stories = []
     for r in rows:
-        s = story_segment(r, kalavad_primary(r), work)
+        try: s = story_segment(r, kalavad_primary(r), work)
+        except Exception as e: print('skip', r['id'], str(e)[:100]); continue
         if len(s['lines']) >= 1: stories.append(s)
         else: print('skip', r['id'], '(could not write a fact-checked script)')
     if len(stories) < target:
@@ -336,7 +426,8 @@ def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=
         seen = {s['id'] for s in stories}
         for r in more:
             if r['id'] in seen: continue
-            s = story_segment(r, kalavad_primary(r), work)
+            try: s = story_segment(r, kalavad_primary(r), work)
+            except Exception as e: print('skip', r['id'], str(e)[:100]); continue
             if len(s['lines']) >= 1:
                 stories.append(s); seen.add(r['id'])
             if len(stories) >= target: break

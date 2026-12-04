@@ -45,15 +45,35 @@ def backdrop():
 BG = backdrop()
 
 # ---------------- photos ----------------
-PH_NP = []
-for s in stories:
-    im = Image.open(s['photo']).convert('RGB')
-    if s.get('crop'): c = s['crop']; im = im.crop((int(c[0] * im.width), int(c[1] * im.height), int(c[2] * im.width), int(c[3] * im.height)))
+def _load(path, crop=None):
+    im = Image.open(path).convert('RGB')
+    if crop: c = crop; im = im.crop((int(c[0] * im.width), int(c[1] * im.height), int(c[2] * im.width), int(c[3] * im.height)))
     if im.width < 1300: im = im.resize((int(im.width * 1300 / im.width), int(im.height * 1300 / im.width)), Image.LANCZOS)
-    PH_NP.append(np.asarray(im, np.float32))
+    return np.asarray(im, np.float32)
+def _dhash(a):
+    g = cv2.resize(cv2.cvtColor(a.astype(np.uint8), cv2.COLOR_RGB2GRAY), (9, 8), interpolation=cv2.INTER_AREA).astype(np.int16)
+    return (g[:, 1:] > g[:, :-1]).flatten()
+PH_ALL = []   # per story: its distinct real photos (galleries often repeat a photo at several sizes)
+for s in stories:
+    ims = []
+    for f in (s.get('photos') or [s['photo']])[:4]:
+        try: a = _load(f, s.get('crop'))
+        except Exception: continue
+        h_ = _dhash(a)
+        if any((h_ != h2).sum() <= 6 for _, h2 in ims): continue
+        ims.append((a, h_))
+    PH_ALL.append([a for a, _ in ims] or [_load(s['photo'], s.get('crop'))])
+PH_NP = [x[0] for x in PH_ALL]
 def ken_burns(k, u):
-    """u in [0,1] progress inside segment k."""
-    im = PH_NP[k]; ih, iw = im.shape[:2]; base = max(PW / iw, PH / ih)
+    """u in [0,1] progress inside segment k; with several photos the segment is split between them (0.5 s crossfade)."""
+    n = len(PH_ALL[k]); u = min(1, max(0, u))
+    if n == 1: return _kb(PH_ALL[k][0], k, u)
+    j = min(n - 1, int(u * n)); uj = u * n - j; X = 0.12
+    out = _kb(PH_ALL[k][j], k + j, uj)
+    if j + 1 < n and uj > 1 - X: a = (uj - (1 - X)) / X; out = out * (1 - a) + _kb(PH_ALL[k][j + 1], k + j + 1, 0) * a
+    return out
+def _kb(im, k, u):
+    ih, iw = im.shape[:2]; base = max(PW / iw, PH / ih)
     mode = k % 3; e = 0.5 - 0.5 * math.cos(math.pi * min(1, max(0, u)))
     if mode == 0: z, fx, fy = 1.04 + 0.14 * e, 0.5, 0.5
     elif mode == 1: z, fx, fy = 1.16, 0.25 + 0.5 * e, 0.5
@@ -85,8 +105,9 @@ A = J['anchor']; cap = cv2.VideoCapture(A['video']); AF = cap.get(5); AW = int(c
 MATTE = cv2.resize(np.asarray(Image.open(A['matte']).convert('L'), np.float32) / 255, (AW, AH))
 TOPY = J.get('anchor_top_y', 880); SC = (H - TOPY) / (AH - A['head_top'])
 aw, ah = int(AW * SC), int(AH * SC); AX = int(W / 2 - A['face_x'] * SC); AY = H - ah
-if V3:   # anchor sits bottom-right INSIDE the frame (coordinates local to the frame window)
-    SC = 540 / (AH - A['head_top']); aw, ah = int(AW * SC), int(AH * SC); AX = int(PW - 300 - A['face_x'] * SC); AY = PH - ah
+PIP_H = int(J.get('pip_h', 430)); FB = PY + PH + 5   # v3: frame bottom edge (y=1560); everything below is Instagram's UI zone
+if V3:   # AI reporter = picture-in-picture presenter, bottom-left, standing on the frame's bottom edge (canvas coordinates)
+    SC = PIP_H / (AH - A['head_top']); aw, ah = int(AW * SC), int(AH * SC); AX = int(PX + 215 - A['face_x'] * SC); AY = FB - ah
 # speech energy envelope (for head motion), sampled at FPS on the voice timeline
 def envelope(path):
     w = wave.open(path); sr = w.getframerate(); a = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
@@ -323,7 +344,7 @@ def _plan(text, maxsize, min1, min2, maxlines, maxw):
         if size >= (min1 if n == 1 else min2 if n == 2 else 0) or n == maxlines: return lines, max(size, 30)
     lines, w = _wrap(text, maxlines); return lines, max(30, int(maxw * 100 / (w * 1.015)))
 HY0, HYH, HY1 = 150, 410, 640    # header zone y 150-560; overlay crop rows HY0..HY1 also hold the location tab on the frame edge
-def header_layer(kicker, hook, pill=''):
+def header_layer(kicker, hook, pill='', counter=''):
     """RGBA crop (rows HY0..HY1): yellow kicker (~60px) + white hook (~110px), auto-fitted, shadowed; optional white location tab on the frame edge."""
     maxw = W - 104; kl, ks = _plan(kicker, 60, 50, 38, 2, maxw); hl, hs = _plan(hook, 112, 92, 66, 3, maxw)
     hgt = lambda: len(kl) * ks * 1.22 + (4 if kl and hl else 0) + len(hl) * hs * 1.14
@@ -344,6 +365,9 @@ def header_layer(kicker, hook, pill=''):
         d = ImageDraw.Draw(L); pf = GU('Bold', 34); pw = d.textlength(pill, font=pf); x0, y0 = PX + 28, PY - 5 - 28 - HY0
         d.rounded_rectangle((x0, y0, x0 + pw + 66, y0 + 56), 28, fill=WHITE); d.ellipse((x0 + 20, y0 + 20, x0 + 36, y0 + 36), fill=RED)
         d.text((x0 + 48, y0 + 5), pill, font=pf, fill=CRIM)
+    if counter:   # segment number chip on the frame edge, right of the location tab
+        d = ImageDraw.Draw(L); cf = LAT(32, 'Black'); cw_ = d.textlength(counter, font=cf); x0 = PX + 28 + (d.textlength(pill, font=GU('Bold', 34)) + 66 + 14 if pill else 0); y0 = PY - 5 - 28 - HY0
+        d.rounded_rectangle((x0, y0, x0 + cw_ + 40, y0 + 56), 28, fill=YELLOW); d.text((x0 + 20 + cw_ / 2, y0 + 28), counter, font=cf, fill=(92, 7, 12), anchor='mm')
     return np.asarray(L, np.float32)
 def shards_bg():
     r = np.random.default_rng(7); ys = np.linspace(0, 1, H)
@@ -378,22 +402,30 @@ def tile(d, cx, cy, T, bw):
     f = LAT(max(12, int(T * .13)), 'Black'); d.text((cx, cy + 50 * k), 'AT THIS', font=f, fill=WHITE, anchor='mm'); d.text((cx, cy + 50 * k + f.size * 1.05), 'TIME', font=f, fill=WHITE, anchor='mm')
 if V3:
     BG3C, BG3 = shards_bg()
-    HDR = {'g': header_layer(J['date_gu'], 'આજના મુખ્ય સમાચાર'), 'o': header_layer('વધુ સમાચાર માટે', 'ફોલો કરો')}
+    TITLE = J.get('title') or 'આજના મુખ્ય સમાચાર'
+    HDR = {'g': header_layer(J['date_gu'], TITLE), 'o': header_layer('વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_jasdan'))}
     for k_, s_ in enumerate(stories):
         kk, hh = (s_.get('kicker') or '', s_.get('hook') or '') if s_.get('hook') else split_headline(s_['headline'])
-        HDR[k_] = header_layer(kk, hh, s_.get('location') if s_.get('tag') == 'કાલાવડ' or s_.get('pill') else '')
+        HDR[k_] = header_layer(kk, hh, s_.get('location') if s_.get('tag') == 'કાલાવડ' or s_.get('pill') else '', f'{k_ + 1}/{NS}')
     def card3(title, sub, sub2=''):
         im = Image.fromarray(np.clip(BG3C[PY:PY + PH, PX:PX + PW] * 0.55, 0, 255).astype(np.uint8)).convert('RGB'); d = ImageDraw.Draw(im)
-        cx = 330   # left of centre: the anchor stands bottom-right inside the frame
-        tile(d, cx, 250, 220, 8)
-        d.text((cx, 420), title, font=BAL(78), fill=WHITE, anchor='ma'); d.text((cx, 530), sub, font=GU('SemiBold', 34), fill=(255, 235, 235), anchor='ma')
-        if sub2: d.text((cx, 595), sub2, font=LAT(36, 'Bold'), fill=YELLOW, anchor='ma')
+        cx = PW // 2   # everything above y~500 (window-local): the reporter PiP stands in the bottom-left
+        tile(d, cx, 290, 170, 7); tf = BAL(84)   # below the 2-line spoken captions at the top
+        while d.textlength(title, font=tf) > PW - 80 and tf.size > 50: tf = BAL(tf.size - 4)
+        d.text((cx, 395), title, font=tf, fill=WHITE, anchor='ma'); d.text((cx, 500), sub, font=GU('SemiBold', 38), fill=(255, 235, 235), anchor='ma')
+        if sub2: d.text((cx, 556), sub2, font=LAT(38, 'Bold'), fill=YELLOW, anchor='ma')
         return np.asarray(im, np.float32)
-    CARD3_G = card3('આજના મુખ્ય સમાચાર', J['date_gu'], f'{NS} TOP STORIES'); CARD3_O = card3('AT THIS TIME', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_jasdan'))
+    CARD3_G = card3(TITLE, J['date_gu'], f'{NS} TOP STORIES'); CARD3_O = card3('AT THIS TIME', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_jasdan'))
     fx = Image.new('RGBA', (PW, PH), (0, 0, 0, 0)); d = ImageDraw.Draw(fx)
     for y_ in range(210): d.line([(0, y_), (PW, y_)], fill=(0, 0, 0, int(120 * (1 - y_ / 210) ** 1.5)))
     for y_ in range(150): d.line([(0, PH - 1 - y_), (PW, PH - 1 - y_)], fill=(0, 0, 0, int(120 * (1 - y_ / 150))))
-    tile(d, PW - 20 - 69, 20 + 69, 138, 7); d.text((26, PH - 40), J.get('handle', '@at_this_time_jasdan'), font=LAT(28, 'Bold'), fill=WHITE, stroke_width=3, stroke_fill=(0, 0, 0, 200), anchor='lm')
+    tile(d, PW - 20 - 69, 20 + 69, 138, 7); d.text((PW - 26, PH - 40), J.get('handle', '@at_this_time_jasdan'), font=LAT(28, 'Bold'), fill=WHITE, stroke_width=3, stroke_fill=(0, 0, 0, 200), anchor='rm')
+    # name strip under the AI reporter (canvas coordinates, sits on the frame's bottom edge)
+    ns = Image.new('RGBA', (W, 80), (0, 0, 0, 0)); dn = ImageDraw.Draw(ns); nf = BAL(30); nt = 'AI રિપોર્ટર'; sf = LAT(20, 'Black'); st = 'AT THIS TIME'
+    wn = max(dn.textlength(nt, font=nf), dn.textlength(st, font=sf)) + 48
+    dn.rounded_rectangle((PX + 14, 4, PX + 14 + wn, 74), 14, fill=RED, outline=WHITE, width=3)
+    dn.text((PX + 38, 10), nt, font=nf, fill=WHITE); dn.text((PX + 38, 50), st, font=sf, fill=YELLOW)
+    NAME = np.asarray(ns, np.float32)
     FX3 = np.asarray(fx, np.float32)
     def paste_mat(dst, img, mat, ax, ay):
         h, w = img.shape[:2]; x0, y0 = max(0, ax), max(0, ay); x1, y1 = min(dst.shape[1], ax + w), min(dst.shape[0], ay + h)
@@ -404,7 +436,7 @@ if V3:
         im = Image.fromarray(BG3C.astype(np.uint8)).convert('RGBA'); T = int(250 * ease(e(.15, .75)))
         if T > 8: d = ImageDraw.Draw(im); tile(d, W // 2, 640, T, max(2, int(9 * T / 250)))
         for (a0, a1, y_, txt, f, col) in ((.7, 1.2, 800, 'AT THIS TIME', LAT(104), WHITE), (.9, 1.4, 930, 'M  E  D  I  A', LAT(36, 'Bold'), (255, 220, 220)),
-                                          (1.1, 1.7, 1010, 'આજના મુખ્ય સમાચાર', BAL(112), YELLOW), (1.5, 2.1, 1190, J['date_gu'], GU('SemiBold', 46), WHITE)):
+                                          (1.1, 1.7, 1010, TITLE, BAL(104 if len(TITLE) < 18 else 92), YELLOW), (1.5, 2.1, 1190, J['date_gu'], GU('SemiBold', 46), WHITE)):
             a = ease(e(a0, a1))
             if a > 0:
                 lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); ImageDraw.Draw(lay).text((W / 2, y_ + (1 - a) * 40), txt, font=f, fill=col + (int(255 * a),), anchor='ma'); im = Image.alpha_composite(im, lay)
@@ -425,8 +457,11 @@ if V3:
         iv = int((tsec - OFF) * FPS); src = blink(anchor_src(max(0, iv)).copy(), blink_amt(tsec)); img, mat = head_motion(src, MATTE, tsec, iv)
         br = 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2); aw2, ah2 = int(aw * br), int(ah * br)
         img = cv2.resize(img, (aw2, ah2), interpolation=cv2.INTER_AREA); mat = cv2.resize(mat, (aw2, ah2))[..., None]
-        paste_mat(wl, img, mat, AX - (aw2 - aw) // 2, PH - ah2)
         fr[PY:PY + PH, PX:PX + PW] = fr[PY:PY + PH, PX:PX + PW] * (1 - RMASK) + wl * RMASK
+        sh_ = cv2.GaussianBlur(mat[..., 0], (0, 0), 9)[..., None] * 0.45   # soft shadow so the cut-out sits on the photo
+        paste_mat(fr[:FB], np.zeros_like(img), sh_, AX - (aw2 - aw) // 2 + 10, FB - ah2 + 6)
+        paste_mat(fr[:FB], img, mat, AX - (aw2 - aw) // 2, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
+        over(fr, NAME, 0, FB - 80 + 6)
         over(fr, HDR[state], 0, HY0)
         if tsec < BUMP: w_ = (tsec - (BUMP - 0.45)) / 0.45; fr = bumper3(i) * (1 - w_) + fr * w_
         return fr
