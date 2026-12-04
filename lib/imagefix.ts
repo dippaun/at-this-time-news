@@ -13,7 +13,7 @@
 import fs from 'fs';
 import path from 'path';
 import { db, kvGet, kvSet, log, getWorkspace, DATA_DIR } from './db';
-import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, writeJpeg } from './media';
+import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, writeJpeg, imageUsable } from './media';
 import { fetchWithTimeout, sha, resolveGoogleNews } from './fetcher';
 import { readArticle, ytId } from './article';
 import { generateImage, batchPrompts, fallbackScene, isGenericPrompt } from './imagegen';
@@ -21,7 +21,7 @@ import { renderImageCard } from './render';
 
 const g = globalThis as any;
 const UA = 'AtThisTimeNewsBot/1.0 (https://dippaun.github.io/at-this-time-news/; local news portal; contact via site) node-fetch';
-const localOk = (u?: string | null) => !!u && u.startsWith(LOCAL_PREFIX) && fs.existsSync(path.join(MEDIA_DIR, path.basename(u))) && fs.statSync(path.join(MEDIA_DIR, path.basename(u))).size > 2000;
+const localOk = (u?: string | null) => !!u && u.startsWith(LOCAL_PREFIX) && fs.existsSync(path.join(MEDIA_DIR, path.basename(u))) && fs.statSync(path.join(MEDIA_DIR, path.basename(u))).size > 2000 && imageUsable(path.join(MEDIA_DIR, path.basename(u)));
 const noEmoji = (s: string) => String(s || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim();
 
 function setImage(it: any, url: string, src: string, prompt = '') {

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { db, listWorkspaces } from '@/lib/db';
-import { MEDIA_DIR } from '@/lib/media';
+import { MEDIA_DIR, imageUsable } from '@/lib/media';
 import { frameUrl } from '@/lib/site';
 import { slidesForPost, postWithItem } from '@/lib/pipeline';
 import { guaranteeImages } from '@/lib/imagefix';
@@ -15,7 +15,7 @@ export const maxDuration = 300;
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if ((req.headers.get('authorization') || '') !== `Bearer ${secret}` || !secret) return Response.json({ error: 'unauthorized' }, { status: 401 });
-  const have = (u: string) => { const f = path.join(MEDIA_DIR, path.basename(u)); return fs.existsSync(f) && fs.statSync(f).size > 2000; };
+  const have = (u: string) => { const f = path.join(MEDIA_DIR, path.basename(u)); return fs.existsSync(f) && fs.statSync(f).size > 2000 && imageUsable(f); };
   const collect = () => {
     const d = db();
     const posts = d.prepare("SELECT p.id, p.rev, p.updated_at, p.item_id, i.image_url FROM posts p JOIN items i ON i.id=p.item_id WHERE p.status != 'rejected' AND i.processed != 3 ORDER BY p.id DESC").all() as any[];
