@@ -66,8 +66,8 @@ export function buildHashtags(model: string[], opts: { focus?: string; publisher
   const bad = (t: string) => scrubText(t, opts.publisher) !== t || NAMES.some((n) => t.toLowerCase().includes(n.replace(/\s+/g, '').toLowerCase()));
   const seen = new Set<string>(), out: string[] = [];
   const add = (h: string) => { const c = cleanTag(h); const k = c.toLowerCase(); if (c && !seen.has(k) && !bad(c)) { seen.add(k); out.push(c); } };
-  ['#atthistime', '#viralpost'].forEach(add);
-  (model || []).forEach(add);
+  ['#atthistime', '#viralpost', '#કાલાવડ', '#જામનગર', '#ગુજરાત', '#ગુજરાતીસમાચાર'].forEach(add); // brand + Gujarati-script reach tags always present
+  (model || []).forEach((h) => { if (out.length < max - 3) add(h); });
   const pool = [...BASE_TAGS, ...(opts.focus === 'agri' ? AGRI_TAGS : [])];
   for (const h of pool) { if (out.length >= max) break; if (out.length < min || out.length < 18) add(h); }
   return out.slice(0, max);
@@ -149,7 +149,7 @@ export function buildPrompt(mode: Mode, i: CapInput, current = ''): { prompt: st
     thin: 'The source is thin. hook: ONE line starting with a fitting emoji; body: 1-2 short paragraphs restating ONLY the known facts (do not pad); points: 2-3 bullets of the known facts; hashtags: 15-18.',
   }[rich];
   const head = `You write Instagram captions for "At This Time", a local news page for Kalavad (Jamnagar, Gujarat). Audience: Kalavad people, farmers and families. Output a JSON object only.\n\n${RULES}\n${agri}\n\n${ctx}\n`;
-  if (mode === 'hashtags') return { prompt: `${head}\nTASK: Give 20-25 relevant hashtags (mix of Gujarati-script and English, no spaces, each starting with #) for this story: place (Kalavad, Jamnagar), topic, and reach tags. Do not use the news source or any outlet name. JSON: {"hashtags": [...]}`, schema: SCHEMA_TAGS };
+  if (mode === 'hashtags') return { prompt: `${head}\nTASK: Give 20-25 relevant hashtags (at least 8 in Gujarati script, the rest English, no spaces, each starting with #) for this story: place (Kalavad, Jamnagar), topic, and reach tags. Do not use the news source or any outlet name. JSON: {"hashtags": [...]}`, schema: SCHEMA_TAGS };
   if (mode === 'translate') return { prompt: `You translate Gujarati news headlines into natural, concise English (max 16 words) without adding facts, names or numbers that are not in the Gujarati text. Do not mention any news outlet.\nGujarati heading: ${i.title}\nJSON: {"english": "..."}`, schema: SCHEMA_EN };
   const cur = current ? `\nCURRENT CAPTION (for reference; keep it faithful to the SOURCE TEXT):\n"""\n${current.slice(0, 3500)}\n"""\n` : '';
   const task: Record<string, string> = {

@@ -16,6 +16,7 @@ import { fullPass } from './watch-sources';
 import { syncReels, maybeTriggerReel } from './reels';
 import { loadKeywords } from './keywords';
 import { remotePull, remotePush } from './remote';
+import { richCaption, backfillRichCaptions } from './caption';
 
 const g = globalThis as any;
 g.__gnsRunning = g.__gnsRunning || new Set<number>();
@@ -179,20 +180,23 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   if (img && img.via !== 'publisher' && img.via !== 'local') log(wsId, 'info', `Generated image (${img.via}) for "${s.headline.slice(0, 50)}"`);
   const hasImage = !!(await loadImageDataUri(it.image_url));
   const tpl = pickTemplate({ ...it, title: `${it.title} ${s.headline}` }, s, hasImage, ws.settings.template);
-  const flags = JSON.stringify({ person: !!s.person, yard: s.yard || '', imagePrompt: s.imagePrompt || '', kicker: s.kicker || '', hook: s.hook || '', kh: s.headline });
+  // Kalavad stories: rich Instagram caption (hook, story, key points, mandi, CTA, location, 15-25 hashtags) from the FULL article text
+  const rich = it.tag ? await richCaption(wsId, it, s, undefined).catch(() => null) : null;
+  const flags = JSON.stringify({ person: !!s.person, yard: s.yard || '', imagePrompt: s.imagePrompt || '', kicker: s.kicker || '', hook: s.hook || '', kh: s.headline, ...(rich ? { cap: rich.flag } : {}) });
   // Keyword-watch mentions are always DRAFTS: never auto-approved / auto-published.
   const status = !it.tag && ws.settings.autoApproveScore > 0 && s.score >= ws.settings.autoApproveScore ? 'approved' : 'pending';
   const existing = d.prepare('SELECT id, rev FROM posts WHERE item_id=?').get(itemId) as any;
   let postId: number;
-  const caption = brandCaption(ws.settings, s.headline, tpl, it, s.score, tpl === 'mandi' && s.yard ? `${s.yard} બજાર ભાવ` : '');
+  const caption = rich ? rich.caption : brandCaption(ws.settings, s.headline, tpl, it, s.score, tpl === 'mandi' && s.yard ? `${s.yard} બજાર ભાવ` : '');
+  const tagsJson = JSON.stringify(rich ? rich.parts.hashtags : s.hashtags);
   if (existing) {
     d.prepare(`UPDATE posts SET headline=?, summary=?, caption=?, keywords=?, hashtags=?, category=?, focus=?, score=?, lang=?, summarizer=?, model=?, template=?, flags=?, rev=rev+1, updated_at=? WHERE id=?`)
-      .run(s.headline, s.summary, caption, JSON.stringify(s.keywords), JSON.stringify(s.hashtags), s.category, it.focus, s.score, lang, s.summarizer, s.model || null, tpl, flags, now, existing.id);
+      .run(s.headline, s.summary, caption, JSON.stringify(s.keywords), tagsJson, s.category, it.focus, s.score, lang, s.summarizer, s.model || null, tpl, flags, now, existing.id);
     postId = existing.id;
   } else {
     const r = d.prepare(`INSERT INTO posts (ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus, score, lang, template, status, summarizer, model, created_at, updated_at, flags, reporter)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(wsId, itemId, s.headline, s.summary, caption, JSON.stringify(s.keywords), JSON.stringify(s.hashtags), s.category, it.focus, s.score, lang, tpl, status, s.summarizer, s.model || null, now, now, flags, ws.settings.reporterDefault || '');
+      .run(wsId, itemId, s.headline, s.summary, caption, JSON.stringify(s.keywords), tagsJson, s.category, it.focus, s.score, lang, tpl, status, s.summarizer, s.model || null, now, now, flags, ws.settings.reporterDefault || '');
     postId = Number(r.lastInsertRowid);
   }
   d.prepare('UPDATE items SET processed=1 WHERE id=?').run(itemId);
@@ -275,13 +279,15 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
       d.prepare('UPDATE items SET link=?, image_url=COALESCE(NULLIF(image_url,\'\'), ?), description=COALESCE(NULLIF(description,\'\'), ?) WHERE id=?').run(real, e.image || '', e.description || '', it.id);
       if (e.image) { d.prepare('UPDATE posts SET rev=rev+1 WHERE id=?').run(st.id); await renderPost(st.id); }
     }
+    // Rich captions for existing Kalavad drafts that have enough source text (a few per run, free-tier throttled)
+    const richDone = await backfillRichCaptions(wsId).catch((e) => { log(wsId, 'warn', `Caption backfill failed: ${e.message}`); return 0; });
     // Kalavad bulletin reels: sync finished ones, trigger a new one when 4-5 fresh drafts are waiting.
     const synced = await syncReels(wsId).catch(() => 0);
     const reel = await maybeTriggerReel(wsId).catch((e) => ({ triggered: false, reason: String(e.message) }));
     log(wsId, 'info', `Reel batching: ${reel.reason}`);
     await remotePush(wsId, { slidesForPost, postWithItem }).catch((e) => log(wsId, 'warn', `Admin sync push failed: ${e.message}`));
     // Tell the workflow whether anything visible changed (it skips the export + deploy otherwise, except on the hourly pass).
-    if (pulled || made || upgraded || kc.relabelled || kc.dropped || synced || reel.triggered) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now()));
+    if (pulled || made || upgraded || richDone || kc.relabelled || kc.dropped || synced || reel.triggered) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now()));
     d.prepare('UPDATE runs SET finished_at=?, fetched=?, new_items=?, posts=?, status=? WHERE id=?').run(Date.now(), f.fetched, f.added, made, 'ok', runId);
     log(wsId, 'success', `Pipeline finished: ${f.added} new stories, ${made} posts summarised + framed`);
     return { fetched: f.fetched, added: f.added, posts: made };

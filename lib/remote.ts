@@ -38,6 +38,9 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
     const status = p.status === 'draft' ? 'pending' : p.status;
     const visual = (p.headline || '') !== (row.headline || '') || (p.summary || '') !== (row.summary || '');
     const tags = Array.isArray(p.hashtags) ? p.hashtags : JSON.parse(row.hashtags || '[]');
+    if (p.caption != null && p.caption !== row.caption) { // a human changed the caption: keep the structured copy but mark it so the backfill never overwrites it
+      try { const fl = JSON.parse(row.flags || '{}'); fl.cap = { ...(fl.cap || {}), edited: true }; d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id); } catch { /* ignore */ }
+    }
     d.prepare('UPDATE posts SET status=?, headline=?, summary=?, caption=?, hashtags=?, rev=rev+?, updated_at=? WHERE id=?')
       .run(status, p.headline || row.headline, p.summary ?? row.summary, p.caption ?? row.caption, JSON.stringify(tags), visual ? 1 : 0, Date.now(), p.id);
     if (visual) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
@@ -88,7 +91,7 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
   const items = d.prepare("SELECT * FROM items WHERE ws_id=? AND ((tag='kalavad' AND kprimary=1) OR id IN (SELECT item_id FROM posts WHERE ws_id=?)) ORDER BY id DESC LIMIT 900").all(wsId, wsId) as any[];
   for (const p of posts) if (!items.some((i) => i.id === p.item_id)) itemIds.delete(p.item_id);
   const stories = items.map((i) => ({
-    id: i.id, title: i.title, excerpt: String(i.description || i.body || '').slice(0, 700), link: i.link, publisher: i.publisher, image_url: pub(i.image_url),
+    id: i.id, title: i.title, excerpt: String(i.description || i.body || '').slice(0, 700), body: String((i.body && i.body.length > String(i.description || '').length ? i.body : i.description) || '').slice(0, 6000), link: i.link, publisher: i.publisher, image_url: pub(i.image_url),
     published_at: ts(i.published_at), tag: i.tag || '', place: i.place || i.kplace || '', kalavad: i.tag === 'kalavad' && i.kprimary === 1 && i.processed !== 3, kscore: i.kscore || 0,
     focus: i.focus, category: i.category, via: i.via || '', public_url: i.tag === 'kalavad' && i.kprimary === 1 ? `${SITE}/kalavad/story/${i.id}/` : `${SITE}/story/${i.id}/`,
   }));
@@ -97,7 +100,7 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
     return {
       id: p.id, story_id: p.item_id, headline: p.headline, summary: p.summary, caption: p.caption, hashtags: safe(p.hashtags), keywords: safe(p.keywords),
       category: p.category, focus: p.focus, lang: p.lang, template: p.template, score: p.score, status: p.status === 'pending' ? 'draft' : p.status,
-      keyword: p.tag || '', location: p.place || p.kplace || '', frame_url: frame(p.id, p.rev, p.updated_at), reel_frame_url: frame(p.id, p.rev, p.updated_at, '-reel'),
+      caption_parts: capParts(p.flags), keyword: p.tag || '', location: p.place || p.kplace || '', frame_url: frame(p.id, p.rev, p.updated_at), reel_frame_url: frame(p.id, p.rev, p.updated_at, '-reel'),
       slides: Array.from({ length: Math.max(0, slides - 1) }, (_, k) => frame(p.id, p.rev, p.updated_at, `-s${k + 1}`)), rev: p.rev, summarizer: p.summarizer,
       created_at: ts(p.created_at), pipeline_updated_at: ts(p.updated_at),
     };
@@ -111,6 +114,7 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
   log(wsId, 'info', `Admin sync: pushed ${res.posts} drafts, ${res.stories} stories, ${res.mandi} mandi rows, ${res.reels} reels`);
   return res;
 }
+function capParts(flags: any) { try { const c = JSON.parse(flags || '{}').cap; return c ? { hook: c.hook, body: c.body, points: c.points, cta: c.cta, hashtags: c.hashtags, mode: c.mode, model: c.model || null, edited: !!c.edited } : null; } catch { return null; } }
 function safe(s: any) { try { const v = typeof s === 'string' ? JSON.parse(s) : s; return Array.isArray(v) ? v : []; } catch { return []; } }
 
 /** Remote (admin-panel) config written by remotePull: villages + extra watch keywords. */

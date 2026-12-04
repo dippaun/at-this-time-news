@@ -17,6 +17,7 @@ const T = {
     gNews: 'ન્યૂઝરૂમ', gData: 'ડેટા', gAdmin: 'એડમિન', menu: 'મેનુ', home: 'હોમ',
     draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', rejected: 'નામંજૂર', published: 'પ્રકાશિત', all: 'બધા',
     approve: 'મંજૂર · પોસ્ટ માટે તૈયાર', reject: 'નામંજૂર', toDraft: 'ડ્રાફ્ટમાં પાછું', save: 'સેવ', edit: 'એડિટ', markPublished: 'પ્રકાશિત માર્ક',
+    aiTitle: 'AI લખો', aiGen: 'જનરેટ', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
     regenFrame: 'ફ્રેમ ફરી બનાવો', regenText: 'લખાણ ફરી બનાવો', igDemo: 'Instagram પર પોસ્ટ (ડેમો)', headline: 'હેડલાઇન', summary: 'સારાંશ', caption: 'કૅપ્શન', hashtags: 'હેશટૅગ',
     kalavadOnly: 'ફક્ત કાલાવડ', search: 'શોધો…', viewOnly: 'ફક્ત જોવાની પરવાનગી', pendingSync: 'આગામી સાયકલમાં પોર્ટલ પર (≤ 10 મિનિટ)', synced: 'પોર્ટલ સાથે સિંક',
     draftsWaiting: 'મંજૂરીની રાહમાં', approvedToday: 'આજે મંજૂર', reelsKpi: 'રીલ્સ', lastSync: 'છેલ્લો સિંક', latestRates: 'મંડી ભાવ', recent: 'તાજેતરની પ્રવૃત્તિ', onDeck: 'હવે પછી', published2: 'પ્રકાશિત', rejected2: 'નામંજૂર', stories: 'સમાચાર', srcOk: 'સ્રોત ઠીક',
@@ -36,6 +37,7 @@ const T = {
     gNews: 'Newsroom', gData: 'Data', gAdmin: 'Admin', menu: 'Menu', home: 'Home',
     draft: 'Draft', approved: 'Ready', rejected: 'Rejected', published: 'Published', all: 'All',
     approve: 'Approve · ready to post', reject: 'Reject', toDraft: 'Back to draft', save: 'Save', edit: 'Edit', markPublished: 'Mark published',
+    aiTitle: 'AI write', aiGen: 'Generate', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
     regenFrame: 'Regenerate frame', regenText: 'Regenerate text', igDemo: 'Post to Instagram (demo)', headline: 'Headline', summary: 'Summary', caption: 'Caption', hashtags: 'Hashtags',
     kalavadOnly: 'Kalavad only', search: 'Search…', viewOnly: 'View-only access', pendingSync: 'Goes to the portal on the next cycle (≤ 10 min)', synced: 'In sync with portal',
     draftsWaiting: 'Drafts waiting', approvedToday: 'Approved today', reelsKpi: 'Reels', lastSync: 'Last sync', latestRates: 'Mandi rates', recent: 'Recent activity', onDeck: 'On deck', published2: 'Published', rejected2: 'Rejected', stories: 'Stories', srcOk: 'Sources healthy',
@@ -466,7 +468,10 @@ async function openPost(id) {
       <div class="row">${statusChip(p.status)}<span class="chip mono">#${p.id} · rev ${esc(p.rev)}</span>${p.keyword ? `<span class="chip">${esc(p.keyword)}</span>` : ''}<span class="chip ${pending ? 'st-draft' : 'st-approved'}">${esc(pending ? t('pendingSync') : t('synced'))}</span></div>
       <label><span class="lt">${esc(t('headline'))}</span><textarea name="headline" rows="2" class="gu big" ${ro}>${esc(p.headline)}</textarea></label>
       <label><span class="lt">${esc(t('summary'))}</span><textarea name="summary" rows="4" class="gu" ${ro}>${esc(p.summary)}</textarea></label>
-      <label><span class="lt">${esc(t('caption'))}</span><textarea name="caption" rows="6" class="gu" ${ro}>${esc(p.caption)}</textarea></label>
+      ${ed ? `<div class="aibox" id="ai"><div class="ai-h"><span class="ai-t">${ic('wand')} ${esc(t('aiTitle'))}</span><small>${esc(t('aiHint'))}</small></div>
+        <div class="ai-b"><button type="button" class="btn sm primary" data-ai="generate">${esc(t('aiGen'))}</button><button type="button" class="btn sm" data-ai="expand">${esc(t('aiExpand'))}</button><button type="button" class="btn sm" data-ai="shorter">${esc(t('aiShort'))}</button><button type="button" class="btn sm" data-ai="formal">${esc(t('aiFormal'))}</button><button type="button" class="btn sm" data-ai="hashtags">${esc(t('aiTags'))}</button><button type="button" class="btn sm" data-ai="translate">${esc(t('aiEn'))}</button></div>
+        <div class="ai-s" id="ai-s" hidden></div></div>` : ''}
+      <label><span class="lt">${esc(t('caption'))} <em class="ccount mono" id="ccount"></em></span><textarea name="caption" id="capbox" rows="12" class="gu" ${ro}>${esc(p.caption)}</textarea></label>
       <label><span class="lt">${esc(t('hashtags'))}</span><input name="hashtags" value="${esc((p.hashtags || []).join(' '))}" ${ro}></label>
       ${ed ? `<p class="fnote">${esc(t('liveNote'))}</p>` : ''}
       <div class="meta-grid"><div><small>Published</small><b>${fmt(p.story?.published_at)}</b></div><div><small>Kalavad score</small><b>${esc(p.story?.kscore ?? '—')}</b></div><div><small>Edited</small><b>${p.edited_at ? fmt(p.edited_at) : '—'}</b></div></div>
@@ -481,8 +486,10 @@ async function openPost(id) {
   document.body.classList.add('noscroll');
   $$('[data-close]').forEach((x) => x.addEventListener('click', closeModal));
   bindCarousel($('#car'));
-  const cap = $('textarea[name=caption]'); cap?.addEventListener('input', () => { $('#mcap').innerHTML = `<b>${esc(String(handle).replace(/^@/, ''))}</b>${hashHtml(cap.value)}`; });
+  const cap = $('textarea[name=caption]'); const paintCap = () => { $('#mcap').innerHTML = `<b>${esc(String(handle).replace(/^@/, ''))}</b>${hashHtml(cap.value)}`; const n = [...cap.value].length, c = $('#ccount'); if (c) { c.textContent = `${n}/2200`; c.classList.toggle('over', n > 2200); } };
+  cap?.addEventListener('input', paintCap); paintCap();
   if (!ed) return;
+  bindAI(id, p, paintCap);
   $('#pf').addEventListener('submit', async (e) => {
     e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
     const upd = { headline: fd.headline.trim(), summary: fd.summary.trim(), caption: fd.caption, hashtags: fd.hashtags.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)) };
@@ -492,6 +499,37 @@ async function openPost(id) {
   $$('[data-st]', $('#pf')).forEach((b) => b.addEventListener('click', () => modalStatus(b.dataset.st)));
   $$('[data-job]').forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('jobs').insert({ kind: b.dataset.job, post_id: id }); if (error) return toast(error.message, 'err'); toast('✓ ' + t('queued')); openPost(id); }));
   $('[data-ig]')?.addEventListener('click', () => toast(lang === 'gu' ? 'ડેમો: Instagram પબ્લિશિંગ હજુ જોડાયેલું નથી. ફ્રેમ ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Demo: Instagram publishing is not connected yet. Download the frame and post it.', 'info'));
+}
+
+// ---------- AI લખો: Supabase Edge Function `caption-ai` (JWT + editor/admin role + rate limit; the Gemini key never reaches the browser) ----------
+async function callAI(body) {
+  const { data: { session } } = await sb.auth.getSession(); if (!session) throw Object.assign(new Error('signin'), { code: 401 });
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/caption-ai`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_PUBLISHABLE_KEY }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.message || j.error || `HTTP ${r.status}`), { code: r.status, retry: j.retry_after });
+  return j;
+}
+function bindAI(id, p, paintCap) {
+  const box = $('#ai'); if (!box) return; const cap = $('#capbox'), tags = $('input[name=hashtags]'), st = $('#ai-s'), head = $('textarea[name=headline]'); let busy = false, prev = null;
+  const say = (html, cls = '') => { st.hidden = !html; st.className = `ai-s ${cls}`; st.innerHTML = html; };
+  const undo = () => { if (!prev) return; cap.value = prev.cap; tags.value = prev.tags; paintCap(); prev = null; say(''); };
+  $$('[data-ai]', box).forEach((b) => b.addEventListener('click', async () => {
+    if (busy) return; busy = true; const mode = b.dataset.ai; $$('[data-ai]', box).forEach((x) => (x.disabled = true)); b.classList.add('busy'); cap.classList.add('shimmer');
+    say(`<span class="ai-spin"></span> ${esc(t('aiWorking'))}`);
+    try {
+      const j = await callAI({ post_id: id, mode, caption: cap.value, heading: head.value });
+      if (mode === 'translate') {
+        say(`<b class="en">${esc(j.english)}</b> <button type="button" class="btn sm" data-copy>${esc(t('aiCopy'))}</button>`, 'ok');
+        $('[data-copy]', st)?.addEventListener('click', () => { navigator.clipboard?.writeText(j.english); toast('✓ ' + j.english, 'info'); });
+      } else {
+        prev = { cap: cap.value, tags: tags.value }; cap.value = j.caption; if (j.hashtags?.length) tags.value = j.hashtags.join(' '); paintCap();
+        cap.dispatchEvent(new Event('input', { bubbles: true })); $('#mcap')?.classList.remove('flash'); void $('#mcap')?.offsetWidth; $('#mcap')?.classList.add('flash');
+        say(`<span>✓ ${esc(j.thin ? t('aiThin') : t('aiDone'))} · ${j.chars}/2200${j.model ? ` · ${esc(j.model)}` : ''}</span> <button type="button" class="btn sm" data-undo>${esc(t('aiUndo'))}</button>`, 'ok');
+        $('[data-undo]', st)?.addEventListener('click', undo);
+      }
+    } catch (e) {
+      say(esc(e.code === 429 ? `${t('aiLimit')}${e.retry ? ` (${e.retry}s)` : ''}` : e.code === 403 ? t('aiNoView') : e.code === 401 ? t('signIn') : `${t('aiDown')}${e.message ? ' · ' + e.message : ''}`), 'err');
+    } finally { busy = false; $$('[data-ai]', box).forEach((x) => (x.disabled = false)); b.classList.remove('busy'); cap.classList.remove('shimmer'); }
+  }));
 }
 function closeModal() { const m = $('#modal'); if (m) m.innerHTML = ''; document.body.classList.remove('noscroll'); }
 const afterChange = () => { if (S.route === 'drafts' && S.reload) S.reload(); else renderView(); refreshBadges(); };
