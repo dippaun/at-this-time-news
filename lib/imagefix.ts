@@ -122,7 +122,9 @@ function storyPrompt(it: any, extra = ''): string {
 
 export type GuaranteeResult = { total: number; ok: number; fixedFast: number; ai: number; cards: number; generic: number; missingAfter: number };
 const retryGate = (key: string, hours: number) => {
-  if (process.env.IMAGE_REPAIR === '1') hours = 0; // repair runs ignore the cool-down
+  // Repair mode waives only the AI cool-down. The source-page / Commons gate (imgfast) stays so the
+  // budget is spent generating story-specific images, not re-fetching publishers we already tried.
+  if (process.env.IMAGE_REPAIR === '1' && key.startsWith('imgai:')) hours = 0;
   const last = Number(kvGet(key) || 0); if (Date.now() - last < hours * 3600e3) return false; kvSet(key, String(Date.now())); return true; };
 
 /** Make sure every live post (and every Kalavad edition story) has a loadable local image. Returns the counts. */

@@ -69,6 +69,14 @@ jobs:
       - name: Restore media cache
         uses: actions/cache/restore@v4
         with: { path: "data/media\ndata/static-frames", key: 'media-${{ github.run_id }}', restore-keys: 'media-' }
+      - name: Overlay media committed on the data branch
+        run: |
+          # JPEGs backfilled locally live under media/ on the orphan data branch. Apply after the Actions
+          # cache restore so those files win and get into this run's export (and the next cache save).
+          if git fetch -q --depth=1 origin data 2>/dev/null; then
+            git archive FETCH_HEAD media 2>/dev/null | tar -x -C data || true
+            echo "data-branch media files: $(ls data/media 2>/dev/null | wc -l)"
+          fi
       - run: npm ci --no-audit --no-fund
       - name: Restore Next build
         id: nextcache
@@ -103,11 +111,21 @@ jobs:
           tail -n 25 app.log || true
           [ -f data/app.db ] || exit 0
           node scripts/state-compact.cjs
-          mkdir -p /tmp/state && cp data/app.db /tmp/state/ && cd /tmp/state && git init -q && git checkout -q -b data
+          mkdir -p /tmp/state/media
+          cp data/app.db /tmp/state/
+          # Carry forward gen-*.jpg already on the data branch, then overlay this run's generated files
+          # so the orphan force-push does not wipe locally backfilled story images.
+          if git fetch -q --depth=1 origin data 2>/dev/null; then
+            git archive FETCH_HEAD media 2>/dev/null | tar -x -C /tmp/state || true
+          fi
+          if ls data/media/gen-*.jpg >/dev/null 2>&1; then
+            cp -f data/media/gen-*.jpg /tmp/state/media/
+          fi
+          cd /tmp/state && git init -q && git checkout -q -b data
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           printf 'Pipeline state for the GitHub Pages build (SQLite: fetched items, summaries, image refs). Public news data only; no secrets.\n' > README.md
           git add -A && git commit -qm "state $(date -u +%FT%TZ)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
-          du -sh data/app.db 2>/dev/null || ls -la /tmp/state
+          du -sh /tmp/state/app.db /tmp/state/media 2>/dev/null || ls -la /tmp/state
       - name: Save media cache
         if: always() && steps.decide.outputs.go == '1'
         uses: actions/cache/save@v4
