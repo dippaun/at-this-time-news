@@ -27,7 +27,7 @@ export async function POST(req: Request, { params }: P) {
   if (!p) return Response.json({ error: 'not found' }, { status: 404 });
   const dir = path.join(DATA_DIR, 'frames');
   const q = new URL(req.url).searchParams;
-  const media = designOfPost(p, normDesign(q.get('design'))) === 'v3' ? storyMediaForPost(p) : [];
+  const media = designOfPost(p, normDesign(q.get('design'))) === 'v3' && p.image_src !== 'card' ? storyMediaForPost(p) : [];
   const sec = Math.max(6, Math.min(60, Number(q.get('sec')) || 15));
   const out = path.join(dir, media.length ? `${p.id}-${p.rev}-v3-reel-${sec}.mp4` : `${p.id}-${p.rev}-v2-reel.mp4`);
   if (!fs.existsSync(out) && media.length) {
