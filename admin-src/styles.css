@@ -178,8 +178,8 @@ svg.spark{width:92px;height:34px;overflow:visible}svg.spark path{fill:none;strok
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.tk-run{animation:none!important}}
 
 /* AI લખો panel */
-.aibox{border:1px solid rgba(227,30,36,.3);background:linear-gradient(135deg,rgba(227,30,36,.1),rgba(124,92,255,.07) 70%,transparent);border-radius:16px;padding:12px 14px;display:grid;gap:10px;position:relative;overflow:hidden}
-.aibox::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,var(--red,#E31E24),#a78bfa,transparent)}
+.aibox{border:1px solid rgba(227,30,36,.3);background:linear-gradient(135deg,rgba(227,30,36,.1),rgba(124,92,255,.07) 70%,transparent);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;position:relative}
+.aibox::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;border-radius:16px 16px 0 0;background:linear-gradient(90deg,var(--red,#E31E24),#a78bfa,transparent)}
 .ai-h{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}.ai-t{display:inline-flex;align-items:center;gap:8px;font-family:var(--disp,inherit);font-weight:800;letter-spacing:.04em;font-size:15px}.ai-t .ic{width:17px;height:17px;color:#ff6b6f}.ai-h small{color:var(--mut);font-size:11.5px}
 .ai-b{display:flex;flex-wrap:wrap;gap:8px}.ai-b .btn.busy{position:relative;opacity:.8}
 .ai-s{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;color:#d6dae6;min-height:30px}.ai-s.ok{color:#86efac}.ai-s.err{color:#fca5a5}.ai-s .en{color:#fff;font-weight:600;font-size:14.5px}
@@ -187,3 +187,4 @@ svg.spark{width:92px;height:34px;overflow:visible}svg.spark path{fill:none;strok
 textarea.shimmer{background-image:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.07) 50%,transparent 70%);background-size:220% 100%;animation:shim 1.1s linear infinite}@keyframes shim{from{background-position:120% 0}to{background-position:-120% 0}}
 .ccount{float:right;font-style:normal;color:var(--mut);letter-spacing:.04em}.ccount.over{color:#fca5a5}
 .ig-cap{white-space:pre-wrap}.ig-cap.flash{animation:capflash .9s ease}@keyframes capflash{0%{background:rgba(227,30,36,.28)}100%{background:transparent}}
+.ai-s[hidden]{display:none}

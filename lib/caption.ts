@@ -33,7 +33,7 @@ export async function richCaption(wsId: number, it: any, s: { headline: string; 
   const inp: C.CapInput = { title: it.title, text, focus: it.focus, place: it.place || it.kplace || 'કાલાવડ', handle: ws?.settings.handle || '@at_this_time_jasdan', location: locationFor(it), rates, ratesDate: date, yard: 'કાલાવડ યાર્ડ', seed: postId || it.id, publisher: it.publisher };
   const thin = () => { const b = C.thinCaption(inp, s.headline, s.summary); return { caption: b.caption, parts: b.parts, flag: { ...b.parts, mode: 'thin' as const, srcLen: text.length, at: Date.now() } }; };
   const key = process.env.GEMINI_API_KEY;
-  if (!key || text.length < MIN_AI_TEXT || Date.now() < Number(kvGet('gemini_down_until') || 0)) return thin();
+  if (!key || text.length < MIN_AI_TEXT || Date.now() < Number(kvGet('caption_down_until') || 0)) return thin();
   try {
     const { prompt, schema } = C.buildPrompt('generate', inp);
     const { json, model } = await C.geminiJson({ key, prompt, schema, before: throttleGemini });
@@ -42,7 +42,7 @@ export async function richCaption(wsId: number, it: any, s: { headline: string; 
     const b = C.finish(sp.parts, inp);
     return { caption: b.caption, parts: b.parts, flag: { ...b.parts, mode: 'ai', model, srcLen: text.length, at: Date.now() } };
   } catch (e: any) {
-    if (e?.status === 429) kvSet('gemini_down_until', String(Date.now() + 5 * 60e3));
+    if (e?.status === 429) kvSet('caption_down_until', String(Date.now() + 10 * 60e3)); // every model is out of quota: pause caption AI (the summariser keeps its own back-off)
     log(wsId, 'warn', `Rich caption failed (${String(e?.message || e).slice(0, 80)}); using short caption`);
     return thin();
   }
@@ -50,7 +50,7 @@ export async function richCaption(wsId: number, it: any, s: { headline: string; 
 
 /** Upgrade existing Kalavad drafts whose caption is still the thin one and whose source text is long enough. A few per run. */
 export async function backfillRichCaptions(wsId: number, max = Number(process.env.CAPTION_BACKFILL_PER_RUN || 5)): Promise<number> {
-  if (!process.env.GEMINI_API_KEY || max <= 0 || Date.now() < Number(kvGet('gemini_down_until') || 0)) return 0;
+  if (!process.env.GEMINI_API_KEY || max <= 0 || Date.now() < Number(kvGet('caption_down_until') || 0)) return 0;
   const d = db();
   const rows = d.prepare(`SELECT p.id, p.headline, p.summary, p.caption, p.flags, i.* , p.id AS pid FROM posts p JOIN items i ON i.id=p.item_id
     WHERE p.ws_id=? AND i.tag<>'' AND i.kprimary=1 AND p.status<>'rejected' ORDER BY p.id DESC LIMIT 200`).all(wsId) as any[];
@@ -65,7 +65,7 @@ export async function backfillRichCaptions(wsId: number, max = Number(process.en
     const bodyOnly = String(r.caption || '').replace(/\n\s*\n((?:#[^\s#]+\s*)+)\s*$/, '').trim();
     if (!cap && bodyOnly.length > 260) continue; // a human (or an older long caption) wrote this: leave it alone
     const res = await richCaption(wsId, r, { headline: r.headline, summary: r.summary }, r.pid);
-    if (res.flag.mode !== 'ai') { if (Date.now() < Number(kvGet('gemini_down_until') || 0)) break; continue; }
+    if (res.flag.mode !== 'ai') { if (Date.now() < Number(kvGet('caption_down_until') || 0)) break; continue; }
     flags.cap = res.flag;
     d.prepare('UPDATE posts SET caption=?, hashtags=?, flags=? WHERE id=?').run(res.caption, JSON.stringify(res.parts.hashtags), JSON.stringify(flags), r.pid);
     done++;

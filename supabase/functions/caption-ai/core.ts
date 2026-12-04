@@ -166,7 +166,7 @@ export class GeminiError extends Error { constructor(msg: string, public status 
 export async function geminiJson(o: { key: string; prompt: string; schema: any; models?: string[]; temperature?: number; maxTokens?: number; before?: () => Promise<void>; timeoutMs?: number }): Promise<{ json: any; model: string }> {
   let last: any;
   const models = (o.models && o.models.length ? o.models : MODELS);
-  for (const model of [models[0], ...models]) { // first model gets one retry
+  for (const model of [...new Set(models)]) {
     try {
       if (o.before) await o.before();
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -182,8 +182,9 @@ export async function geminiJson(o: { key: string; prompt: string; schema: any; 
     } catch (e: any) {
       last = e;
       const st = e.status || 0;
-      if (st === 429 || st === 401 || st === 403) break; // quota/auth: stop
-      if (!(st === 404 || st === 503 || st === 500 || !st)) break;
+      if (st === 401 || st === 403) break; // bad/blocked key: stop
+      // 429 = free-tier quota is per model, so the next model may still have room; 404/5xx/bad JSON also fall through to the next model
+      if (!(st === 429 || st === 404 || st === 503 || st === 500 || !st)) break;
     }
   }
   throw last;
