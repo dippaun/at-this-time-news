@@ -11,7 +11,7 @@ import * as C from './caption-core';
 export type CapFlag = { hook: string; body: string[]; points: string[]; cta: string; hashtags: string[]; mode: 'ai' | 'thin'; model?: string; srcLen: number; at: number; edited?: boolean };
 export type RichResult = { caption: string; parts: C.CaptionParts; flag: CapFlag };
 
-const sourceText = (it: any) => String(it.body && it.body.length > (it.description || '').length ? it.body : it.description || it.body || '').trim();
+const sourceText = (it: any) => C.cleanSource(String(it.body && it.body.length > (it.description || '').length ? it.body : it.description || it.body || '').trim());
 export const MIN_AI_TEXT = Number(process.env.CAPTION_MIN_TEXT || 300);
 
 function kalavadRates(wsId: number) {

@@ -40,6 +40,12 @@ export function quotesOk(candidate: string, sourceHaystack: string): boolean {
   for (const m of candidate.matchAll(/[“"„]([^”"“]{4,})[”"]/g)) if (!hay.includes(oneLine(m[1]))) return false;
   return true;
 }
+/** Scraped pages end with promo lines and unrelated "related headlines": cut the text at the first boilerplate marker so only the story itself is used. */
+export function cleanSource(t: string): string {
+  const s = String(t || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n');
+  const m = s.search(/સબસ્ક્રાઇબ|સબસ્ક્રાઈબ|subscribe|વોટ્સએપ ગ્રૂ|વોટ્સએપ ચેનલ|whatsapp (group|channel)|જોડાઓ અમારા|follow us|વધુ વાંચો|આ પણ વાંચો|also read|related (news|stories)|download (our )?app|YOUTUBE\s*-/i);
+  return (m >= 120 ? s.slice(0, m) : s).trim();
+}
 const scriptOk = (s: string) => !OTHER_INDIC.test(s);
 
 const NAMES = ['Divya Bhaskar', 'DivyaBhaskar', 'Bhaskar', 'Sandesh', 'Gujarat Samachar', 'Times of India', 'DeshGujarat', 'Indian Express', 'TV9', 'GSTV', 'BBC', 'ABP', 'News18', 'Zee 24', 'VTV', 'Google News', 'દિવ્ય ભાસ્કર', 'ગુજરાત સમાચાર', 'સંદેશ', 'ગુજરાત સમાચાર', 'NDTV', 'PTI', 'ANI', 'Facebook', 'Instagram', 'YouTube'];
@@ -120,7 +126,7 @@ export function parseCaption(caption: string): { text: string; tags: string[] } 
 
 // ---------- prompts ----------
 export function richness(text: string): 'rich' | 'medium' | 'thin' {
-  const n = len(text);
+  const n = len(cleanSource(text));
   return n >= 900 ? 'rich' : n >= 350 ? 'medium' : 'thin';
 }
 const SCHEMA_PARTS = {
@@ -141,7 +147,7 @@ const RULES = `HARD RULES
 export function buildPrompt(mode: Mode, i: CapInput, current = ''): { prompt: string; schema: any } {
   const rich = richness(i.text);
   const place = i.place || 'કાલાવડ';
-  const ctx = `STORY HEADLINE: ${i.title}\nPLACE FOCUS: ${place} (Kalavad taluka, Jamnagar district, Gujarat)\nCATEGORY HINT: ${i.focus || 'local news'}\nSOURCE TEXT (the only allowed facts):\n"""\n${(i.text || '').slice(0, 5500)}\n"""`;
+  const ctx = `STORY HEADLINE: ${i.title}\nPLACE FOCUS: ${place} (Kalavad taluka, Jamnagar district, Gujarat)\nCATEGORY HINT: ${i.focus || 'local news'}\nSOURCE TEXT (the only allowed facts):\n"""\n${cleanSource(i.text).slice(0, 5500)}\n"""`;
   const agri = i.focus === 'agri' ? 'This is an agriculture story: explain what it means for farmers (khedut) of Kalavad/Jamnagar ONLY if the source supports it.' : '';
   const shape = {
     rich: 'hook: ONE scroll-stopping line starting with a fitting emoji; body: 4-5 short paragraphs (2-3 sentences each) telling the full story: who, what, where, when, why, and what it means for Kalavad and local people (only what the source supports); points: 4-6 bullets with the key facts and numbers; hashtags: 18-25 (at least 8 in Gujarati script, all directly about this story, its place, topic or Kalavad/Jamnagar; no invented tag words).',
@@ -194,7 +200,7 @@ export async function geminiJson(o: { key: string; prompt: string; schema: any; 
 export type Built = { parts: CaptionParts; caption: string; notes: string[] };
 export function sanitizeParts(raw: any, i: CapInput, o: { headline?: string } = {}): { parts: CaptionParts; notes: string[] } | null {
   const notes: string[] = [];
-  const hay = `${i.title}\n${i.text}\n${o.headline || ''}`;
+  const hay = `${i.title}\n${cleanSource(i.text)}\n${o.headline || ''}`;
   const pub = i.publisher || '';
   const okLine = (s: string) => !!s && scriptOk(s) && numbersOk(s, hay) && quotesOk(s, hay) && !/https?:|www\./i.test(s);
   const fix = (s: any) => scrubText(stripMd(String(s || '')), pub);

@@ -56,7 +56,7 @@ Deno.serve(async (req) => {
     if (!p) return json({ error: 'post not found' }, 404);
     const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`;
     const key = kv?.k as string | undefined;
-    const text = String((p.body && p.body.length > (p.excerpt || '').length ? p.body : p.excerpt) || '').trim();
+    const text = C.cleanSource(String((p.body && p.body.length > (p.excerpt || '').length ? p.body : p.excerpt) || '').trim());
     const [brand] = await sql`select value from public.app_settings where key = 'brand'`;
     const rows = await sql`select commodity, min_price as min, max_price as max, date::text as date from public.mandi_rates
       where yard like '%કાલાવડ%' and date = (select max(date) from public.mandi_rates where yard like '%કાલાવડ%') order by max_price desc`;
