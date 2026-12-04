@@ -38,16 +38,22 @@ Deno.serve(async (req) => {
   if (!MODES.includes(mode) || !Number.isInteger(postId)) return json({ error: 'bad request' }, 400);
 
   // ---- rate limit (per user + global) ----
-  const [rl] = await sql`select
-      count(*) filter (where user_id = ${u.user.id} and at > now() - interval '1 minute')::int as m,
-      count(*) filter (where user_id = ${u.user.id} and at > now() - interval '1 hour')::int as hr,
-      count(*) filter (where at > now() - interval '1 minute')::int as g
-    from private.ai_calls where at > now() - interval '1 hour'`;
-  if (rl.m >= LIMITS.perMinute || rl.hr >= LIMITS.perHour || rl.g >= LIMITS.globalPerMinute) {
+  // check + insert in one transaction under a per-user advisory lock, so parallel requests cannot slip past the limit
+  const rl = await sql.begin(async (tx: any) => {
+    await tx`select pg_advisory_xact_lock(hashtext(${'caption-ai:' + u.user.id}))`;
+    const [r] = await tx`select
+        count(*) filter (where user_id = ${u.user.id} and at > now() - interval '1 minute')::int as m,
+        count(*) filter (where user_id = ${u.user.id} and at > now() - interval '1 hour')::int as hr,
+        count(*) filter (where at > now() - interval '1 minute')::int as g
+      from private.ai_calls where at > now() - interval '1 hour'`;
+    const blocked = r.m >= LIMITS.perMinute || r.hr >= LIMITS.perHour || r.g >= LIMITS.globalPerMinute;
+    if (!blocked) await tx`insert into private.ai_calls (user_id, mode) values (${u.user.id}, ${mode})`;
+    return { ...r, blocked };
+  });
+  if (rl.blocked) {
     const retry = rl.hr >= LIMITS.perHour ? 300 : 20;
     return json({ error: 'rate_limited', message: 'Too many AI requests, try again shortly', retry_after: retry }, 429, { 'retry-after': String(retry) });
   }
-  await sql`insert into private.ai_calls (user_id, mode) values (${u.user.id}, ${mode})`;
   sql`delete from private.ai_calls where at < now() - interval '2 days'`.catch(() => {});
 
   try {
