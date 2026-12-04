@@ -12,6 +12,10 @@ on:
         description: 'Extra village/place keywords to watch, comma separated (Kalavad is always watched)'
         required: false
         default: ''
+      light:
+        description: 'Light 5-minute pass (set by the keep-alive chain); blank = full sweep'
+        required: false
+        default: ''
   push:
     branches: [main]
     paths: ['app/**', 'components/**', 'lib/**', 'config/**', 'public/**', 'scripts/export-static.mjs', '.github/workflows/pages.yml']
@@ -39,7 +43,7 @@ jobs:
       WATCH_MAX_PER_RUN: '6'
       WATCH_KEYWORDS_EXTRA: ${{ github.event.inputs.keywords || vars.WATCH_KEYWORDS_EXTRA || '' }}
       PORT: '3000'
-      WATCH_ALL: ${{ github.event_name != 'schedule' && '1' || '' }}   # manual/push runs do the full sweep; cron runs only the light Kalavad pass (full sweep hourly)
+      WATCH_ALL: ${{ (github.event_name != 'schedule' && github.event.inputs.light != '1') && '1' || '' }}   # manual/push runs do the full sweep; cron runs only the light Kalavad pass (full sweep hourly)
       GITHUB_TOKEN: ${{ github.token }}   # used only to sync/dispatch reels (never printed)
       # Permanent admin panel (/admin, /kalavad/admin): each cycle pulls approvals/edits/jobs/villages from Supabase and pushes
       # drafts/stories/reels/mandi back, via the pipeline-sync Edge Function. Shared secret only; never printed.
@@ -80,7 +84,7 @@ jobs:
       - name: Anything new? (5-minute runs skip export + deploy when nothing changed; hourly pass always deploys)
         id: decide
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ] || [ -f data/changed.flag ] || [ "$(date -u +%M)" -lt 5 ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "go=0" >> "$GITHUB_OUTPUT"; echo "No new Kalavad/portal content - skipping export and deploy"; fi
+          if { [ "${{ github.event_name }}" != "schedule" ] && [ "${{ github.event.inputs.light }}" != "1" ]; } || [ -f data/changed.flag ] || [ "$(date -u +%M)" -lt 5 ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "go=0" >> "$GITHUB_OUTPUT"; echo "No new Kalavad/portal content - skipping export and deploy"; fi
       - name: Export static site
         if: steps.decide.outputs.go == '1'
         run: node scripts/export-static.mjs
@@ -108,3 +112,16 @@ jobs:
       - id: deploy
         if: steps.decide.outputs.go == '1'
         uses: actions/deploy-pages@v4
+      # GitHub silently drops most '*/5' schedule runs (often only 1-2 a day actually run), so each run queues the next
+      # light pass itself, ~5 minutes after it started. Public repo => no Actions minutes billed. At most one run is ever
+      # queued (concurrency group). Kill switch: set repo variable PAGES_LOOP=off.
+      - name: Keep the 5-minute cycle going
+        if: always() && vars.PAGES_LOOP != 'off' && github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          waiting=$(gh run list -R "${{ github.repository }}" -w pages.yml --json status -q '[.[] | select(.status=="queued" or .status=="pending" or .status=="waiting" or .status=="requested")] | length' -L 20 || echo 0)
+          if [ "${waiting:-0}" != "0" ]; then echo "a pages run is already queued - not chaining"; exit 0; fi
+          started=$(gh run view "${{ github.run_id }}" -R "${{ github.repository }}" --json startedAt -q .startedAt 2>/dev/null || date -u +%FT%TZ)
+          left=$(( 300 - ( $(date +%s) - $(date -d "$started" +%s) ) ))
+          if [ "$left" -gt 0 ] && [ "$left" -le 300 ]; then sleep "$left"; fi
+          gh workflow run pages.yml -R "${{ github.repository }}" --ref main -f light=1 && echo "queued next light pass"
