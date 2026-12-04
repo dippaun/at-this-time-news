@@ -1,0 +1,119 @@
+/**
+ * Supabase admin sync (permanent Kalavad admin panel).
+ * pull: human edits (approve / reject / edited headline+caption), queued jobs, villages/keywords, settings, source toggles -> applied to SQLite.
+ * push: stories, drafts (+ frame/slide URLs), reels, mandi rates, sources -> Supabase.
+ * Talks ONLY to the pipeline-sync Edge Function with the shared secret from env KALAVAD_SYNC_SECRET (a GitHub repo secret).
+ * The secret is never logged. Disabled when the env is missing (local/server mode keeps working without Supabase).
+ */
+import fs from 'fs';
+import path from 'path';
+import { DATA_DIR, db, log, saveSettings, getWorkspace } from './db';
+
+const URL_ = process.env.SUPABASE_SYNC_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync';
+const SITE = (process.env.PUBLIC_SITE_URL || 'https://dippaun.github.io/at-this-time-news').replace(/\/$/, '');
+export const remoteEnabled = () => (process.env.KALAVAD_SYNC_SECRET || '').length >= 32;
+export const REMOTE_CFG = () => path.join(DATA_DIR, 'remote-config.json');
+const ts = (ms: number | null | undefined) => (ms ? new Date(Number(ms)).toISOString() : null);
+const pub = (u?: string | null) => (!u ? null : u.startsWith('/api/media/') ? `${SITE}/media/${u.slice('/api/media/'.length)}` : u);
+const frame = (id: number, rev: number, upd: number, sfx = '') => `${SITE}/frames/${id}-${rev || 1}-${Number(upd || 0).toString(36)}-v2${sfx}.jpg`;
+
+async function call(body: any): Promise<any> {
+  const r = await fetch(URL_, { method: 'POST', headers: { 'content-type': 'application/json', 'x-sync-secret': process.env.KALAVAD_SYNC_SECRET || '' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+  const t = await r.text();
+  if (!r.ok) throw new Error(`sync ${body.action} HTTP ${r.status}: ${t.slice(0, 160)}`);
+  return JSON.parse(t);
+}
+
+/** Pull admin changes and apply them. Returns how many visible things changed. */
+export async function remotePull(wsId: number, deps: { renderPost: (id: number) => Promise<any>; createPostForItem: (ws: number, item: number) => Promise<any> }): Promise<number> {
+  if (!remoteEnabled()) return 0;
+  const d = db();
+  const r = await call({ action: 'pull' });
+  let changed = 0;
+  const ackPosts: any[] = [], ackSources: any[] = [], ackJobs: any[] = [];
+  for (const p of r.posts || []) {
+    const row = d.prepare('SELECT * FROM posts WHERE id=?').get(p.id) as any;
+    ackPosts.push({ id: p.id, version: p.admin_version });
+    if (!row) continue;
+    const status = p.status === 'draft' ? 'pending' : p.status;
+    const visual = (p.headline || '') !== (row.headline || '') || (p.summary || '') !== (row.summary || '');
+    const tags = Array.isArray(p.hashtags) ? p.hashtags : JSON.parse(row.hashtags || '[]');
+    d.prepare('UPDATE posts SET status=?, headline=?, summary=?, caption=?, hashtags=?, rev=rev+?, updated_at=? WHERE id=?')
+      .run(status, p.headline || row.headline, p.summary ?? row.summary, p.caption ?? row.caption, JSON.stringify(tags), visual ? 1 : 0, Date.now(), p.id);
+    if (visual) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
+    log(wsId, status === 'approved' ? 'success' : 'info', `Admin panel: post #${p.id} ${status}${visual ? ' (edited, frame re-rendered)' : ''}`);
+    changed++;
+  }
+  for (const s of r.sources || []) {
+    d.prepare('UPDATE sources SET enabled=? WHERE id=?').run(s.enabled ? 1 : 0, s.id);
+    ackSources.push({ id: s.id, version: s.admin_version });
+  }
+  for (const j of r.jobs || []) {
+    const p = d.prepare('SELECT * FROM posts WHERE id=?').get(j.post_id) as any;
+    if (!p) { ackJobs.push({ id: j.id, ok: false, result: 'post not found in pipeline' }); continue; }
+    try {
+      if (j.kind === 'regenerate_text') await deps.createPostForItem(wsId, p.item_id);
+      else { d.prepare('UPDATE posts SET rev=rev+1, updated_at=? WHERE id=?').run(Date.now(), p.id); await deps.renderPost(p.id); }
+      ackJobs.push({ id: j.id, ok: true, result: j.kind === 'regenerate_text' ? 'text + frame regenerated' : 'frame re-rendered' });
+      log(wsId, 'info', `Admin panel job: ${j.kind} for post #${p.id}`);
+      changed++;
+    } catch (e: any) { ackJobs.push({ id: j.id, ok: false, result: String(e.message).slice(0, 200) }); }
+  }
+  // Villages / extra watch keywords + settings for the rest of this run (and the next export)
+  const kw = r.keywords || [];
+  const cfg = { at: Date.now(), villages: kw.filter((k: any) => k.kind === 'village' && k.parent === 'kalavad').map((k: any) => ({ en: k.en, gu: k.gu || k.en, origin: k.origin })),
+    watch: kw.filter((k: any) => k.kind === 'watch').map((k: any) => ({ en: k.en, gu: k.gu || '' })) };
+  const prev = fs.existsSync(REMOTE_CFG()) ? fs.readFileSync(REMOTE_CFG(), 'utf8') : '';
+  const next = JSON.stringify({ ...cfg, at: 0 });
+  if (prev !== next) { fs.writeFileSync(REMOTE_CFG(), next); if (prev) changed++; }
+  const set = Object.fromEntries((r.settings || []).map((s: any) => [s.key, s.value]));
+  const ws = getWorkspace(wsId);
+  if (ws) {
+    const want: any = {};
+    for (const k of ['brandName', 'handle', 'whatsapp'] as const) if (set.brand?.[k] && set.brand[k] !== (ws.settings as any)[k]) want[k] = String(set.brand[k]).slice(0, 80);
+    for (const k of ['maxPerRun', 'autoApproveScore'] as const) if (set.pipeline?.[k] != null && Number(set.pipeline[k]) !== (ws.settings as any)[k]) want[k] = Math.max(0, Math.min(k === 'maxPerRun' ? 30 : 100, Number(set.pipeline[k]) || 0));
+    if (Object.keys(want).length) { saveSettings(wsId, want); log(wsId, 'info', `Admin panel settings applied: ${Object.keys(want).join(', ')}`); }
+  }
+  if (ackPosts.length || ackSources.length || ackJobs.length) await call({ action: 'ack', posts: ackPosts, sources: ackSources, jobs: ackJobs });
+  if (changed) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now()));
+  return changed;
+}
+
+/** Push the pipeline's current state. */
+export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) => number; postWithItem: (id: number) => any }) {
+  if (!remoteEnabled()) return null;
+  const d = db();
+  const posts = d.prepare('SELECT p.*, i.tag, i.place, i.kplace FROM posts p JOIN items i ON i.id=p.item_id WHERE p.ws_id=? ORDER BY p.id DESC LIMIT 600').all(wsId) as any[];
+  const itemIds = new Set(posts.map((p) => p.item_id));
+  const items = d.prepare("SELECT * FROM items WHERE ws_id=? AND ((tag='kalavad' AND kprimary=1) OR id IN (SELECT item_id FROM posts WHERE ws_id=?)) ORDER BY id DESC LIMIT 900").all(wsId, wsId) as any[];
+  for (const p of posts) if (!items.some((i) => i.id === p.item_id)) itemIds.delete(p.item_id);
+  const stories = items.map((i) => ({
+    id: i.id, title: i.title, excerpt: String(i.description || i.body || '').slice(0, 700), link: i.link, publisher: i.publisher, image_url: pub(i.image_url),
+    published_at: ts(i.published_at), tag: i.tag || '', place: i.place || i.kplace || '', kalavad: i.tag === 'kalavad' && i.kprimary === 1 && i.processed !== 3, kscore: i.kscore || 0,
+    focus: i.focus, category: i.category, via: i.via || '', public_url: i.tag === 'kalavad' && i.kprimary === 1 ? `${SITE}/kalavad/story/${i.id}/` : `${SITE}/story/${i.id}/`,
+  }));
+  const pposts = posts.filter((p) => items.some((i) => i.id === p.item_id)).map((p) => {
+    let slides = 1; try { slides = deps.slidesForPost(deps.postWithItem(p.id)); } catch { /* default */ }
+    return {
+      id: p.id, story_id: p.item_id, headline: p.headline, summary: p.summary, caption: p.caption, hashtags: safe(p.hashtags), keywords: safe(p.keywords),
+      category: p.category, focus: p.focus, lang: p.lang, template: p.template, score: p.score, status: p.status === 'pending' ? 'draft' : p.status,
+      keyword: p.tag || '', location: p.place || p.kplace || '', frame_url: frame(p.id, p.rev, p.updated_at), reel_frame_url: frame(p.id, p.rev, p.updated_at, '-reel'),
+      slides: Array.from({ length: Math.max(0, slides - 1) }, (_, k) => frame(p.id, p.rev, p.updated_at, `-s${k + 1}`)), rev: p.rev, summarizer: p.summarizer,
+      created_at: ts(p.created_at), pipeline_updated_at: ts(p.updated_at),
+    };
+  });
+  const reels = (d.prepare('SELECT * FROM reels').all() as any[]).map((r) => ({ tag: r.tag, url: r.url, poster: r.poster, title: r.title, story_ids: safe(r.story_ids), created_at: ts(r.created_at) }));
+  const since = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
+  const mandi = (d.prepare("SELECT yard, date, commodity, min_price, max_price, unit, arrival, source FROM mandi_rates WHERE ws_id=? AND sample=0 AND source<>'' AND date>=? ORDER BY date DESC LIMIT 1500").all(wsId, since) as any[])
+    .filter((m) => /^\d{4}-\d{2}-\d{2}$/.test(String(m.date)));
+  const sources = (d.prepare('SELECT * FROM sources WHERE ws_id=?').all(wsId) as any[]).map((s) => ({ id: s.id, name: s.name, url: s.url, lang: s.lang, focus: s.focus, enabled: !!s.enabled, last_status: s.last_status, last_count: s.last_count, last_fetched_at: ts(s.last_fetched_at) }));
+  const res = await call({ action: 'push', full: true, run: process.env.GITHUB_RUN_ID || null, stories, posts: pposts, reels, mandi, sources });
+  log(wsId, 'info', `Admin sync: pushed ${res.posts} drafts, ${res.stories} stories, ${res.mandi} mandi rows, ${res.reels} reels`);
+  return res;
+}
+function safe(s: any) { try { const v = typeof s === 'string' ? JSON.parse(s) : s; return Array.isArray(v) ? v : []; } catch { return []; } }
+
+/** Remote (admin-panel) config written by remotePull: villages + extra watch keywords. */
+export function remoteConfig(): { villages: { en: string; gu: string; origin?: string }[]; watch: { en: string; gu: string }[] } | null {
+  try { return JSON.parse(fs.readFileSync(REMOTE_CFG(), 'utf8')); } catch { return null; }
+}

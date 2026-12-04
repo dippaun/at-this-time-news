@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowUpRight, Clock, MapPin, Download } from 'lucide-react';
 import { storyById, storyMedia, kalavadStories, fmtTime, timeAgo } from '@/lib/queries';
 import { sectionOf, SECTIONS } from '@/lib/kalavad';
 import { KalavadShell } from '@/components/kalavad/shell';
-import { KCompact } from '@/components/kalavad/cards';
+import { KCompact, Verified, isVerified } from '@/components/kalavad/cards';
 import { ShareBar } from '@/components/portal/share';
 import { SmartImage } from '@/components/ui/client';
 import { Badge } from '@/components/ui/badge';
@@ -41,7 +41,7 @@ export default async function KalavadStory({ params }: P) {
       <div className="container grid gap-10 py-8 lg:grid-cols-12">
         <article className="min-w-0 lg:col-span-8">
           <Link href="/kalavad/" className="gu mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition hover:text-foreground"><ArrowLeft className="size-4" /> કાલાવડ સમાચાર</Link>
-          <div className="mb-4 flex flex-wrap items-center gap-2"><Badge className="gu border-transparent bg-brand-red text-white"><MapPin />{place}</Badge>{secLabel ? <Badge className="gu">{secLabel}</Badge> : null}{s.post_id ? <Badge tone="info" className="gu">AI સારાંશ</Badge> : null}</div>
+          <div className="mb-4 flex flex-wrap items-center gap-2"><Badge className="gu border-transparent bg-brand-red text-white"><MapPin />{place}</Badge>{secLabel ? <Badge className="gu">{secLabel}</Badge> : null}{s.post_id ? <Badge tone="info" className="gu">AI સારાંશ</Badge> : null}{isVerified(s) ? <Verified /> : null}</div>
           <h1 className="gu text-balance text-3xl font-extrabold leading-[1.25] tracking-tight md:text-[44px]">{s.title}</h1>
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">{s.publisher}</span><span className="opacity-40">•</span>

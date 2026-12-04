@@ -7,14 +7,19 @@ import path from 'path';
 import { kvGet } from './db';
 import { throttleGemini, GEMINI_DEFAULT } from './summarize';
 import { loadKeywords, mentions, type Keyword } from './keywords';
+import { remoteConfig } from './remote';
 
 export type Village = { en: string; gu: string };
 type KwFull = Keyword & { villages?: Village[]; sections?: Record<string, string[]>; queries?: string[] };
 const kw = (): KwFull => (loadKeywords().find((k) => k.key === 'kalavad') || { key: 'kalavad', label: 'Kalavad', aliases: ['Kalavad', 'કાલાવડ'] }) as KwFull;
 let rawCfg: any = null;
 const cfg = (): any => (rawCfg ||= (() => { try { return JSON.parse(fs.readFileSync(path.join(process.cwd(), 'config', 'keywords.json'), 'utf8')).keywords.find((k: any) => k.key === 'kalavad') || {}; } catch { return {}; } })());
-export const villages = (): Village[] => cfg().villages || [];
-export const kalavadQueries = (): string[] => cfg().queries || [];
+let rcCache: { at: number; v: ReturnType<typeof remoteConfig> } | null = null;
+const rc = () => (rcCache && Date.now() - rcCache.at < 30000 ? rcCache.v : (rcCache = { at: Date.now(), v: remoteConfig() }).v);
+/** Taluka villages: the admin panel's list (config + admin-added, minus disabled) once synced, else config/keywords.json. */
+export const villages = (): Village[] => { const r = rc(); return r?.villages?.length ? r.villages.map((v) => ({ en: v.en, gu: v.gu })) : cfg().villages || []; };
+/** Extra search queries: config + one per village an admin added in the panel. */
+export const kalavadQueries = (): string[] => [...(cfg().queries || []), ...(rc()?.villages || []).filter((v) => v.origin === 'admin').map((v) => `${v.gu || v.en} કાલાવડ`)];
 
 const ALIASES = ['કાલાવડ', 'કાલાવાડ', 'kalavad', 'kalawad', 'कालावड'];
 /** Other places whose news a "Kalavad" headline may merely be listing (district-wide roundups). Jamnagar itself is neutral (it is the district). */

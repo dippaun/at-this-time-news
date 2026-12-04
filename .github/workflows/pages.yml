@@ -1,5 +1,6 @@
 # Permanent public site: https://dippaun.github.io/at-this-time-news/
 # Every 5 min (the GitHub Actions minimum): restore state -> fetch news + Gemini summaries + images -> crawl the app into static HTML -> deploy to GitHub Pages.
+# Admin: https://dippaun.github.io/at-this-time-news/kalavad/admin/ (Supabase Auth + RLS; synced every cycle).
 # State: SQLite DB on the orphan `data` branch (dedupe, no re-spending Gemini quota); images/frames in the Actions cache.
 name: pages
 on:
@@ -13,7 +14,7 @@ on:
         default: ''
   push:
     branches: [main]
-    paths: ['app/**', 'components/**', 'lib/**', 'config/**', 'scripts/export-static.mjs', '.github/workflows/pages.yml']
+    paths: ['app/**', 'components/**', 'lib/**', 'config/**', 'public/**', 'scripts/export-static.mjs', '.github/workflows/pages.yml']
 permissions:
   contents: write
   actions: write   # lets the cycle dispatch anchor-reel.yml for Kalavad bulletin reels
@@ -40,6 +41,10 @@ jobs:
       PORT: '3000'
       WATCH_ALL: ${{ github.event_name != 'schedule' && '1' || '' }}   # manual/push runs do the full sweep; cron runs only the light Kalavad pass (full sweep hourly)
       GITHUB_TOKEN: ${{ github.token }}   # used only to sync/dispatch reels (never printed)
+      # Permanent admin panel (/admin, /kalavad/admin): each cycle pulls approvals/edits/jobs/villages from Supabase and pushes
+      # drafts/stories/reels/mandi back, via the pipeline-sync Edge Function. Shared secret only; never printed.
+      KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
+      SUPABASE_SYNC_URL: https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -1,0 +1,100 @@
+// pipeline-sync: the ONLY write path for the GitHub Actions pipeline.
+// Auth: header `x-sync-secret`, compared (constant time) against a SHA-256 stored in private.sync_secret.
+// The plain secret lives only in the GitHub repo secret KALAVAD_SYNC_SECRET. Nothing secret is logged or returned.
+import postgres from 'npm:postgres@3.4.5';
+
+const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 2, prepare: false, idle_timeout: 20 });
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+async function sha256(s: string) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function same(a: string, b: string) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
+const arr = (x: unknown) => (Array.isArray(x) ? x : []);
+
+Deno.serve(async (req) => {
+  if (req.method !== 'POST') return json({ error: 'method' }, 405);
+  const secret = req.headers.get('x-sync-secret') || '';
+  const [row] = await sql`select sha256 from private.sync_secret where id = 1`;
+  if (!row || secret.length < 32 || !same(await sha256(secret), row.sha256)) return json({ error: 'unauthorized' }, 401);
+  let body: any; try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
+
+  try {
+    if (body.action === 'pull') {
+      const posts = await sql`select id, status, headline, summary, caption, hashtags, admin_version from public.posts where admin_version > admin_synced_version order by id limit 200`;
+      const sources = await sql`select id, enabled, admin_version from public.sources where admin_version > admin_synced_version`;
+      const keywords = await sql`select kind, parent, en, gu, origin from public.keywords where enabled order by id`;
+      const settings = await sql`select key, value from public.app_settings`;
+      const jobs = await sql`select id, kind, post_id from public.jobs where status = 'queued' order by id limit 20`;
+      return json({ posts, sources, keywords, settings, jobs });
+    }
+
+    if (body.action === 'ack') {
+      for (const p of arr(body.posts)) await sql`update public.posts set admin_synced_version = greatest(admin_synced_version, ${Number(p.version)}) where id = ${Number(p.id)}`;
+      for (const s of arr(body.sources)) await sql`update public.sources set admin_synced_version = greatest(admin_synced_version, ${Number(s.version)}) where id = ${Number(s.id)}`;
+      for (const j of arr(body.jobs)) await sql`update public.jobs set status = ${j.ok ? 'done' : 'failed'}, result = ${String(j.result || '').slice(0, 300)}, done_at = now() where id = ${Number(j.id)}`;
+      return json({ ok: true });
+    }
+
+    if (body.action === 'push') {
+      const stories = arr(body.stories), posts = arr(body.posts), reels = arr(body.reels), mandi = arr(body.mandi), sources = arr(body.sources);
+      await sql.begin(async (tx: any) => {
+        if (stories.length) await tx`
+          insert into public.stories (id, title, excerpt, link, publisher, image_url, published_at, tag, place, kalavad, kscore, focus, category, via, public_url, synced_at)
+          select id, coalesce(title,''), coalesce(excerpt,''), link, publisher, image_url, published_at, coalesce(tag,''), coalesce(place,''), coalesce(kalavad,false), coalesce(kscore,0), focus, category, via, public_url, now()
+          from jsonb_to_recordset(${tx.json(stories)}::jsonb) as x(id bigint, title text, excerpt text, link text, publisher text, image_url text, published_at timestamptz,
+            tag text, place text, kalavad boolean, kscore int, focus text, category text, via text, public_url text)
+          on conflict (id) do update set title = excluded.title, excerpt = excluded.excerpt, link = excluded.link, publisher = excluded.publisher, image_url = excluded.image_url,
+            published_at = excluded.published_at, tag = excluded.tag, place = excluded.place, kalavad = excluded.kalavad, kscore = excluded.kscore, focus = excluded.focus,
+            category = excluded.category, via = excluded.via, public_url = excluded.public_url, synced_at = now()`;
+        if (posts.length) await tx`
+          insert into public.posts as p (id, story_id, headline, summary, caption, hashtags, keywords, category, focus, lang, template, score, status, keyword, location,
+            frame_url, reel_frame_url, slides, rev, summarizer, active, created_at, pipeline_updated_at, synced_at)
+          select id, story_id, coalesce(headline,''), coalesce(summary,''), coalesce(caption,''), coalesce(hashtags,'[]'), coalesce(keywords,'[]'), category, focus, lang, template, score,
+            coalesce(status,'draft'), coalesce(keyword,''), coalesce(location,''), frame_url, reel_frame_url, coalesce(slides,'[]'), coalesce(rev,1), summarizer, true,
+            coalesce(created_at, now()), pipeline_updated_at, now()
+          from jsonb_to_recordset(${tx.json(posts)}::jsonb) as x(id bigint, story_id bigint, headline text, summary text, caption text, hashtags jsonb, keywords jsonb, category text,
+            focus text, lang text, template text, score real, status text, keyword text, location text, frame_url text, reel_frame_url text, slides jsonb, rev int, summarizer text,
+            created_at timestamptz, pipeline_updated_at timestamptz)
+          on conflict (id) do update set
+            -- never overwrite a human edit the pipeline has not applied yet
+            headline = case when p.admin_version > p.admin_synced_version then p.headline else excluded.headline end,
+            summary  = case when p.admin_version > p.admin_synced_version then p.summary  else excluded.summary  end,
+            caption  = case when p.admin_version > p.admin_synced_version then p.caption  else excluded.caption  end,
+            hashtags = case when p.admin_version > p.admin_synced_version then p.hashtags else excluded.hashtags end,
+            status   = case when p.admin_version > p.admin_synced_version then p.status   else excluded.status   end,
+            story_id = excluded.story_id, keywords = excluded.keywords, category = excluded.category, focus = excluded.focus, lang = excluded.lang, template = excluded.template,
+            score = excluded.score, keyword = excluded.keyword, location = excluded.location, frame_url = excluded.frame_url, reel_frame_url = excluded.reel_frame_url,
+            slides = excluded.slides, rev = excluded.rev, summarizer = excluded.summarizer, active = true, pipeline_updated_at = excluded.pipeline_updated_at, synced_at = now()`;
+        if (body.full && posts.length) await tx`update public.posts set active = false where active and not (id = any(${posts.map((p: any) => Number(p.id))}::bigint[]))`;
+        if (reels.length) await tx`
+          insert into public.reels (tag, url, poster, title, story_ids, created_at, synced_at)
+          select tag, url, poster, title, coalesce(story_ids,'[]'), created_at, now() from jsonb_to_recordset(${tx.json(reels)}::jsonb)
+            as x(tag text, url text, poster text, title text, story_ids jsonb, created_at timestamptz)
+          on conflict (tag) do update set url = excluded.url, poster = excluded.poster, title = excluded.title, story_ids = excluded.story_ids, synced_at = now()`;
+        if (mandi.length) {
+          await tx`
+            insert into public.mandi_rates (yard, date, commodity, min_price, max_price, unit, arrival, source, synced_at)
+            select yard, date, commodity, min_price, max_price, unit, arrival, coalesce(source,''), now() from jsonb_to_recordset(${tx.json(mandi)}::jsonb)
+              as x(yard text, date date, commodity text, min_price numeric, max_price numeric, unit text, arrival text, source text)
+            on conflict (yard, date, commodity, source) do update set min_price = excluded.min_price, max_price = excluded.max_price, unit = excluded.unit, arrival = excluded.arrival, synced_at = now()`;
+          await tx`delete from public.mandi_rates where date < current_date - 90`;
+        }
+        if (sources.length) await tx`
+          insert into public.sources as s (id, name, url, lang, focus, enabled, last_status, last_count, last_fetched_at, synced_at)
+          select id, name, url, lang, focus, coalesce(enabled,true), last_status, last_count, last_fetched_at, now() from jsonb_to_recordset(${tx.json(sources)}::jsonb)
+            as x(id bigint, name text, url text, lang text, focus text, enabled boolean, last_status text, last_count int, last_fetched_at timestamptz)
+          on conflict (id) do update set name = excluded.name, url = excluded.url, lang = excluded.lang, focus = excluded.focus,
+            enabled = case when s.admin_version > s.admin_synced_version then s.enabled else excluded.enabled end,
+            last_status = excluded.last_status, last_count = excluded.last_count, last_fetched_at = excluded.last_fetched_at, synced_at = now()`;
+        await tx`insert into public.sync_runs (kind, counts) values ('push', ${tx.json({ stories: stories.length, posts: posts.length, reels: reels.length, mandi: mandi.length, sources: sources.length, run: body.run || null })})`;
+        await tx`delete from public.sync_runs where at < now() - interval '14 days'`;
+      });
+      return json({ ok: true, stories: stories.length, posts: posts.length, reels: reels.length, mandi: mandi.length, sources: sources.length });
+    }
+    return json({ error: 'unknown action' }, 400);
+  } catch (e) {
+    console.error('sync error', (e as Error).message?.slice(0, 300));
+    return json({ error: 'sync failed', detail: (e as Error).message?.slice(0, 300) }, 500);
+  }
+});

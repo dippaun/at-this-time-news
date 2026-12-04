@@ -31,6 +31,7 @@ const enqueue = (p) => { if (!pages.has(p) && pages.size < MAX_PAGES) { pages.ad
 const slug = (x) => x.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'kw';
 enqueue('/kalavad/');
 try { for (const k of JSON.parse(fs.readFileSync('config/keywords.json', 'utf8')).keywords || []) enqueue(`/tag/${k.key}/`); } catch {}
+try { for (const w of JSON.parse(fs.readFileSync(path.join(DATA, 'remote-config.json'), 'utf8')).watch || []) enqueue(`/tag/${encodeURIComponent(slug(w.en))}/`); } catch {}
 for (const raw of (process.env.WATCH_KEYWORDS_EXTRA || '').split(',').map((x) => x.trim()).filter(Boolean)) enqueue(`/tag/${encodeURIComponent(slug(raw))}/`);
 
 const LINK_RE = new RegExp(`${BASE.replace(/\//g, '\\/')}(\\/[^"'\\\\\\s)<>#?]*)`, 'g');

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { remoteConfig } from './remote';
 
 export type Keyword = { key: string; label: string; gu?: string; aliases: string[]; region?: string; exclude?: string[]; weak?: string[]; weakUnless?: string };
 
@@ -15,6 +16,11 @@ export function loadKeywords(): Keyword[] {
   for (const raw of (process.env.WATCH_KEYWORDS_EXTRA || '').split(',').map((s) => s.trim()).filter(Boolean)) {
     const key = slugKey(raw);
     if (!list.some((k) => k.key === key)) list.push({ key, label: raw, aliases: [raw] });
+  }
+  // Extra watch keywords added in the admin panel (Supabase -> data/remote-config.json)
+  for (const w of remoteConfig()?.watch || []) {
+    const key = slugKey(w.en);
+    if (!list.some((k) => k.key === key)) list.push({ key, label: w.en, gu: w.gu || undefined, aliases: [w.en, w.gu].filter(Boolean) as string[] });
   }
   return list;
 }

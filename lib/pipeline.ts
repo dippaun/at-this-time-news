@@ -12,6 +12,7 @@ import { runWatch, classifyKeyword, enrichItem } from './watch';
 import { fullPass } from './watch-sources';
 import { syncReels, maybeTriggerReel } from './reels';
 import { loadKeywords } from './keywords';
+import { remotePull, remotePush } from './remote';
 
 const g = globalThis as any;
 g.__gnsRunning = g.__gnsRunning || new Set<number>();
@@ -194,6 +195,8 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
   const runId = Number(run.lastInsertRowid);
   log(wsId, 'info', `Pipeline started (${trigger}) for "${ws?.name}"`);
   try {
+    // Permanent admin panel (Supabase): apply approvals / rejections / edits / jobs / villages / settings first.
+    const pulled = await remotePull(wsId, { renderPost, createPostForItem }).catch((e) => { log(wsId, 'warn', `Admin sync pull failed: ${e.message}`); return 0; });
     await refreshRates().catch((e) => log(wsId, 'warn', `Mandi refresh failed: ${e.message}`));
     // General portal feeds (many Google News queries) only on the hourly pass; the 5-minute passes are Kalavad-only and light.
     const f = fullPass() ? await fetchSources(wsId) : { fetched: 0, added: 0 };
@@ -262,8 +265,9 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
     const synced = await syncReels(wsId).catch(() => 0);
     const reel = await maybeTriggerReel(wsId).catch((e) => ({ triggered: false, reason: String(e.message) }));
     log(wsId, 'info', `Reel batching: ${reel.reason}`);
+    await remotePush(wsId, { slidesForPost, postWithItem }).catch((e) => log(wsId, 'warn', `Admin sync push failed: ${e.message}`));
     // Tell the workflow whether anything visible changed (it skips the export + deploy otherwise, except on the hourly pass).
-    if (made || upgraded || kc.relabelled || kc.dropped || synced || reel.triggered) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now()));
+    if (pulled || made || upgraded || kc.relabelled || kc.dropped || synced || reel.triggered) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now()));
     d.prepare('UPDATE runs SET finished_at=?, fetched=?, new_items=?, posts=?, status=? WHERE id=?').run(Date.now(), f.fetched, f.added, made, 'ok', runId);
     log(wsId, 'success', `Pipeline finished: ${f.added} new stories, ${made} posts summarised + framed`);
     return { fetched: f.fetched, added: f.added, posts: made };
