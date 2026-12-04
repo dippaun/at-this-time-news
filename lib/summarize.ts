@@ -1,9 +1,11 @@
 import { kvGet, kvSet, log } from './db';
+import { acceptKickerHook, splitHeadline } from './headline';
 
 export type Provider = 'gemini' | 'claude' | 'extractive';
 export type Summary = {
   headline: string; summary: string; keywords: string[]; hashtags: string[]; category: string; score: number; caption: string;
   summarizer: Provider; model?: string;
+  kicker?: string; hook?: string; // v3 template: short context line + punchy main line (our own wording)
   person?: boolean; yard?: string; imagePrompt?: string; rates?: { commodity: string; min: number; max: number }[];
 };
 type In = { title: string; description: string; publisher: string; focus: string; category: string; priority: number; published_at: number; lang: string };
@@ -61,6 +63,8 @@ FAITHFULNESS RULE: use ONLY facts stated in the Title and Details above. Never a
 STRICT RULE: never mention the news source, publisher, newspaper, TV channel, website, URL, "via", "source" or "reported by" in ANY field (these posts are published under our own brand).
 Return ONLY a JSON object with keys:
 "headline": punchy headline, max 12 words,
+"kicker": the SAME headline split for a TV-style poster, part 1: a short context line (4-8 words, max 46 characters, e.g. place + what happened) that leads into the hook,
+"hook": part 2: the punchy main line that completes the headline (2-4 words, max 26 characters; put the key number/outcome here, e.g. "15 મિનિટ છવાશે અંધારપટ"). kicker + hook must read as one natural sentence, use ONLY facts from the story, no exclamation marks, no clickbait that the story does not support, never a person's name for an accused,
 "summary": 2-3 short factual sentences (max 55 words). Do not invent facts beyond the story,
 "keywords": array of 5-8 keywords,
 "hashtags": array of 5-8 hashtags each starting with #,
@@ -76,8 +80,10 @@ Return ONLY a JSON object with keys:
 function toSummary(o: any, it: In, provider: Provider, model: string): Summary {
   const tags = (o.hashtags || []).map((h: string) => (String(h).startsWith('#') ? h : `#${h}`).replace(/\s+/g, '')).slice(0, 8);
   if (!o.headline || !o.summary) throw new Error('AI JSON missing headline/summary');
+  const kh = acceptKickerHook(o.kicker, o.hook) || splitHeadline(String(o.headline));
   return {
     headline: String(o.headline).trim(),
+    kicker: kh.kicker, hook: kh.hook,
     summary: String(o.summary).trim(),
     keywords: (o.keywords || []).map(String).slice(0, 8),
     hashtags: tags,
@@ -112,9 +118,9 @@ async function geminiCall(model: string, prompt: string) {
     body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: {
       responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: 1500,
       responseSchema: {
-        type: 'OBJECT', required: ['headline', 'summary', 'keywords', 'hashtags', 'category', 'score', 'caption', 'image_prompt'],
+        type: 'OBJECT', required: ['headline', 'kicker', 'hook', 'summary', 'keywords', 'hashtags', 'category', 'score', 'caption', 'image_prompt'],
         properties: {
-          headline: { type: 'STRING' }, summary: { type: 'STRING' }, caption: { type: 'STRING' }, category: { type: 'STRING' },
+          headline: { type: 'STRING' }, kicker: { type: 'STRING' }, hook: { type: 'STRING' }, summary: { type: 'STRING' }, caption: { type: 'STRING' }, category: { type: 'STRING' },
           keywords: { type: 'ARRAY', items: { type: 'STRING' } }, hashtags: { type: 'ARRAY', items: { type: 'STRING' } }, score: { type: 'INTEGER' },
           person: { type: 'BOOLEAN' }, yard: { type: 'STRING' }, image_prompt: { type: 'STRING' },
           rates: { type: 'ARRAY', items: { type: 'OBJECT', properties: { commodity: { type: 'STRING' }, min: { type: 'NUMBER' }, max: { type: 'NUMBER' } } } },
@@ -198,7 +204,8 @@ function extractive(it: In, lang: 'en' | 'gu'): Summary {
     ? `${headline}\n\n${summary}\n\nવધુ ગુજરાત સમાચાર માટે ફોલો કરો 🔔`
     : `${headline}\n\n${summary}\n\nFollow for live Gujarat agri & industry updates 🔔`;
   const person = /(નિમણૂક|નિયુક્ત|સન્માન|એવોર્ડ|શ્રદ્ધાંજલિ|અવસાન|બેસણું|જન્મદિવસ|appointed|award|honou?red|passes away|obituary|felicitat)/i.test(clean);
-  return { headline, summary, keywords, hashtags, category: it.category, score, caption: headline, summarizer: 'extractive', person, yard: '', rates: [] };
+  const kh = splitHeadline(headline);
+  return { headline, summary, keywords, hashtags, category: it.category, score, caption: headline, summarizer: 'extractive', kicker: kh.kicker, hook: kh.hook, person, yard: '', rates: [] };
 }
 
 // Publisher names that must never appear in Instagram output (frames, reels, captions, hashtags)
@@ -218,6 +225,7 @@ export function scrubSource(sm: Summary, publisher: string): Summary {
   return {
     ...sm,
     headline: clean(sm.headline), summary: clean(sm.summary), caption: clean(sm.caption),
+    ...(sm.kicker !== undefined || sm.hook !== undefined ? { kicker: clean(sm.kicker || ''), hook: clean(sm.hook || '') } : {}),
     keywords: sm.keywords.filter((k) => !isSource(k)).map(clean).filter(Boolean),
     hashtags: sm.hashtags.filter((h) => !isSource(h)),
   };
