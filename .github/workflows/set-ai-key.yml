@@ -1,0 +1,23 @@
+# One-off / on-demand: copies the repo secret GEMINI_API_KEY into Supabase Vault (encrypted) so the caption-ai Edge Function can call Gemini.
+# Uses the pipeline-sync shared secret. Nothing is echoed; response body is discarded, only the HTTP status is printed.
+name: set-ai-key
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Store Gemini key in Supabase Vault
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
+        run: |
+          set +x
+          [ -n "$GEMINI_API_KEY" ] && [ -n "$KALAVAD_SYNC_SECRET" ] || { echo "missing repo secret(s)"; exit 1; }
+          code=$(python3 - <<'PY' | curl -sS -o /dev/null -w '%{http_code}' -X POST https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" --data-binary @-
+          import json, os
+          print(json.dumps({"action": "set_ai_key", "key": os.environ["GEMINI_API_KEY"]}))
+          PY
+          )
+          echo "pipeline-sync set_ai_key -> HTTP $code"
+          [ "$code" = "200" ]

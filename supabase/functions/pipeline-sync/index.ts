@@ -20,6 +20,15 @@ Deno.serve(async (req) => {
   let body: any; try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
 
   try {
+    if (body.action === 'set_ai_key') { // stores the Gemini key for the caption-ai function in Supabase Vault (encrypted); never returned or logged
+      const k = String(body.key || '');
+      if (k.length < 20 || k.length > 200) return json({ error: 'bad key' }, 400);
+      const [ex] = await sql`select id from vault.secrets where name = 'gemini_api_key'`;
+      if (ex) await sql`select vault.update_secret(${ex.id}, ${k}, 'gemini_api_key', 'Gemini key used by the caption-ai Edge Function')`;
+      else await sql`select vault.create_secret(${k}, 'gemini_api_key', 'Gemini key used by the caption-ai Edge Function')`;
+      return json({ ok: true, stored: true });
+    }
+
     if (body.action === 'pull') {
       const posts = await sql`select id, status, headline, summary, caption, hashtags, admin_version from public.posts where admin_version > admin_synced_version order by id limit 200`;
       const sources = await sql`select id, enabled, admin_version from public.sources where admin_version > admin_synced_version`;
@@ -40,21 +49,21 @@ Deno.serve(async (req) => {
       const stories = arr(body.stories), posts = arr(body.posts), reels = arr(body.reels), mandi = arr(body.mandi), sources = arr(body.sources);
       await sql.begin(async (tx: any) => {
         if (stories.length) await tx`
-          insert into public.stories (id, title, excerpt, link, publisher, image_url, published_at, tag, place, kalavad, kscore, focus, category, via, public_url, synced_at)
-          select id, coalesce(title,''), coalesce(excerpt,''), link, publisher, image_url, published_at, coalesce(tag,''), coalesce(place,''), coalesce(kalavad,false), coalesce(kscore,0), focus, category, via, public_url, now()
-          from jsonb_to_recordset(${tx.json(stories)}::jsonb) as x(id bigint, title text, excerpt text, link text, publisher text, image_url text, published_at timestamptz,
+          insert into public.stories (id, title, excerpt, body, link, publisher, image_url, published_at, tag, place, kalavad, kscore, focus, category, via, public_url, synced_at)
+          select id, coalesce(title,''), coalesce(excerpt,''), coalesce(body,''), link, publisher, image_url, published_at, coalesce(tag,''), coalesce(place,''), coalesce(kalavad,false), coalesce(kscore,0), focus, category, via, public_url, now()
+          from jsonb_to_recordset(${tx.json(stories)}::jsonb) as x(id bigint, title text, excerpt text, body text, link text, publisher text, image_url text, published_at timestamptz,
             tag text, place text, kalavad boolean, kscore int, focus text, category text, via text, public_url text)
-          on conflict (id) do update set title = excluded.title, excerpt = excluded.excerpt, link = excluded.link, publisher = excluded.publisher, image_url = excluded.image_url,
+          on conflict (id) do update set title = excluded.title, excerpt = excluded.excerpt, body = excluded.body, link = excluded.link, publisher = excluded.publisher, image_url = excluded.image_url,
             published_at = excluded.published_at, tag = excluded.tag, place = excluded.place, kalavad = excluded.kalavad, kscore = excluded.kscore, focus = excluded.focus,
             category = excluded.category, via = excluded.via, public_url = excluded.public_url, synced_at = now()`;
         if (posts.length) await tx`
           insert into public.posts as p (id, story_id, headline, summary, caption, hashtags, keywords, category, focus, lang, template, score, status, keyword, location,
-            frame_url, reel_frame_url, slides, rev, summarizer, active, created_at, pipeline_updated_at, synced_at)
+            frame_url, reel_frame_url, slides, rev, summarizer, caption_parts, active, created_at, pipeline_updated_at, synced_at)
           select id, story_id, coalesce(headline,''), coalesce(summary,''), coalesce(caption,''), coalesce(hashtags,'[]'), coalesce(keywords,'[]'), category, focus, lang, template, score,
-            coalesce(status,'draft'), coalesce(keyword,''), coalesce(location,''), frame_url, reel_frame_url, coalesce(slides,'[]'), coalesce(rev,1), summarizer, true,
+            coalesce(status,'draft'), coalesce(keyword,''), coalesce(location,''), frame_url, reel_frame_url, coalesce(slides,'[]'), coalesce(rev,1), summarizer, caption_parts, true,
             coalesce(created_at, now()), pipeline_updated_at, now()
           from jsonb_to_recordset(${tx.json(posts)}::jsonb) as x(id bigint, story_id bigint, headline text, summary text, caption text, hashtags jsonb, keywords jsonb, category text,
-            focus text, lang text, template text, score real, status text, keyword text, location text, frame_url text, reel_frame_url text, slides jsonb, rev int, summarizer text,
+            focus text, lang text, template text, score real, status text, keyword text, location text, frame_url text, reel_frame_url text, slides jsonb, rev int, summarizer text, caption_parts jsonb,
             created_at timestamptz, pipeline_updated_at timestamptz)
           on conflict (id) do update set
             -- never overwrite a human edit the pipeline has not applied yet
@@ -65,7 +74,7 @@ Deno.serve(async (req) => {
             status   = case when p.admin_version > p.admin_synced_version then p.status   else excluded.status   end,
             story_id = excluded.story_id, keywords = excluded.keywords, category = excluded.category, focus = excluded.focus, lang = excluded.lang, template = excluded.template,
             score = excluded.score, keyword = excluded.keyword, location = excluded.location, frame_url = excluded.frame_url, reel_frame_url = excluded.reel_frame_url,
-            slides = excluded.slides, rev = excluded.rev, summarizer = excluded.summarizer, active = true, pipeline_updated_at = excluded.pipeline_updated_at, synced_at = now()`;
+            slides = excluded.slides, rev = excluded.rev, summarizer = excluded.summarizer, caption_parts = coalesce(excluded.caption_parts, p.caption_parts), active = true, pipeline_updated_at = excluded.pipeline_updated_at, synced_at = now()`;
         if (body.full && posts.length) await tx`update public.posts set active = false where active and not (id = any(${posts.map((p: any) => Number(p.id))}::bigint[]))`;
         if (reels.length) await tx`
           insert into public.reels (tag, url, poster, title, story_ids, created_at, synced_at)
