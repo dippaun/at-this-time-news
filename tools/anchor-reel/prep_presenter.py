@@ -1,0 +1,57 @@
+"""One-time prep of a *video* presenter base (reporter v2): a short, seamless idle loop of a real-looking presenter
+(natural blinks, small head moves, breathing; mouth closed). Writes, next to nothing else in the repo:
+  assets/presenter-v2/base.mp4      25 fps loop (the pristine frames everything is blended back onto)
+  assets/presenter-v2/matte.mp4     per-frame person alpha (rembg u2net_human_seg, temporally smoothed)
+  assets/presenter-v2/meta.json     per-frame 5-point landmarks (YuNet) + framing numbers used by the compositor
+usage: prep_presenter.py raw.mp4 [outdir]
+"""
+import sys, os, json, subprocess, numpy as np, cv2
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+src = sys.argv[1]; out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, 'assets', 'presenter-v2')
+os.makedirs(out, exist_ok=True)
+base = os.path.join(out, 'base.mp4')
+subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', src, '-an', '-vf', 'fps=25,format=yuv420p', '-c:v', 'libx264', '-crf', '15', '-preset', 'slow', base], check=True)
+cap = cv2.VideoCapture(base); frames = []
+while True:
+    ok, f = cap.read()
+    if not ok: break
+    frames.append(f)
+H, W = frames[0].shape[:2]; N = len(frames); print('frames', N, W, H)
+
+# landmarks
+det = cv2.FaceDetectorYN.create(os.path.join(HERE, 'models', 'yunet.onnx'), '', (W, H), 0.5)
+L = []
+for f in frames:
+    _, r = det.detect(f)
+    if r is None or not len(r): L.append(L[-1] if L else None); continue
+    r = r[np.argmax(r[:, -1])]; L.append(r[:14].astype(np.float32))
+L = np.array([l if l is not None else L[-1] for l in L])
+k = np.array([1, 2, 3, 2, 1], np.float32); k /= k.sum()   # light temporal smoothing (keeps blinks/moves, kills detector jitter)
+Ls = np.stack([np.convolve(np.pad(L[:, j], 2, mode='wrap'), k, 'valid') for j in range(L.shape[1])], 1)
+
+# mattes
+from rembg import remove, new_session
+sess = new_session('u2net_human_seg')
+M = []
+for i, f in enumerate(frames):
+    a = remove(cv2.cvtColor(f, cv2.COLOR_BGR2RGB), session=sess, only_mask=True, post_process_mask=False)
+    M.append(np.asarray(a, np.float32) / 255)
+    if i % 50 == 0: print('matte', i, flush=True)
+M = np.stack(M)
+Ms = (np.roll(M, 1, 0) + 2 * M + np.roll(M, -1, 0)) / 4   # temporal smoothing (loop: wraps)
+Ms = np.clip((Ms - 0.08) / 0.84, 0, 1)
+p = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', f'{W}x{H}', '-r', '25', '-i', '-',
+                      '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', os.path.join(out, 'matte.mp4')], stdin=subprocess.PIPE)
+for m in Ms: p.stdin.write((m * 255).astype(np.uint8).tobytes())
+p.stdin.close(); p.wait()
+
+# framing: head top = first matte row above the face, face centre x, chin estimate, neck pivot
+fx = float(np.median((Ls[:, 4] + Ls[:, 6]) / 2)); eye_y = float(np.median((Ls[:, 5] + Ls[:, 7]) / 2)); mouth_y = float(np.median((Ls[:, 11] + Ls[:, 13]) / 2))
+col = M[:, :, int(fx) - 40:int(fx) + 40].mean(0).mean(1); head_top = int(np.argmax(col > 0.5))
+chin = int(mouth_y + (mouth_y - eye_y) * 0.85)
+meta = {'note': 'Reporter v2: generated (fictional) presenter idle loop, lip-synced per bulletin with Wav2Lip on these frames, mouth region blended back onto the pristine frame, GFPGAN on the face crop.',
+        'frames': N, 'fps': 25, 'size': [W, H], 'head_top': head_top, 'face_x': round(fx, 1), 'chin_y': chin, 'neck_pivot': [round(fx, 1), chin + 70],
+        'landmarks': [[round(float(v), 1) for v in l[4:14]] for l in Ls], 'boxes': [[round(float(v), 1) for v in l[:4]] for l in Ls]}
+json.dump(meta, open(os.path.join(out, 'meta.json'), 'w'))
+print(json.dumps({k: v for k, v in meta.items() if k not in ('landmarks', 'boxes')}))
