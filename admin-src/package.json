@@ -2,7 +2,7 @@
   "name": "kalavad-admin",
   "private": true,
   "type": "module",
-  "scripts": { "build": "esbuild main.js --bundle --minify --format=esm --target=es2020 --outfile=../public/admin/app.js && cp styles.css ../public/admin/app.css" },
-  "dependencies": { "@supabase/supabase-js": "2.120.0" },
+  "scripts": { "build": "esbuild main.js --bundle --minify --format=esm --target=es2020 --outfile=../public/admin/app.js && esbuild mandi-share.js --bundle --minify --format=esm --target=es2020 --outfile=../public/admin/mandi-share.js && cp styles.css ../public/admin/app.css" },
+  "dependencies": { "@supabase/supabase-js": "2.120.0", "satori": "0.63.2" },
   "devDependencies": { "esbuild": "0.28.2" }
 }

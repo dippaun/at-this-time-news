@@ -104,6 +104,9 @@ function countUp(el) {
 // ---------- state ----------
 const S = { session: null, me: null, route: 'dashboard', drafts: { status: 'draft', kalavad: true, q: '' }, list: [], sel: null, cache: {}, timers: [] };
 const can = { edit: () => ['admin', 'editor'].includes(S.me?.role), admin: () => S.me?.role === 'admin' };
+// "Share mandi rates" panel: its own lazy bundle (satori + fonts are ~2 MB, loaded only on the Mandi page)
+const MS_URL = new URL('mandi-share.js?v=ms1', import.meta.url).href;
+async function mandiShare(el, o) { if (!el) return; try { const m = await import(/* @vite-ignore */ MS_URL); m.mountMandiShare(el, { sb, esc, toast, can, lang: () => lang, brand: { handle: '@at_this_time_jasdan' }, ...o }); } catch (e) { console.error('mandi share', e); el.innerHTML = ''; } }
 let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago }));   // select posts -> reel request
 let AD = null; const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
@@ -384,10 +387,11 @@ const VIEWS = {
     const y0 = S.yard && yards.includes(S.yard) ? S.yard : yards[0]; const yr = rows.filter((r) => r.yard === y0); const dates = [...new Set(yr.map((r) => r.date))];
     const d0 = S.mdate && dates.includes(S.mdate) ? S.mdate : dates[0]; const list = yr.filter((r) => r.date === d0); const src = (list[0]?.source || '').split('|');
     const ser = (c) => yr.filter((r) => r.commodity === c).sort((a, b) => a.date.localeCompare(b.date)).map((r) => Number(r.max_price));
-    v.innerHTML = `<div class="toolbar"><div class="tabs">${yards.map((y) => `<button data-y="${esc(y)}" class="${y === y0 ? 'on' : ''}">${esc(y)}</button>`).join('')}</div><div class="tool-r"><select id="md" style="width:auto">${dates.map((d) => `<option ${d === d0 ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div></div>
+    v.innerHTML = `<div id="mshare"></div><div class="toolbar"><div class="tabs">${yards.map((y) => `<button data-y="${esc(y)}" class="${y === y0 ? 'on' : ''}">${esc(y)}</button>`).join('')}</div><div class="tool-r"><select id="md" style="width:auto">${dates.map((d) => `<option ${d === d0 ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div></div>
       <div class="panel brk">${list.length ? list.map((r) => { const s = ser(r.commodity); const prev = s.length > 1 ? s.at(-2) : null; const cur = Number(r.max_price); const dl = prev ? ((cur - prev) / prev) * 100 : null;
         return `<div class="mr"><div><div class="nm">${esc(r.commodity)}</div><small class="muted mono">${esc(r.unit || '')} · ${esc(t('arrival'))}: ${esc(r.arrival || '—')}</small></div>${spark(s)}<div class="pr">₹${cur.toLocaleString('en-IN')}<small>₹${Number(r.min_price).toLocaleString('en-IN')} min${dl !== null ? ` · <span class="${dl >= 0 ? 'up' : 'dn'}">${dl >= 0 ? '▲' : '▼'}${Math.abs(dl).toFixed(1)}%</span>` : ''}</small></div></div>`; }).join('')
         + `<p class="muted small" style="margin:14px 0 0">${esc(src[0] || '')} ${src[1] ? `· <a class="link" href="${esc(src[1])}" target="_blank" rel="noopener">source</a>` : ''}</p>` : `<div class="empty">${esc(t('noData'))}</div>`}</div>`;
+    mandiShare($('#mshare', v), { rows, yard: y0 });
     $$('[data-y]', v).forEach((b) => b.addEventListener('click', () => { S.yard = b.dataset.y; S.mdate = ''; renderView(); })); $('#md', v)?.addEventListener('change', (e) => { S.mdate = e.target.value; renderView(); });
   },
 
