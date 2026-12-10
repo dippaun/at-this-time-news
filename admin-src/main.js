@@ -628,13 +628,14 @@ function bindMedia(id, p) {
   const box = $('#mbox'); if (!box) return; const st = $('#m-s'), pv = $('#m-prev'); let busy = false, variant = 0, timer = null;
   const say = (html, cls = '') => { st.hidden = !html; st.className = `ai-s ${cls}`; st.innerHTML = html; };
   const lock = (on) => { busy = on; $$('button, input', box).forEach((x) => (x.disabled = on)); box.classList.toggle('busy', on); };
-  const slide1 = (url) => { const c = $('#car'); const img = $('.trk img', c); if (img && url) { img.removeAttribute('data-alt'); img.src = url; img.classList.remove('broken'); } const tr = $('.trk', c); if (tr) tr.style.transform = 'translateX(0)'; $$('.dots i', c).forEach((d, j) => d.classList.toggle('on', j === 0)); c?.classList.remove('replaced'); void c?.offsetWidth; c?.classList.add('replaced'); };
+  const slide1 = async (url) => { const c = $('#car'); const img = $('.trk img', c); if (url) await new Promise((r) => { const pre = new Image(); pre.onload = pre.onerror = r; pre.src = url; setTimeout(r, 8000); });
+    if (img && url) { img.removeAttribute('data-alt'); img.loading = 'eager'; img.src = url; img.classList.remove('broken'); } const tr = $('.trk', c); if (tr) tr.style.transform = 'translateX(0)'; $$('.dots i', c).forEach((d, j) => d.classList.toggle('on', j === 0)); c?.classList.remove('replaced'); void c?.offsetWidth; c?.classList.add('replaced'); };
   const save = async (mo, msg) => {
     const before = S.curPost.media_override || null;
     const { data, error } = await sb.from('posts').update({ media_override: mo }).eq('id', id).select('id, media_override, media_applied, admin_version, admin_synced_version');
     if (error) throw error; if (!data?.length) throw new Error(t('editorNeeded'));
     Object.assign(S.curPost, data[0]);
-    slide1(mo ? (mo.kind === 'video' ? mo.poster || mo.url : mo.url) : p.frame_url);
+    await slide1(mo ? (mo.kind === 'video' ? mo.poster || mo.url : mo.url) : p.frame_url);
     say(`${mediaState(S.curPost) || `<span class="chip st-draft">⏳ ${esc(t('pendingSync'))}</span>`}<span>${esc(msg)}</span>`, 'ok');
     toast('✓ ' + msg, 'ok', { label: t('undo'), fn: async () => { const r = await sb.from('posts').update({ media_override: before }).eq('id', id).select('id'); if (!r.error) { toast('↺', 'info'); openPost(id); } } });
     if (!$('#m-orig') && mo) $('.ai-b', box).insertAdjacentHTML('beforeend', `<button type="button" class="btn sm" id="m-orig">${ic('refresh')} ${esc(t('mOrig'))}</button>`), bindOrig();
