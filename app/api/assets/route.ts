@@ -33,7 +33,7 @@ export async function GET(req: Request) {
   const frames: string[] = [];
   c.posts.forEach((p, idx) => {
     frames.push(frameUrl(p.id, p.rev, 'post', p.updated_at));
-    if (idx < 300) { // 2-slide post: s4 = detail card (admin carousel slide 2); s1 = poster with swipe hint (public story page, newest only)
+    if (idx < 150) { // 2-slide post: s4 = detail card (admin carousel slide 2); s1 = poster with swipe hint (public story page, newest only)
       let n = 1; try { n = slidesForPost(postWithItem(p.id)); } catch { /* single image */ }
       if (n > 1) { frames.push(frameUrl(p.id, p.rev, 's4', p.updated_at)); if (idx < 120) frames.push(frameUrl(p.id, p.rev, 's1', p.updated_at)); }
     }

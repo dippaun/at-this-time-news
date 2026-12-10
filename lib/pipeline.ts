@@ -132,7 +132,7 @@ export async function renderSlidePng(postId: number, n: number, designOverride?:
   const ws = getWorkspace(p.ws_id)!;
   const fd = await frameDataForPost(p), st = settingsForPost(p, ws.settings);
   // v3: the cover slide (1) is the v3 poster with a swipe hint; slides 2-3 (summary, rates) stay v2 so they match the carousel text layout
-  const png = detail ? (design === 'v3' ? await renderDetailV3(st, fd) : await renderSlide(2, st, fd))
+  const png = detail ? (design === 'v3' ? await renderDetailV3(st, fd).catch(() => renderSlide(2, st, fd)) : await renderSlide(2, st, fd))
     : design === 'v3' && n === 1 && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { swipe: true, ad: await adBandDataUri(p) }) : await renderSlide(n, n === 1 ? withAd(st, await adBandDataUri(p)) : st, fd);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, png);
