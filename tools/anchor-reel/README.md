@@ -52,9 +52,17 @@ carry a verbatim quote from the article; a line is dropped unless its quote is f
 digit-for-digit, and at least 45% of its words come from the quote. Numbers stay as digits on screen and in the fact-check, and are turned
 into Gujarati words only for the voice (`speakable()`: Indian grouping, dates, ₹, decimals).
 
-## Footer band hook (Ads)
-`REEL_FOOTER_IMAGE=<path or https URL>` (optional `REEL_FOOTER_Y`) stamps a band over the bottom of every bulletin frame, scaled to 1080 px
-wide and anchored to the canvas bottom by default (`job['footer']` in `bulletin_compose.py`). anchor-reel.yml input: `footer_url`.
+## Post-render hooks: footer ad band and end card
+The bulletin frame (photo window + AI reporter) ends at y=1560, so the bottom of the 1080x1920 canvas is free for overlays.
+anchor-reel.yml runs these on `out/reel.mp4` after the render and before the release, in this order; each one never fails the reel:
+1. **Ad footer** - `node scripts/ad-reel.mjs claim <tag>` (Ads module) pastes the advertiser's 1080x230 band at y=1600 and counts it
+   after the release is published (`confirm ok|fail`).
+2. **End card** - `scripts/mandi-endcard.mjs --append out/reel.mp4` appends the mandi-rates card (input `mandi_endcard`, per admin
+   request via `reel_requests.mandi_endcard`). Any other end card can be appended the same way: write `out/reel.mp4` in place,
+   keep 1080x1920 / 30 fps / AAC; the ready report reads the final duration with ffprobe.
+
+In-render alternative: `REEL_FOOTER_IMAGE=<path or https URL>` (optional `REEL_FOOTER_Y`) draws a band on every frame inside
+`bulletin_compose.py` (`job['footer']`, scaled to 1080 wide, bottom-anchored). Not wired in CI, so the Ads step stays the single source.
 
 ## Single-story reel
 
