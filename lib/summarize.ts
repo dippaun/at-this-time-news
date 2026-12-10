@@ -209,7 +209,7 @@ function extractive(it: In, lang: 'en' | 'gu'): Summary {
 }
 
 // Publisher names that must never appear in Instagram output (frames, reels, captions, hashtags)
-const KNOWN_SOURCES = ['Divya Bhaskar', 'DivyaBhaskar', 'Bhaskar English', 'Bhaskar', 'Sandesh', 'Gujarat Samachar', 'GujaratSamachar', 'Times of India', 'TOI', 'DeshGujarat', 'Desh Gujarat', 'Indian Express', 'TV9 Gujarati', 'TV9', 'GSTV', 'BBC Gujarati', 'BBC', 'ABP Asmita', 'News18', 'Zee 24 Kalak', 'VTV', 'Gujarat First', 'Google News', 'Google સમાચાર', 'દિવ્ય ભાસ્કર', 'ગુજરાત સમાચાર', 'DD News', 'ANI', 'PTI', 'Rakhewal Daily', 'AajkaalDaily', 'Connect Gujarat', 'Western Times', 'Ahmedabad Mirror', 'NDTV'];
+const KNOWN_SOURCES = ['Divya Bhaskar', 'DivyaBhaskar', 'Bhaskar English', 'Bhaskar', 'Sandesh', 'Gujarat Samachar', 'GujaratSamachar', 'Times of India', 'TOI', 'DeshGujarat', 'Desh Gujarat', 'Indian Express', 'TV9 Gujarati', 'TV9', 'GSTV', 'BBC Gujarati', 'BBC', 'ABP Asmita', 'News18', 'Zee 24 Kalak', 'VTV', 'Gujarat First', 'Google News', 'Google સમાચાર', 'દિવ્ય ભાસ્કર', 'ગુજરાત સમાચાર', 'DD News', 'ANI', 'PTI', 'Rakhewal Daily', 'Rakhewal', 'રખેવાળ', 'Abtak', 'AbtakMedia', 'અબતક', 'AajkaalDaily', 'Aajkaal', 'આજકાલ', 'Spark Today News', 'HiND News', 'S9 News', 'BS9 News', 'Khaas Khabar', 'Connect Gujarat', 'Western Times', 'Ahmedabad Mirror', 'NDTV'];
 const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function scrubSource(sm: Summary, publisher: string): Summary {
@@ -221,6 +221,7 @@ export function scrubSource(sm: Summary, publisher: string): Summary {
     return ENT[e.toLowerCase()] ?? m;
   });
   const clean = (t: string) => decode(t || '')
+    .replace(/(તમને ગમતા વીડિયો અને મ્યુઝિકનો આનંદ માણો[^.।]*[.।]?|Enjoy the videos and music you love[^.]*\.?)/gi, '') // YouTube page boilerplate
     .replace(/https?:\/\/\S+|www\.\S+/gi, '')
     .replace(new RegExp(`[(\\[]?\\s*(via|source|reported by|courtesy|સ્રોત|સૌજન્ય)\\s*[:\\-]?\\s*(${alt})\\s*[)\\]]?\\.?`, 'gi'), '')
     .replace(new RegExp(`(?<![\\p{L}\\p{M}])(${alt})(?![\\p{L}\\p{M}])`, 'giu'), '')
