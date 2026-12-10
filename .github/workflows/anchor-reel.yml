@@ -125,7 +125,17 @@ jobs:
         run: |
           IDS="$(cat out/story-ids.txt 2>/dev/null || true)"
           IDS="${IDS:-${STORIES:-${{ inputs.story_id }}}}"
-          gh release create "$TAG" out/reel.mp4 out/poster.jpg --title "${TITLE:-કાલાવડ સમાચાર બુલેટિન}" --notes "stories: $IDS" --target "${{ github.sha }}"
+          # GITHUB_TOKEN may get "403 Resource not accessible by integration" when the tag would point at a commit that changes
+          # workflow files (it has no `workflows` scope). Fall back to the newest main commit that does not touch .github/workflows.
+          pub() { gh release create "$TAG" out/reel.mp4 out/poster.jpg --title "${TITLE:-કાલાવડ સમાચાર બુલેટિન}" --notes "stories: $IDS" --target "$1"; }
+          if pub "${{ github.sha }}"; then echo "RELEASE_TARGET=${{ github.sha }}" >> "$GITHUB_ENV"; exit 0; fi
+          for c in $(gh api "repos/$GITHUB_REPOSITORY/commits?sha=${{ github.sha }}&per_page=30" --jq '.[].sha'); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/commits/$c" --jq '[.files[].filename | select(startswith(".github/"))] | length')
+            [ "$n" = "0" ] || continue
+            gh release delete "$TAG" --yes 2>/dev/null || true
+            if pub "$c"; then echo "published at $c"; echo "RELEASE_TARGET=$c" >> "$GITHUB_ENV"; exit 0; fi
+          done
+          exit 1
       - name: Count the ad placement (Ads)
         if: inputs.tag != ''
         env: { TAG: '${{ inputs.tag }}' }
@@ -155,5 +165,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp out/reel.mp4 out/bulletin.mp4
-          gh release view anchor-bulletin-latest >/dev/null 2>&1 || gh release create anchor-bulletin-latest --title "AT THIS TIME – આજના મુખ્ય સમાચાર (latest)" --notes "Latest AI-anchor bulletin. Replaced on every run." --latest=false --target "${{ github.sha }}"
+          gh release view anchor-bulletin-latest >/dev/null 2>&1 || gh release create anchor-bulletin-latest --title "AT THIS TIME – આજના મુખ્ય સમાચાર (latest)" --notes "Latest AI-anchor bulletin. Replaced on every run." --latest=false --target "${RELEASE_TARGET:-${{ github.sha }}}"
           gh release upload anchor-bulletin-latest out/bulletin.mp4 out/poster.jpg --clobber
