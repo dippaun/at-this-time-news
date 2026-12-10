@@ -30,9 +30,10 @@ jobs:
             if [ -z "$id" ]; then sleep 20; continue; fi
             stories=$(printf '%s' "$r" | jq -r '.request.story_ids | map(tostring) | join(",")')
             title=$(printf '%s' "$r" | jq -r '.request.title // ""' | tr -d '\r\n' | cut -c1-100)
+            mend=$(printf '%s' "$r" | jq -r 'if .request.mandi_endcard == false then "0" else "1" end' 2>/dev/null || echo 1)
             tag="kalavad-reel-req${id}-$(date -u +%Y%m%d%H%M%S)"
             echo "request #$id -> stories $stories -> $tag"
-            if gh workflow run anchor-reel.yml -R "$REPO" --ref main -f stories="$stories" -f tag="$tag" -f request_id="$id" -f title="$title"; then
+            if gh workflow run anchor-reel.yml -R "$REPO" --ref main -f stories="$stories" -f tag="$tag" -f request_id="$id" -f title="$title" -f mandi_endcard="$mend"; then
               call "$(jq -nc --arg id "$id" '{action:"status", id:($id|tonumber), status:"dispatched", progress:"waiting for a renderer"}')" >/dev/null || true
             else
               call "$(jq -nc --arg id "$id" '{action:"status", id:($id|tonumber), status:"failed", error:"could not start the renderer"}')" >/dev/null || true

@@ -70,7 +70,8 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
   // Villages / extra watch keywords + settings for the rest of this run (and the next export)
   const kw = r.keywords || [];
   const cfg = { at: Date.now(), villages: kw.filter((k: any) => k.kind === 'village' && k.parent === 'kalavad').map((k: any) => ({ en: k.en, gu: k.gu || k.en, origin: k.origin })),
-    watch: kw.filter((k: any) => k.kind === 'watch').map((k: any) => ({ en: k.en, gu: k.gu || '' })) };
+    watch: kw.filter((k: any) => k.kind === 'watch').map((k: any) => ({ en: k.en, gu: k.gu || '' })),
+    mandiEndcard: (r.settings || []).find((s: any) => s.key === 'reels')?.value?.mandi_endcard !== false }; // daily reel: append the mandi rates end card (admin switch)
   const prev = fs.existsSync(REMOTE_CFG()) ? fs.readFileSync(REMOTE_CFG(), 'utf8') : '';
   const next = JSON.stringify({ ...cfg, at: 0 });
   if (prev !== next) { fs.writeFileSync(REMOTE_CFG(), next); if (prev) changed++; }
@@ -124,6 +125,6 @@ function capParts(flags: any) { try { const c = JSON.parse(flags || '{}').cap; r
 function safe(s: any) { try { const v = typeof s === 'string' ? JSON.parse(s) : s; return Array.isArray(v) ? v : []; } catch { return []; } }
 
 /** Remote (admin-panel) config written by remotePull: villages + extra watch keywords. */
-export function remoteConfig(): { villages: { en: string; gu: string; origin?: string }[]; watch: { en: string; gu: string }[] } | null {
+export function remoteConfig(): { villages: { en: string; gu: string; origin?: string }[]; watch: { en: string; gu: string }[]; mandiEndcard?: boolean } | null {
   try { return JSON.parse(fs.readFileSync(REMOTE_CFG(), 'utf8')); } catch { return null; }
 }

@@ -1,6 +1,7 @@
 /** Kalavad bulletin reels: when enough new drafted stories pile up, ask the anchor-reel workflow for one reel; sync finished reels (GitHub Releases) into the portal. */
 import { db, log, kvGet, kvSet } from './db';
 import { fetchWithTimeout } from './fetcher';
+import { remoteConfig } from './remote';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'dippaun/at-this-time-news';
 const BATCH_MIN = Number(process.env.REEL_BATCH_MIN || 4);
@@ -47,7 +48,7 @@ export async function maybeTriggerReel(wsId: number): Promise<{ triggered: boole
   if (rows.length < BATCH_MIN) return { triggered: false, reason: `${rows.length}/${BATCH_MIN} new stories waiting` };
   const ids = rows.map((r) => r.id).reverse(); // oldest first = bulletin order
   const tag = `kalavad-reel-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`;
-  const r = await gh('/actions/workflows/anchor-reel.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME || 'main', inputs: { stories: ids.join(','), tag } }) });
+  const r = await gh('/actions/workflows/anchor-reel.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME || 'main', inputs: { stories: ids.join(','), tag, mandi_endcard: remoteConfig()?.mandiEndcard === false ? '0' : '1' } }) });
   if (r.status !== 204) { log(wsId, 'warn', `Reel trigger failed: HTTP ${r.status} ${(await r.text()).slice(0, 120)}`); return { triggered: false, reason: `dispatch HTTP ${r.status}` }; }
   d.prepare(`UPDATE items SET reel_state='requested', reel_at=? WHERE id IN (${ids.map(() => '?').join(',')})`).run(Date.now(), ...ids);
   kvSet('kalavad_reel_last', JSON.stringify({ tag, ids, at: Date.now() }));

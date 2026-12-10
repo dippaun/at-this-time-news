@@ -9,16 +9,16 @@ export function reelMaker(ctx) {
     gu: { sel: 'પસંદ', make: 'રીલ બનાવો', clear: 'સાફ કરો', order: 'રીલનો ક્રમ', title: 'રીલનું શીર્ષક', titlePh: 'કાલાવડ સમાચાર બુલેટિન', submit: 'રીલ બનાવવા મોકલો',
       hint: 'AI રિપોર્ટર આ જ ક્રમમાં દરેક સમાચાર વાંચશે. ઉપર/નીચે ખસેડી ક્રમ બદલો.', sent: 'રીલ કતારમાં મૂકી — સ્ટેટસ રીલ્સ પેજ પર', max: `વધુમાં વધુ ${MAX} પોસ્ટ`,
       myReels: 'પસંદ કરેલી પોસ્ટની રીલ્સ', queued: 'કતારમાં', dispatched: 'શરૂ થાય છે', rendering: 'બની રહી છે', ready: 'તૈયાર', failed: 'નિષ્ફળ', cancelled: 'રદ',
-      cancel: 'રદ કરો', dl: 'ડાઉનલોડ', run: 'લૉગ', stories: 'સમાચાર', eta: 'સામાન્ય રીતે 10–20 મિનિટ', none: 'હજુ કોઈ વિનંતી નથી. ડ્રાફ્ટ કતારમાં પોસ્ટ પસંદ કરો → “રીલ બનાવો”.', pick: 'પોસ્ટ પસંદ કરો' },
+      cancel: 'રદ કરો', dl: 'ડાઉનલોડ', run: 'લૉગ', stories: 'સમાચાર', eta: 'સામાન્ય રીતે 10–20 મિનિટ', mend: 'અંતે આજના બજાર ભાવ (end card) જોડો', mendHint: 'ફક્ત અસલી ભાવ · ભાવ ન હોય તો કંઈ ઉમેરાશે નહીં', none: 'હજુ કોઈ વિનંતી નથી. ડ્રાફ્ટ કતારમાં પોસ્ટ પસંદ કરો → “રીલ બનાવો”.', pick: 'પોસ્ટ પસંદ કરો' },
     en: { sel: 'selected', make: 'Make reel', clear: 'Clear', order: 'Reel order', title: 'Reel title', titlePh: 'Kalavad news bulletin', submit: 'Send to the reel maker',
       hint: 'The AI reporter reads the stories in exactly this order. Move them up/down to change it.', sent: 'Reel queued — follow it on the Reels page', max: `Up to ${MAX} posts`,
       myReels: 'Reels from selected posts', queued: 'Queued', dispatched: 'Starting', rendering: 'Rendering', ready: 'Ready', failed: 'Failed', cancelled: 'Cancelled',
-      cancel: 'Cancel', dl: 'Download', run: 'Log', stories: 'stories', eta: 'usually 10–20 min', none: 'No requests yet. Select posts in the draft queue → “Make reel”.', pick: 'Select post' },
+      cancel: 'Cancel', dl: 'Download', run: 'Log', stories: 'stories', eta: 'usually 10–20 min', mend: "Add today's mandi rates at the end", mendHint: 'real rates only · nothing is added if none are available', none: 'No requests yet. Select posts in the draft queue → “Make reel”.', pick: 'Select post' },
   };
   const t = (k) => tx[L()][k] ?? tx.en[k] ?? k;
   const sel = new Map(); // post id -> {id, headline, img} (insertion order = default reel order)
 
-  const box = (p) => (can.edit() ? `<label class="rsel ${sel.has(p.id) ? 'on' : ''}" data-rsel="${p.id}" title="${esc(t('pick'))}"><input type="checkbox" ${sel.has(p.id) ? 'checked' : ''} aria-label="${esc(t('pick'))}"><i>${ic('check')}</i></label>` : '');
+  const box = (p) => (can.edit() && !/^mandi_/.test(p.template || '') ? `<label class="rsel ${sel.has(p.id) ? 'on' : ''}" data-rsel="${p.id}" title="${esc(t('pick'))}"><input type="checkbox" ${sel.has(p.id) ? 'checked' : ''} aria-label="${esc(t('pick'))}"><i>${ic('check')}</i></label>` : '');
   const imgOf = (card) => card?.querySelector('.trk img')?.getAttribute('src') || '';
 
   function bar() {
@@ -48,9 +48,10 @@ export function reelMaker(ctx) {
   }
 
   function openOrder() {
-    let list = [...sel.values()];
+    let list = [...sel.values()]; let mend = true; // mandi end card on by default
     const m = $('#modal');
     const paint = () => {
+      const cb0 = $('#rmend', m); if (cb0) mend = cb0.checked;
       m.innerHTML = `<div class="ov" data-rclose></div><div class="rsheet" role="dialog" aria-modal="true">
         <button class="x" data-rclose aria-label="close">${ic('x')}</button>
         <h3>${ic('reels')} ${esc(t('order'))} <small class="muted">${list.length} ${esc(t('stories'))}</small></h3>
@@ -58,6 +59,7 @@ export function reelMaker(ctx) {
         <ol class="rorder">${list.map((s, i) => `<li><span class="num">${i + 1}</span><img src="${esc(s.img)}" alt=""><span class="gu h">${esc(s.headline)}</span>
           <span class="mv"><button type="button" class="btn sm" data-up="${i}" ${i ? '' : 'disabled'} aria-label="up">↑</button><button type="button" class="btn sm" data-dn="${i}" ${i < list.length - 1 ? '' : 'disabled'} aria-label="down">↓</button><button type="button" class="btn sm" data-rm="${i}" aria-label="remove">${ic('x')}</button></span></li>`).join('')}</ol>
         <label><span class="lt">${esc(t('title'))}</span><input id="rtitle" maxlength="100" class="gu" placeholder="${esc(t('titlePh'))}"></label>
+        <label class="row" style="gap:8px;align-items:center;margin:8px 0;cursor:pointer"><input type="checkbox" id="rmend" ${mend ? 'checked' : ''} style="width:18px;height:18px;min-height:0;padding:0;flex:none;accent-color:var(--red)"><span>${esc(t('mend'))} <small class="muted">· ${esc(t('mendHint'))}</small></span></label>
         <div class="row" style="justify-content:space-between"><small class="muted">${ic('clock')} ${esc(t('eta'))}</small><button class="btn primary" id="rsubmit" ${list.length ? '' : 'disabled'}>${ic('reels')} ${esc(t('submit'))}</button></div></div>`;
       document.body.classList.add('noscroll');
       $$('[data-rclose]', m).forEach((x) => (x.onclick = close));
@@ -66,7 +68,7 @@ export function reelMaker(ctx) {
       $$('[data-rm]', m).forEach((b) => (b.onclick = () => { const s = list.splice(+b.dataset.rm, 1)[0]; sel.delete(s.id); $$(`[data-rsel="${s.id}"]`).forEach((x) => { x.classList.remove('on'); $('input', x).checked = false; }); bar(); paint(); }));
       $('#rsubmit', m).onclick = async (e) => {
         e.target.disabled = true;
-        const { error } = await sb.from('reel_requests').insert({ post_ids: list.map((s) => s.id), title: ($('#rtitle', m).value || '').trim() });
+        const { error } = await sb.from('reel_requests').insert({ post_ids: list.map((s) => s.id), title: ($('#rtitle', m).value || '').trim(), mandi_endcard: !!$('#rmend', m).checked });
         if (error) { e.target.disabled = false; return toast(error.message, 'err'); }
         sel.clear(); bar(); close(); toast(t('sent')); location.hash = '#/reels';
       };

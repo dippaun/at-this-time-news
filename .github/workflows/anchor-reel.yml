@@ -17,6 +17,7 @@ on:
       edge_voice: { description: 'Free voice when no ElevenLabs key', required: false, default: 'gu-IN-DhwaniNeural' }
       request_id: { description: 'Admin reel request id (public.reel_requests): exact stories in the chosen order; status is reported back', required: false, default: '' }
       title: { description: 'Release title (admin reel requests)', required: false, default: '' }
+      mandi_endcard: { description: "'1' = append the animated mandi (APMC) rates end card (real rates only; skipped when none)", required: false, default: '1' }
 permissions: { contents: write }   # publishes the MP4 as a GitHub Release when `tag` is given
 concurrency: { group: anchor-reel, cancel-in-progress: false }
 jobs:
@@ -87,6 +88,30 @@ jobs:
         if: inputs.tag != ''
         env: { TAG: '${{ inputs.tag }}' }
         run: node scripts/ad-reel.mjs claim "$TAG"
+      - name: Mandi rates end card (appended after the ad footer; never fails the reel - no real rates = nothing appended)
+        if: inputs.mandi_endcard != '0' && inputs.story_id == ''
+        continue-on-error: true
+        run: |
+          set +e
+          python3 - <<'PY'
+          import sqlite3, json
+          d = sqlite3.connect('data/app.db'); d.row_factory = sqlite3.Row
+          cols = [r[1] for r in d.execute('PRAGMA table_info(mandi_rates)')]
+          modal = 'modal_price' if 'modal_price' in cols else 'NULL AS modal_price'
+          rows = [dict(r) for r in d.execute("SELECT yard, date, commodity, min_price, max_price, " + modal + ", unit FROM mandi_rates WHERE sample=0 AND source<>'' ORDER BY date DESC LIMIT 1500")]
+          json.dump(rows, open('out/mandi-rates.json', 'w'), ensure_ascii=False)
+          print('mandi rows:', len(rows))
+          PY
+          [ -s out/mandi-rates.json ] || exit 0
+          # tiny sandbox with just the end-card renderer + its two npm deps (no full npm install of the repo)
+          EC=$RUNNER_TEMP/mec; mkdir -p $EC/scripts $EC/lib $EC/public
+          cp scripts/mandi-endcard.mjs $EC/scripts/; cp lib/mandi-layout.mjs lib/mandi-node.mjs $EC/lib/; cp -r public/fonts $EC/public/
+          (cd $EC && npm init -y >/dev/null && npm i --no-audit --no-fund --loglevel=error satori@0.63.2 @resvg/resvg-js@2.6.2) || exit 0
+          cp out/reel.mp4 out/reel-before-endcard.mp4
+          node $EC/scripts/mandi-endcard.mjs --rates out/mandi-rates.json --append out/reel.mp4 --png out/mandi-endcard.png
+          rc=$?
+          if [ $rc -ne 0 ]; then echo "mandi end card skipped (exit $rc)"; cp out/reel-before-endcard.mp4 out/reel.mp4; fi
+          rm -f out/reel-before-endcard.mp4
       - uses: actions/upload-artifact@v4
         with: { name: 'anchor-reel', path: out/ }
       - name: Publish reel as a GitHub Release (shown on the Kalavad portal)
