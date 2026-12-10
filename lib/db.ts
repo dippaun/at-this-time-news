@@ -23,6 +23,7 @@ export type WorkspaceSettings = {
   location: string; // city pill, e.g. જસદણ / રાજકોટ
   cityTag: string; // extra hashtag, e.g. #Jasdan
   sponsorUrl: string; // sponsor banner image (data URI / URL); empty => placeholder
+  sponsorH?: number; // sponsor/ad band height (default 110; Ads footer band = 170)
   appLine: string;
   newspaperName: string; // e-paper masthead
   newspaperTagline: string;

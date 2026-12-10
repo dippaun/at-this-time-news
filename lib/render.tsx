@@ -190,8 +190,9 @@ function TagRow({ s, d, v, scale = 1 }: { s: WorkspaceSettings; d: FrameData; v:
   );
 }
 
-function SponsorStrip({ s, h = 110 }: { s: WorkspaceSettings; h?: number }) {
+function SponsorStrip({ s, h: h0 }: { s: WorkspaceSettings; h?: number }) {
   if (!s.sponsorUrl) return null;
+  const h = h0 ?? s.sponsorH ?? 110;
   return <div style={{ display: 'flex', width: W, height: h, overflow: 'hidden', background: INK }}><img src={s.sponsorUrl} width={W} height={h} style={{ objectFit: 'cover' }} /></div>;
 }
 
@@ -227,7 +228,7 @@ function Cover({ s, d, h = H, reel = false, transparent = false, hint = '' }: { 
         {s.location ? <LocationPill text={s.location} scale={reel ? 1.05 : 1} /> : null}
       </div>
       {/* headline block */}
-      <div style={{ display: 'flex', flexDirection: 'column', position: 'absolute', left: pad, right: pad, bottom: (sponsor ? 110 : 0) + (reel ? 0 : 12 + 54) + botY, gap: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', position: 'absolute', left: pad, right: pad, bottom: (sponsor ? (s.sponsorH ?? 110) : 0) + (reel ? 0 : 12 + 54) + botY, gap: 0 }}>
         <TagRow s={s} d={d} v={v} scale={reel ? 1.1 : 1} />
         <div style={{ display: 'block', marginTop: 26, fontSize: size, fontWeight: 700, lineHeight: 1.22, color: WHITE, lineClamp: reel ? 6 : 4, textShadow: '0 3px 28px rgba(0,0,0,0.5)', letterSpacing: -0.5 }}>{d.headline}</div>
         <div style={{ display: 'flex', marginTop: 30, height: 2, width: tw, background: 'rgba(255,255,255,0.2)' }} />

@@ -16,6 +16,9 @@ import { fullPass } from './watch-sources';
 import { syncReels, maybeTriggerReel } from './reels';
 import { loadKeywords } from './keywords';
 import { remotePull, remotePush } from './remote';
+import { syncAds, adBandDataUri, AD_BAND } from './ads';
+/** v2 templates show the ad band through the sponsor strip slot (same 1080x170 band as v3). */
+const withAd = (st: WorkspaceSettings, ad: string | null): WorkspaceSettings => (ad ? { ...st, sponsorUrl: ad, sponsorH: AD_BAND.post.h } : st);
 import { richCaption, backfillRichCaptions } from './caption';
 
 const g = globalThis as any;
@@ -104,7 +107,8 @@ export async function renderPost(postId: number, designOverride?: string | null)
   if (!p) throw new Error('post not found');
   const ws = getWorkspace(p.ws_id)!;
   const fd = await frameDataForPost(p), st = settingsForPost(p, ws.settings), design = designOfPost(p, designOverride);
-  const png = design === 'v3' && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd) : await renderFrame(normTpl(p.template), st, fd);
+  const ad = await adBandDataUri(p); // advertiser footer band (Ads), null = none
+  const png = design === 'v3' && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { ad }) : await renderFrame(normTpl(p.template), withAd(st, ad), fd);
   const out = framePath(p.id, p.rev, 0, design);
   fs.writeFileSync(out, png);
   if (!designOverride) db().prepare('UPDATE posts SET image_path=? WHERE id=?').run(out, p.id);
@@ -129,7 +133,7 @@ export async function renderSlidePng(postId: number, n: number, designOverride?:
   const fd = await frameDataForPost(p), st = settingsForPost(p, ws.settings);
   // v3: the cover slide (1) is the v3 poster with a swipe hint; slides 2-3 (summary, rates) stay v2 so they match the carousel text layout
   const png = detail ? (design === 'v3' ? await renderDetailV3(st, fd) : await renderSlide(2, st, fd))
-    : design === 'v3' && n === 1 && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { swipe: true }) : await renderSlide(n, st, fd);
+    : design === 'v3' && n === 1 && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { swipe: true, ad: await adBandDataUri(p) }) : await renderSlide(n, n === 1 ? withAd(st, await adBandDataUri(p)) : st, fd);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, png);
   return png;
@@ -221,6 +225,8 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
   try {
     // Permanent admin panel (Supabase): apply approvals / rejections / edits / jobs / villages / settings first.
     const pulled = await remotePull(wsId, { renderPost, createPostForItem }).catch((e) => { log(wsId, 'warn', `Admin sync pull failed: ${e.message}`); return 0; });
+    // Ads: claim footer slots for the freshest unpublished Kalavad posts (idempotent) and re-render the ones that changed.
+    await syncAds(wsId, renderPost).catch((e) => log(wsId, 'warn', `Ads sync failed: ${String(e.message).slice(0, 120)}`));
     await refreshRates().catch((e) => log(wsId, 'warn', `Mandi refresh failed: ${e.message}`));
     // General portal feeds (many Google News queries) only on the hourly pass; the 5-minute passes are Kalavad-only and light.
     const f = fullPass() ? await fetchSources(wsId) : { fetched: 0, added: 0 };

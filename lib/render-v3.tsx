@@ -217,24 +217,28 @@ const seedOf = (d: FrameData) => hash(`${d.headline}|${d.publishedAt}`);
 export const hasRealImage = (d: FrameData) => !!d.image;
 
 /** Post geometry adapts to the header: the frame starts 50px below (room for the location tab) the header block (min header 270px) and fills the rest. */
-function adapt(g: Geo, plan: HeaderPlan): Geo {
+/** Ads footer band on a post: full-width PNG (1080x170, card 20..1060 x 0..150 + 20px transparent bottom margin) at y=1180. */
+export const AD_POST = { h: 170, gap: 16 } as const;
+function adapt(g: Geo, plan: HeaderPlan, ad = false): Geo {
   if (g.reel) return g;
-  const hdrH = Math.min(g.hdrH, Math.max(270, Math.ceil(plan.height)));
+  const hdrH = Math.min(g.hdrH, Math.max(270, Math.ceil(plan.height)) - (ad ? 20 : 0));
   const fy = g.hdrTop + hdrH + 50;
-  return { ...g, hdrH, fy, fh: g.h - 20 - fy };
+  return { ...g, hdrH, fy, fh: (ad ? g.h - AD_POST.h - AD_POST.gap : g.h - 20) - fy };
 }
-async function renderFull(g0: Geo, s: WorkspaceSettings, d: FrameData, opt: { swipe?: boolean } = {}) {
-  const plan = await planFor(g0, d); const g = adapt(g0, plan);
+async function renderFull(g0: Geo, s: WorkspaceSettings, d: FrameData, opt: { swipe?: boolean; ad?: string | null } = {}) {
+  const ad = !g0.reel && opt.ad ? opt.ad : null;
+  const plan = await planFor(g0, d); const g = adapt(g0, plan, !!ad);
   return png(
     <div style={{ display: 'flex', position: 'relative', width: g.w, height: g.h, overflow: 'hidden', background: '#B8111A' }}>
       <Background g={g} s={s} seed={seedOf(d)} />
       <HeaderBlock g={g} plan={plan} />
       <PhotoFrame g={g} photo={d.image}><FrameFx g={g} s={s} d={d} swipe={opt.swipe} /></PhotoFrame>
       <LocPill g={g} s={s} />
+      {ad ? <img src={ad} width={g.w} height={AD_POST.h} style={{ position: 'absolute', left: 0, top: g.h - AD_POST.h, width: g.w, height: AD_POST.h }} /> : null}
     </div>, g.w, g.h);
 }
 /** 4:5 feed post. */
-export const renderPostV3 = (s: WorkspaceSettings, d: FrameData, opt: { swipe?: boolean } = {}) => renderFull(POST_GEO, s, d, opt);
+export const renderPostV3 = (s: WorkspaceSettings, d: FrameData, opt: { swipe?: boolean; ad?: string | null } = {}) => renderFull(POST_GEO, s, d, opt);
 /** 9:16 reel still (also the poster / cover frame). */
 export const renderReelV3 = (s: WorkspaceSettings, d: FrameData) => renderFull(REEL_GEO, s, d);
 
