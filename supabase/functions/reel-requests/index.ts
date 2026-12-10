@@ -25,9 +25,9 @@ Deno.serve(async (req) => {
 
   try {
     if (body.action === 'claim') {
-      // a dispatch that never reported 'rendering' within 15 min goes back to the queue (max 3 tries via claimed_at age is enough here)
+      // a dispatch that never reported 'rendering' within 2 h (renders run one at a time) goes back to the queue
       await sql`update public.reel_requests set status = 'queued', progress = 'retrying dispatch', updated_at = now()
-                where status = 'dispatched' and claimed_at < now() - interval '15 minutes'`;
+                where status = 'dispatched' and claimed_at < now() - interval '120 minutes'`;
       const rows = await sql`
         with r as (
           select id from public.reel_requests where status = 'queued' order by created_at limit 1 for update skip locked
@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
           run_url = coalesce(${httpsUrl(body.run_url)}, run_url), url = coalesce(${httpsUrl(body.url)}, url), poster = coalesce(${httpsUrl(body.poster)}, poster),
           tag = coalesce(${str(body.tag, 80)}, tag), duration = coalesce(${body.duration == null ? null : Number(body.duration)}, duration),
           error = ${st === 'failed' ? str(body.error, 300) : null}, updated_at = now(), done_at = ${done ? sql`now()` : null}
-        where id = ${id} and status not in ('cancelled')
+        where id = ${id} and status <> 'cancelled' and (${st} <> 'dispatched' or status in ('queued', 'dispatched'))   -- never step back from rendering
         returning id, title, story_ids, url, poster, tag`;
       if (!q) return json({ error: 'not found' }, 404);
       if (st === 'ready' && q.url && q.tag) {
