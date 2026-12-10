@@ -16,6 +16,8 @@ const gujarati = localFont({
 });
 
 export const metadata: Metadata = {
+  // Absolute og:image / twitter:image URLs (shared links showed http://localhost:3000/... before)
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_ORIGIN || (process.env.NEXT_PUBLIC_STATIC ? 'https://dippaun.github.io' : 'http://localhost:3000')),
   title: { default: 'AT THIS TIME · Gujarat agri & industry news', template: '%s · AT THIS TIME' },
   description: 'Live Gujarat news: agriculture, APMC mandi rates, industry and Rajkot. Summarised by AI and turned into branded Instagram posts and reels.',
 };
