@@ -74,7 +74,7 @@ export default async function StoryPage({ params }: P) {
                 <div className="border-b p-4">
                   <div className="mb-2 text-[12px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Carousel · {slides} slides</div>
                   <div className="grid grid-cols-3 gap-2">
-                    {Array.from({ length: slides }, (_, i) => `s${i + 1}` as 's1' | 's2' | 's3').map((k) => (
+                    {(['s1', 's4'] as const).map((k) => (
                       <a key={k} href={frameUrl(s.post_id!, s.rev, k, s.updated_at)} target="_blank"><img src={frameUrl(s.post_id!, s.rev, k, s.updated_at)} alt="" className="w-full rounded-lg border" loading="lazy" /></a>
                     ))}
                   </div>

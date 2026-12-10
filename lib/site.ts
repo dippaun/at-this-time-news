@@ -7,7 +7,7 @@ export const imgSrc = (u?: string | null) => (!u ? u : u.startsWith('/api/media/
 export const epaperUrl = () => (STATIC ? `${BASE}/epaper.jpg` : '/api/epaper');
 /** Frame design version: bumps file names so Pages/CDN caches never serve an older template. */
 export const DESIGN_V = process.env.NEXT_PUBLIC_FRAME_DESIGN === 'v2' ? 'v2' : 'v3'; // design v3 is the default; v2 stays selectable (lib/design.ts)
-export const frameUrl = (id: number, rev: number | null | undefined, kind: 'post' | 'reel' | 'download' | 's1' | 's2' | 's3' = 'post', ts?: number | null) =>
+export const frameUrl = (id: number, rev: number | null | undefined, kind: 'post' | 'reel' | 'download' | 's1' | 's2' | 's3' | 's4' = 'post', ts?: number | null) =>
   STATIC ? `${BASE}/frames/${id}-${rev || 1}-${Number(ts || 0).toString(36)}-${DESIGN_V}${kind === 'reel' ? '-reel' : /^s\d$/.test(kind) ? `-${kind}` : ''}.jpg`
     : kind === 'reel' ? `/api/frame/${id}?format=reel` : /^s\d$/.test(kind) ? `/api/frame/${id}?slide=${kind[1]}&v=${rev || 1}-${DESIGN_V}` : `/api/frame/${id}?v=${rev || 1}-${DESIGN_V}${kind === 'download' ? '&download=1' : ''}`;
 /** Keyword (village) page link. */

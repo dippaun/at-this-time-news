@@ -33,7 +33,7 @@ export async function POST(req: Request, { params }: P) {
   const p = db().prepare('SELECT * FROM posts WHERE id=?').get(id) as any;
   if (!p) return Response.json({ error: 'not found' }, { status: 404 });
   const b = await req.json().catch(() => ({}));
-  if (b.action === 'instagram') return Response.json(await publishToInstagram(Number(id)), { status: 501 });
+  if (b.action === 'instagram') return Response.json(await publishToInstagram(Number(id), p.caption || ''), { status: 501 });
   await createPostForItem(p.ws_id, p.item_id, b.lang === 'gu' || b.lang === 'en' ? b.lang : undefined);
   log(p.ws_id, 'info', `Post #${id} regenerated${b.lang ? ` in ${b.lang === 'gu' ? 'Gujarati' : 'English'}` : ''} by ${g.s.email}`);
   return Response.json({ ok: true, post: db().prepare('SELECT * FROM posts WHERE id=?').get(id) });

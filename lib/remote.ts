@@ -102,7 +102,7 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
       id: p.id, story_id: p.item_id, headline: p.headline, summary: p.summary, caption: p.caption, hashtags: safe(p.hashtags), keywords: safe(p.keywords),
       category: p.category, focus: p.focus, lang: p.lang, template: p.template, score: p.score, status: p.status === 'pending' ? 'draft' : p.status,
       caption_parts: capParts(p.flags), keyword: p.tag || '', location: p.place || p.kplace || '', frame_url: frame(p.id, p.rev, p.updated_at), reel_frame_url: frame(p.id, p.rev, p.updated_at, '-reel'),
-      slides: Array.from({ length: Math.max(0, slides - 1) }, (_, k) => frame(p.id, p.rev, p.updated_at, `-s${k + 1}`)), rev: p.rev, summarizer: p.summarizer,
+      slides: slides > 1 ? [frame(p.id, p.rev, p.updated_at, '-s4')] : [], rev: p.rev, summarizer: p.summarizer, // 2-slide post: frame_url = photo poster, s4 = detail card
       created_at: ts(p.created_at), pipeline_updated_at: ts(p.updated_at),
     };
   });

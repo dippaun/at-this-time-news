@@ -255,3 +255,62 @@ export async function renderReelV3Layers(s: WorkspaceSettings, d: FrameData) {
   const mask = await png(<div style={{ display: 'flex', width: iw, height: ih, background: '#000' }}><div style={{ display: 'flex', width: iw, height: ih, borderRadius: r, background: '#fff' }} /></div>, iw, ih);
   return { base, fx, mask, window: { x: g.fx + V3.BORDER, y: g.fy + V3.BORDER, w: iw, h: ih }, plan };
 }
+
+/** Points for the detail slide: AI caption points (flags.cap.points) else summary sentences. Never the news source. */
+export function detailPoints(d: FrameData & { points?: string[]; body?: string[] }): string[] {
+  const clean = (x: string) => String(x || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').replace(/^[\s•\-–*✅▪️◾●]+/, '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim();
+  const sentences = (t: string) => String(t || '').split(/(?<=[.!?।])\s+|\n+/).map(clean).filter((x) => x.length > 6);
+  const pts = (d.points || []).map(clean).filter((x) => x.length > 6);
+  const key = (x: string) => x.replace(/[^\u0A80-\u0AFF\w]/g, '').slice(0, 24);
+  for (const x of [...sentences(d.summary), ...(d.body || []).flatMap(sentences)]) { if (pts.length >= 4) break; if (!pts.some((p) => key(p) === key(x))) pts.push(x); }
+  return pts.slice(0, 5).map((x) => (x.length > 150 ? x.slice(0, 147).replace(/\s+\S*$/, '') + '…' : x));
+}
+/** Slide 2 of the 2-slide Instagram post: the detailed content card (Gujarati headline + key points) in the v3 crimson branding. */
+export async function renderDetailV3(s: WorkspaceSettings, d: FrameData & { points?: string[]; body?: string[] }) {
+  const g = POST_GEO, head = String(d.headline || '').trim(), pts = detailPoints(d);
+  const hs = head.length <= 38 ? 66 : head.length <= 64 ? 58 : head.length <= 95 ? 50 : 44;
+  const total = pts.join('').length;
+  const chips = [...new Set([d.tag, ...(d.keywords || [])].map((x) => String(x || '').replace(/^#/, '').trim()).filter((x) => x && x.length <= 18 && /[\u0A80-\u0AFF]/.test(x)))].slice(0, pts.length <= 3 ? 4 : 0);
+  const ps = total > 620 ? 30 : total > 460 ? 33 : total > 300 ? 36 : total > 180 ? 40 : pts.length <= 2 ? 46 : 44;
+  return png(
+    <div style={{ display: 'flex', position: 'relative', width: g.w, height: g.h, overflow: 'hidden', background: '#B8111A' }}>
+      <Background g={g} s={s} seed={seedOf(d) ^ 0x5bd1} />
+      <div style={{ display: 'flex', flexDirection: 'column', position: 'absolute', left: 48, top: 44, width: g.w - 96, height: g.h - 44 - 34 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
+            <LogoBadge s={s} size={112} />
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <div style={{ display: 'flex', fontFamily: GU, fontWeight: 800, fontSize: 40, color: V3.YELLOW, lineHeight: 1.2, textShadow: '0 3px 8px rgba(70,0,0,0.5)' }}>વિગતવાર સમાચાર</div>
+              <div style={{ display: 'flex', fontFamily: HV, fontWeight: 600, fontSize: 28, color: 'rgba(255,255,255,0.92)', lineHeight: 1.3 }}>{dateLine(d.publishedAt)}</div>
+            </div>
+          </div>
+          {s.location ? <div style={{ display: 'flex', alignItems: 'center', height: 56, borderRadius: 56, background: '#FFFFFF', padding: '0 26px 0 20px', gap: 12, boxShadow: '0 6px 16px rgba(60,0,0,0.38)' }}>
+            <div style={{ display: 'flex', width: 16, height: 16, borderRadius: 16, background: s.primary || '#E31E24' }} />
+            <div style={{ display: 'flex', fontFamily: HV, fontWeight: 700, fontSize: 32, color: '#B8111A', lineHeight: 1.25 }}>{s.location}</div>
+          </div> : null}
+        </div>
+        <div style={{ display: 'flex', marginTop: 34, fontFamily: GU, fontWeight: 800, fontSize: hs, lineHeight: 1.18, color: '#FFFFFF', textShadow: '0 5px 14px rgba(60,0,0,0.55)' }}>{head}</div>
+        <div style={{ display: 'flex', flexDirection: 'column', flexGrow: 1, marginTop: 30, borderRadius: V3.RADIUS, border: `${V3.BORDER}px solid #FFFFFF`, background: '#FFFDF8', padding: '30px 34px 26px', overflow: 'hidden', boxShadow: '0 14px 40px rgba(60,0,0,0.45)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+            <div style={{ display: 'flex', width: 10, height: 34, borderRadius: 6, background: s.primary || '#E31E24' }} />
+            <div style={{ display: 'flex', fontFamily: GU, fontWeight: 800, fontSize: 34, color: '#B8111A', lineHeight: 1.2 }}>મુખ્ય મુદ્દા</div>
+          </div>
+          {pts.map((p, i) => (
+            <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 18, marginTop: i ? 16 : 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, width: 44, height: 44, marginTop: Math.round(ps * 0.12), borderRadius: 44, background: s.primary || '#E31E24', fontFamily: LATIN, fontWeight: 900, fontSize: 24, color: '#fff' }}>{i + 1}</div>
+              <div style={{ display: 'flex', width: g.w - 96 - 78 - 62, fontFamily: HV, fontWeight: 600, fontSize: ps, lineHeight: 1.42, color: '#24110F' }}>{p}</div>
+            </div>
+          ))}
+          <div style={{ display: 'flex', flexGrow: 1 }} />
+          {chips.length ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 18 }}>{chips.map((c, i) => (
+            <div key={i} style={{ display: 'flex', alignItems: 'center', height: 50, borderRadius: 50, padding: '0 22px', background: '#FDE8E8', fontFamily: HV, fontWeight: 700, fontSize: 28, color: '#B8111A', lineHeight: 1.3 }}>{c}</div>
+          ))}</div> : null}
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14, paddingTop: 14, borderTop: '2px dashed rgba(184,17,26,0.25)', fontFamily: HV, fontWeight: 700, fontSize: 28, color: '#B8111A', lineHeight: 1.3 }}>સંપૂર્ણ વિગત કૅપ્શનમાં વાંચો</div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 22 }}>
+          <div style={{ display: 'flex', fontFamily: LATIN, fontWeight: 700, fontSize: 28, color: '#fff', letterSpacing: 0.4 }}>{s.handle || '@at_this_time_jasdan'}</div>
+          <div style={{ display: 'flex', alignItems: 'center', height: 46, borderRadius: 46, padding: '0 20px', background: V3.YELLOW, fontFamily: LATIN, fontWeight: 900, fontSize: 26, color: '#5C070C' }}>2/2</div>
+        </div>
+      </div>
+    </div>, g.w, g.h);
+}

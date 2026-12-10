@@ -11,7 +11,7 @@ type P = { params: Promise<{ id: string }> };
  *  ?tpl=news|story|mandi  live preview with another template (not saved)
  *  ?design=v2|v3          render with another design (default: workspace setting, env FRAME_DESIGN, else v3)
  *  ?format=reel           9:16 reel frame (1080x1920)
- *  ?slide=1|2|3           carousel slide (1 cover with swipe hint, 2 summary, 3 APMC rates / key points)
+ *  ?slide=1|2|4         2-slide post: 1 photo poster with swipe hint, 2|4 detailed content card (3 legacy rates)
  *  ?download=1            force download
  */
 export async function GET(req: Request, { params }: P) {
@@ -27,7 +27,7 @@ export async function GET(req: Request, { params }: P) {
   let png: Buffer;
   try {
     if (reel) png = await renderReelPng(p.id, false, dz);
-    else if (slide >= 1 && slide <= 3) png = await renderSlidePng(p.id, slide, dz);
+    else if (slide >= 1 && slide <= 4) png = await renderSlidePng(p.id, slide, dz);
     else if (tpl && normTpl(tpl) !== normTpl(p.template)) {
       const fd = await frameDataForPost(p);
       if (normTpl(tpl) === 'mandi') fd.rates = ratesForPost(p);

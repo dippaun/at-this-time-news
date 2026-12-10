@@ -5,7 +5,7 @@ import { fetchSources, enrichFromPage, resolveGoogleNews } from './fetcher';
 import { summarize, aiStatus, scrubSource } from './summarize';
 import { kvGet, kvSet } from './db';
 import { renderFrame, renderReelFrame, renderSlide, slideCount, FrameData } from './render';
-import { renderPostV3, renderReelV3, hasRealImage } from './render-v3';
+import { renderPostV3, renderReelV3, renderDetailV3, hasRealImage } from './render-v3';
 import { designFor, DEFAULT_DESIGN, type Design } from './design';
 import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
@@ -69,7 +69,7 @@ export function ratesForPost(p: any): RateSet | null {
   return (y && latestRates(p.ws_id, y)) || latestRates(p.ws_id);
 }
 
-export async function frameDataForPost(p: any): Promise<FrameData> {
+export async function frameDataForPost(p: any): Promise<FrameData & { points?: string[]; body?: string[] }> {
   const fl = JSON.parse(p.flags || '{}');
   const kh = fl.kh === p.headline && fl.hook ? { kicker: fl.kicker || '', hook: fl.hook } : {}; // AI kicker/hook only while the headline is unedited
   return {
@@ -80,6 +80,8 @@ export async function frameDataForPost(p: any): Promise<FrameData> {
     rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : yardRates(p),
     tag: (p.tag && loadKeywords().find((x) => x.key === p.tag)?.gu) || '',
     breaking: Date.now() - Number(p.published_at || 0) < 3 * 3600e3 && Number(p.score) >= 8,
+    points: Array.isArray(fl.cap?.points) ? fl.cap.points.map((x: any) => noEmoji(String(x))) : [],
+    body: Array.isArray(fl.cap?.body) ? fl.cap.body.map((x: any) => noEmoji(String(x))) : [],
   };
 }
 /** Official rates for an agri post only when it is about a yard we really have rates for (carousel slide 3). */
@@ -110,20 +112,24 @@ export async function renderPost(postId: number, designOverride?: string | null)
 }
 
 /** How many carousel slides a post has (1 = no carousel): cover + summary (+ rates / key points). */
-export function slidesForPost(p: any): number {
-  return slideCount({ summary: noEmoji(p.summary), rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : yardRates(p) } as any);
+/** The Instagram post is exactly 2 slides: 1 = the photo poster (frame_url / ?slide=1), 2 = the detailed content card (DETAIL_SLIDE). */
+export const DETAIL_SLIDE = 4;
+export function slidesForPost(_p: any): number {
+  return 2;
 }
 /** Carousel slide n as PNG (cached on disk per revision). */
 export async function renderSlidePng(postId: number, n: number, designOverride?: string | null): Promise<Buffer> {
   const p = postWithItem(postId);
   if (!p) throw new Error('post not found');
   const design = designOfPost(p, designOverride);
-  const f = framePath(p.id, p.rev, n, design);
+  const detail = n === 2 || n === DETAIL_SLIDE; // slide 2 of the 2-slide post = the detail card (s2 kept for old links)
+  const f = framePath(p.id, p.rev, detail ? DETAIL_SLIDE : n, design);
   if (fs.existsSync(f)) return fs.readFileSync(f);
   const ws = getWorkspace(p.ws_id)!;
   const fd = await frameDataForPost(p), st = settingsForPost(p, ws.settings);
   // v3: the cover slide (1) is the v3 poster with a swipe hint; slides 2-3 (summary, rates) stay v2 so they match the carousel text layout
-  const png = design === 'v3' && n === 1 && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { swipe: true }) : await renderSlide(n, st, fd);
+  const png = detail ? (design === 'v3' ? await renderDetailV3(st, fd) : await renderSlide(2, st, fd))
+    : design === 'v3' && n === 1 && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { swipe: true }) : await renderSlide(n, st, fd);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, png);
   return png;
