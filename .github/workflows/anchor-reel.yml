@@ -158,7 +158,8 @@ jobs:
       - name: Report request status (failed)
         if: failure() && inputs.request_id != ''
         run: |
-          err=$(grep -E "SystemExit|Error|only [0-9]+ (usable )?stor" out/reel-log.txt 2>/dev/null | tail -1 | cut -c1-200)
+          if [ -s out/reel.mp4 ]; then err="reel rendered, but publishing it failed - see the run log"
+          else err=$(grep -vE "Gemini script|Claude script|ElevenLabs" out/reel-log.txt 2>/dev/null | grep -E "SystemExit|Error|only [0-9]+ (usable )?stor" | tail -1 | cut -c1-200); fi
           jq -nc --arg id "$REQ_ID" --arg e "${err:-render failed - see the run log}" --arg run "$RUN_URL" '{action:"status", id:($id|tonumber), status:"failed", error:$e, run_url:$run}' \
             | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
       - name: Publish bulletin at a fixed URL (releases/download/anchor-bulletin-latest/bulletin.mp4)
