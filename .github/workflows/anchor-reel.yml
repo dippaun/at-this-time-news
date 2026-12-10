@@ -19,7 +19,9 @@ on:
       title: { description: 'Release title (admin reel requests)', required: false, default: '' }
       mandi_endcard: { description: "'1' = append the animated mandi (APMC) rates end card (real rates only; skipped when none)", required: false, default: '1' }
 permissions: { contents: write }   # publishes the MP4 as a GitHub Release when `tag` is given
-concurrency: { group: anchor-reel, cancel-in-progress: false }
+# Admin reel requests get their own group (one per request): they start at once instead of waiting behind - or, while pending,
+# cancelling - the daily bulletin render.
+concurrency: { group: "anchor-reel${{ inputs.request_id != '' && format('-req{0}', inputs.request_id) || '' }}", cancel-in-progress: false }
 jobs:
   reel:
     runs-on: ubuntu-latest
