@@ -75,7 +75,7 @@ Deno.serve(async (req) => {
             story_id = excluded.story_id, keywords = excluded.keywords, category = excluded.category, focus = excluded.focus, lang = excluded.lang, template = excluded.template,
             score = excluded.score, keyword = excluded.keyword, location = excluded.location, frame_url = excluded.frame_url, reel_frame_url = excluded.reel_frame_url,
             slides = excluded.slides, rev = excluded.rev, summarizer = excluded.summarizer, caption_parts = coalesce(excluded.caption_parts, p.caption_parts), media_applied = excluded.media_applied, active = true, pipeline_updated_at = excluded.pipeline_updated_at, synced_at = now()`;
-        if (body.full && posts.length) await tx`update public.posts set active = false where active and not (id = any(${posts.map((p: any) => Number(p.id))}::bigint[]))`;
+        if (body.full && posts.length) await tx`update public.posts set active = false where active and left(coalesce(template, ''), 6) <> 'mandi_' and not (id = any(${posts.map((p: any) => Number(p.id))}::bigint[]))`;   // mandi_* drafts are made in the admin (mandi-share), not by the pipeline
         if (reels.length) await tx`
           insert into public.reels (tag, url, poster, title, story_ids, created_at, synced_at)
           select tag, url, poster, title, coalesce(story_ids,'[]'), created_at, now() from jsonb_to_recordset(${tx.json(reels)}::jsonb)
@@ -83,10 +83,10 @@ Deno.serve(async (req) => {
           on conflict (tag) do update set url = excluded.url, poster = excluded.poster, title = excluded.title, story_ids = excluded.story_ids, synced_at = now()`;
         if (mandi.length) {
           await tx`
-            insert into public.mandi_rates (yard, date, commodity, min_price, max_price, unit, arrival, source, synced_at)
-            select yard, date, commodity, min_price, max_price, unit, arrival, coalesce(source,''), now() from jsonb_to_recordset(${tx.json(mandi)}::jsonb)
-              as x(yard text, date date, commodity text, min_price numeric, max_price numeric, unit text, arrival text, source text)
-            on conflict (yard, date, commodity, source) do update set min_price = excluded.min_price, max_price = excluded.max_price, unit = excluded.unit, arrival = excluded.arrival, synced_at = now()`;
+            insert into public.mandi_rates (yard, date, commodity, min_price, max_price, modal_price, unit, arrival, source, synced_at)
+            select yard, date, commodity, min_price, max_price, modal_price, unit, arrival, coalesce(source,''), now() from jsonb_to_recordset(${tx.json(mandi)}::jsonb)
+              as x(yard text, date date, commodity text, min_price numeric, max_price numeric, modal_price numeric, unit text, arrival text, source text)
+            on conflict (yard, date, commodity, source) do update set min_price = excluded.min_price, max_price = excluded.max_price, modal_price = coalesce(excluded.modal_price, public.mandi_rates.modal_price), unit = excluded.unit, arrival = excluded.arrival, synced_at = now()`;
           await tx`delete from public.mandi_rates where date < current_date - 90`;
         }
         if (sources.length) await tx`

@@ -40,7 +40,7 @@ Deno.serve(async (req) => {
         )
         update public.reel_requests q set status = 'dispatched', story_ids = s.story_ids, claimed_at = now(), updated_at = now(), progress = 'starting renderer'
         from s where q.id = s.id
-        returning q.id, q.story_ids, q.title, q.post_ids`;
+        returning q.id, q.story_ids, q.title, q.post_ids, q.mandi_endcard`;
       return json({ request: rows[0] || null });
     }
 

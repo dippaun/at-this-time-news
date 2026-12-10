@@ -20,18 +20,18 @@ const REFRESH_MS = Number(process.env.MANDI_REFRESH_HOURS || 3) * 3600e3;
 const istDate = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d); // YYYY-MM-DD
 const ddmmyyyy = (iso: string) => iso.split('-').reverse().join('/');
 
-type Row = { commodity: string; min: number; max: number; arrival: string };
+type Row = { commodity: string; min: number; max: number; arrival: string; modal?: number | null };
 type SetIn = { yard: string; date: string; unit: string; source: string; rows: Row[] };
 
 function store(sets: SetIn[]) {
   const d = db();
   const wsIds = (d.prepare('SELECT id FROM workspaces').all() as any[]).map((w) => w.id);
   const del = d.prepare('DELETE FROM mandi_rates WHERE ws_id=? AND yard=? AND date=? AND source=?');
-  const ins = d.prepare('INSERT INTO mandi_rates (ws_id, yard, date, commodity, min_price, max_price, unit, sample, source, arrival, created_at) VALUES (?,?,?,?,?,?,?,0,?,?,?)');
+  const ins = d.prepare('INSERT INTO mandi_rates (ws_id, yard, date, commodity, min_price, max_price, unit, sample, source, arrival, created_at, modal_price) VALUES (?,?,?,?,?,?,?,0,?,?,?,?)');
   d.transaction(() => {
     for (const s of sets) for (const ws of wsIds) {
       del.run(ws, s.yard, s.date, s.source);
-      for (const r of s.rows) ins.run(ws, s.yard, s.date, r.commodity, r.min, r.max, s.unit, s.source, r.arrival, Date.now());
+      for (const r of s.rows) ins.run(ws, s.yard, s.date, r.commodity, r.min, r.max, s.unit, s.source, r.arrival, Date.now(), r.modal ?? null);
     }
     d.prepare('DELETE FROM mandi_rates WHERE date < ?').run(istDate(new Date(Date.now() - 15 * 86400e3)));
   })();
@@ -78,10 +78,10 @@ async function dataGov(): Promise<SetIn[]> {
       const k = `${m}|${date}`;
       by[k] = by[k] || { yard: MARKETS[m], date, unit: '20 કિલો', source: 'Agmarknet via data.gov.in (₹/quintal ÷ 5)|https://www.data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi', rows: [] };
       const name = guName(String(x.commodity || ''));
-      const max = Math.round(Number(x.max_price) / 5), min = Math.round(Number(x.min_price) / 5);
+      const max = Math.round(Number(x.max_price) / 5), min = Math.round(Number(x.min_price) / 5), modal = Number(x.modal_price) > 0 ? Math.round(Number(x.modal_price) / 5) : null;
       if (!name || !(max > 0)) continue;
-      const ex = by[k].rows.find((r) => r.commodity === name); // several varieties -> one min–max range
-      if (ex) { ex.min = Math.min(ex.min, min); ex.max = Math.max(ex.max, max); } else by[k].rows.push({ commodity: name, min, max, arrival: '' });
+      const ex = by[k].rows.find((r) => r.commodity === name); // several varieties -> one min–max range (modal only kept when there is a single variety)
+      if (ex) { ex.min = Math.min(ex.min, min); ex.max = Math.max(ex.max, max); ex.modal = null; } else by[k].rows.push({ commodity: name, min, max, arrival: '', modal });
     }
     return Object.values(by).filter((s) => s.rows.length >= 2);
   } catch {
@@ -101,10 +101,10 @@ function parseKalawad(records: any[]): SetIn[] {
     const date = `${yy.padStart(4, '20')}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`;
     by[date] = by[date] || { yard: 'કાલાવડ', date, unit: '20 કિલો', source: 'Agmarknet via data.gov.in (₹/quintal ÷ 5)|https://www.data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi', rows: [] };
     const name = guName(String(x.commodity || '')) || String(x.commodity || '').replace(/\(.*?\)/g, '').trim();
-    const max = Math.round(Number(x.max_price) / 5), min = Math.round(Number(x.min_price) / 5);
+    const max = Math.round(Number(x.max_price) / 5), min = Math.round(Number(x.min_price) / 5), modal = Number(x.modal_price) > 0 ? Math.round(Number(x.modal_price) / 5) : null;
     if (!name || !(max > 0)) continue;
     const ex = by[date].rows.find((q) => q.commodity === name);
-    if (ex) { ex.min = Math.min(ex.min, min); ex.max = Math.max(ex.max, max); } else by[date].rows.push({ commodity: name, min, max, arrival: '' });
+    if (ex) { ex.min = Math.min(ex.min, min); ex.max = Math.max(ex.max, max); ex.modal = null; } else by[date].rows.push({ commodity: name, min, max, arrival: '', modal });
   }
   return Object.values(by).filter((s) => s.rows.length >= 1);
 }
@@ -154,7 +154,7 @@ async function govJson(url: string): Promise<any> {
 
 export async function refreshRates(force = false) {
   const last = Number(kvGet('mandi_last_refresh') || 0);
-  const hasKal = !!(db().prepare("SELECT 1 FROM mandi_rates WHERE yard='કાલાવડ' AND sample=0 AND source<>'' LIMIT 1").get());
+  const hasKal = !!(db().prepare("SELECT 1 FROM mandi_rates WHERE yard='કાલાવડ' AND sample=0 AND source<>'' AND modal_price IS NOT NULL LIMIT 1").get());
   const skipGeneral = !force && Date.now() - last < REFRESH_MS;
   if (skipGeneral && hasKal) return { skipped: true };
   const sets: SetIn[] = [];

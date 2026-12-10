@@ -113,7 +113,7 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
   });
   const reels = (d.prepare('SELECT * FROM reels').all() as any[]).map((r) => ({ tag: r.tag, url: r.url, poster: r.poster, title: r.title, story_ids: safe(r.story_ids), created_at: ts(r.created_at) }));
   const since = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
-  const mandi = (d.prepare("SELECT yard, date, commodity, min_price, max_price, unit, arrival, source FROM mandi_rates WHERE ws_id=? AND sample=0 AND source<>'' AND date>=? ORDER BY date DESC LIMIT 1500").all(wsId, since) as any[])
+  const mandi = (d.prepare("SELECT yard, date, commodity, min_price, max_price, modal_price, unit, arrival, source FROM mandi_rates WHERE ws_id=? AND sample=0 AND source<>'' AND date>=? ORDER BY date DESC LIMIT 1500").all(wsId, since) as any[])
     .filter((m) => /^\d{4}-\d{2}-\d{2}$/.test(String(m.date)));
   const sources = (d.prepare('SELECT * FROM sources WHERE ws_id=?').all(wsId) as any[]).map((s) => ({ id: s.id, name: s.name, url: s.url, lang: s.lang, focus: s.focus, enabled: !!s.enabled, last_status: s.last_status, last_count: s.last_count, last_fetched_at: ts(s.last_fetched_at) }));
   const res = await call({ action: 'push', full: true, run: process.env.GITHUB_RUN_ID || null, stories, posts: pposts, reels, mandi, sources });

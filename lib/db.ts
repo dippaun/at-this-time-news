@@ -97,6 +97,7 @@ function init(db: Database.Database) {
   const rcols = (db.prepare('PRAGMA table_info(mandi_rates)').all() as any[]).map((c) => c.name);
   if (!rcols.includes('source')) db.exec("ALTER TABLE mandi_rates ADD COLUMN source TEXT DEFAULT ''");
   if (!rcols.includes('arrival')) db.exec("ALTER TABLE mandi_rates ADD COLUMN arrival TEXT DEFAULT ''");
+  if (!rcols.includes('modal_price')) db.exec('ALTER TABLE mandi_rates ADD COLUMN modal_price REAL'); // Agmarknet modal price (₹ per 20 kg); null where the yard publishes none
   // No sample data: drop any legacy demo rows and AI-extracted (unverified) rates.
   db.exec("DELETE FROM mandi_rates WHERE sample=1 OR source IS NULL OR source=''");
   seed(db);
