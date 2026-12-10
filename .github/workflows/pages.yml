@@ -33,7 +33,7 @@ jobs:
   cycle:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
+    environment: { name: github-pages, url: '${{ steps.deploy2.outputs.page_url || steps.deploy.outputs.page_url }}' }
     env:
       NEXT_PUBLIC_STATIC: '1'
       NEXT_PUBLIC_BASE_PATH: /at-this-time-news
@@ -138,6 +138,13 @@ jobs:
       - id: deploy
         if: steps.decide.outputs.go == '1'
         uses: actions/deploy-pages@v4
+        continue-on-error: true   # "Found 0 artifact(s)" is a transient GitHub API lag right after upload: retry once below
+      - name: Wait before deploy retry
+        if: steps.decide.outputs.go == '1' && steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - id: deploy2
+        if: steps.decide.outputs.go == '1' && steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
       # GitHub silently drops most '*/5' schedule runs (often only 1-2 a day actually run), so each run queues the next
       # light pass itself, ~5 minutes after it started. Public repo => no Actions minutes billed. At most one run is ever
       # queued (concurrency group). Kill switch: set repo variable PAGES_LOOP=off.
@@ -145,7 +152,7 @@ jobs:
         if: always() && vars.PAGES_LOOP != 'off' && github.ref == 'refs/heads/main'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          waiting=$(gh run list -R "${{ github.repository }}" -w pages.yml --json status -q '[.[] | select(.status=="queued" or .status=="pending" or .status=="waiting" or .status=="requested")] | length' -L 20 || echo 0)
+          waiting=$(gh run list -R "${{ github.repository }}" -w pages.yml --json status,createdAt -q '[.[] | select((.status=="queued" or .status=="pending" or .status=="waiting" or .status=="requested") and (now - (.createdAt|fromdateiso8601) < 1800))] | length' -L 20 || echo 0)
           if [ "${waiting:-0}" != "0" ]; then echo "a pages run is already queued - not chaining"; exit 0; fi
           started=$(gh run view "${{ github.run_id }}" -R "${{ github.repository }}" --json startedAt -q .startedAt 2>/dev/null || date -u +%FT%TZ)
           left=$(( 300 - ( $(date +%s) - $(date -d "$started" +%s) ) ))
