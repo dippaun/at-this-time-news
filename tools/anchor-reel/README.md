@@ -33,6 +33,29 @@ Outputs are `<out>.mp4`, `<out>-still-*.jpg`, `<out>-contact.jpg` and `<out>-fac
 
 CI: run **Actions → anchor-reel** with `stories` set to explicit ids, or leave `stories` and `story_id` empty to get the auto daily bulletin. With a `tag`, the MP4 becomes the release asset `releases/download/<tag>/reel.mp4`. Every bulletin also replaces `releases/download/anchor-bulletin-latest/bulletin.mp4`, which is a fixed URL.
 
+## Reporter v2 (default for bulletins)
+`REPORTER=v2` (default when `assets/presenter-v2/meta.json` exists; `REPORTER=v1` = old still portrait):
+* **Base:** `assets/presenter-v2/base.mp4`, a 10 s seamless idle loop of the same fictional presenter (generated footage, not a real person)
+  with natural blinks, small head moves and breathing, mouth closed. `prep_presenter.py raw.mp4` makes it: 25 fps loop, per-frame person alpha
+  (`matte.mp4`, rembg u2net_human_seg, temporally smoothed) and per-frame landmarks + Wav2Lip face boxes (`meta.json`).
+* **Lip-sync** (`lipsync_v2.py`): Wav2Lip GAN on the loop's frames (frame i uses base frame i mod N), with the mel window shifted 2 frames
+  (`MEL_SHIFT`) so the mouth lands on the sound (measured lag 0 frames vs. 80 ms early before). Only a feathered lower-face region is
+  kept; GFPGAN 1.4 re-details it on the aligned 512 px crop and it is colour-matched and blended onto the pristine filmed frame, so eyes, skin,
+  hair and blinks stay real footage. Output: `anchor_talk.mp4` + `anchor_talk-matte.mp4` (same frames).
+* The compositor uses the per-frame alpha and skips the procedural blink/head-motion (the footage has its own).
+* Evaluated and not used: MuseTalk (CPU-only box and 4-core Actions runners: ~1-1.5 s/frame for the UNet+VAE, i.e. 1-2 h per bulletin, and
+  its mmcv/mmpose stack does not install on Python 3.13), LatentSync (diffusion, GPU only), SadTalker (3DMM warping of a still: softer, rubbery face).
+
+## Script accuracy
+Per story, Gemini (Claude fallback when `ANTHROPIC_API_KEY` is set, then extractive) writes 2-4 natural spoken-Gujarati lines. Each line must
+carry a verbatim quote from the article; a line is dropped unless its quote is found in the article, every number it says appears in its quote
+digit-for-digit, and at least 45% of its words come from the quote. Numbers stay as digits on screen and in the fact-check, and are turned
+into Gujarati words only for the voice (`speakable()`: Indian grouping, dates, ₹, decimals).
+
+## Footer band hook (Ads)
+`REEL_FOOTER_IMAGE=<path or https URL>` (optional `REEL_FOOTER_Y`) stamps a band over the bottom of every bulletin frame, scaled to 1080 px
+wide and anchored to the canvas bottom by default (`job['footer']` in `bulletin_compose.py`). anchor-reel.yml input: `footer_url`.
+
 ## Single-story reel
 
 A 1080x1920 (9:16), 30 fps H.264 + AAC news reel for one story. The layout is:

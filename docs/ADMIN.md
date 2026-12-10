@@ -18,3 +18,10 @@ Instagram publishing remains a demo stub: “Ready to post” = approved.
 
 ## Rotate the sync secret
 `S=$(openssl rand -hex 32); printf %s "$S" | gh secret set KALAVAD_SYNC_SECRET -R dippaun/at-this-time-news` and store `sha256(S)` in `private.sync_secret` (SQL editor). Never commit it.
+
+## Reels from selected posts (Make reel)
+1. **Draft queue** → tick the box on each post card (editors/admins) → the bar shows **“N selected · Make reel”** → choose the order (↑/↓, remove), optional title → **Send to the reel maker**.
+2. That inserts a row in `public.reel_requests` (RLS: editors/admins insert `post_ids, title`; members read; the requester or an admin can cancel while queued; max 8 posts, max 3 open requests per user; audited).
+3. The **reel-requests** watcher workflow (`.github/workflows/reel-requests.yml`, one light job that polls every 20 s and re-queues itself; kill switch: repo variable `REEL_WATCH=off`) claims it through the `reel-requests` Edge Function (same shared secret as pipeline-sync) and dispatches `anchor-reel.yml` with `request_id`, the story ids in the chosen order and a `kalavad-reel-req<id>-<ts>` tag.
+4. `anchor-reel.yml` renders exactly those stories (`BULLETIN_EXACT=1`: no backfill/reordering; a story is only skipped if it has no photo or no fact-checkable sentence), reports `rendering` → `ready` (MP4 + poster release URLs, duration) or `failed`, and publishes the GitHub Release. Ready reels are also inserted into `public.reels`.
+5. **Reels** page: live status card per request (queued → starting → rendering → ready, polls every 8 s), inline player, Download MP4 and the run log link. Typical time: 1 min to start + 15–30 min to render.
