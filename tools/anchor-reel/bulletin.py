@@ -10,7 +10,7 @@ Rules baked in:
     found in the article are dropped, and a fact-check table is written next to the MP4
   * the news source is never named (script is filtered; on-screen text comes from our own headline)
 """
-import os, re, sys, json, time, html, sqlite3, datetime, subprocess, urllib.request, shutil, wave
+import os, re, sys, json, time, hashlib, html, sqlite3, datetime, subprocess, urllib.request, shutil, wave
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
@@ -159,6 +159,40 @@ def photo_ok(f):
         w, h = Image.open(f).size; return min(w, h) >= 250 and max(w, h) / min(w, h) <= 2.2   # no thin banners / thumbnails
     except Exception: return False
 
+def remote_photos(r, limit=4):
+    """Fallback when the cached gallery is gone (Pages prunes old media): the original cover (image_orig) and the article's
+    og:image / large <img> photos, downloaded into DATA_DIR/media. Real publisher photos only; never logos or icons."""
+    d = os.path.join(os.environ.get('DATA_DIR', os.path.join(ROOT, 'data')), 'media'); os.makedirs(d, exist_ok=True)
+    cands = [r['image_orig']] if 'image_orig' in r.keys() and r['image_orig'] else []
+    try:
+        req = urllib.request.Request(r['link'] or '', headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/124 Safari/537.36'})
+        h = urllib.request.urlopen(req, timeout=20).read().decode('utf8', 'ignore')
+        cands += re.findall(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)', h)
+        cands += [u for u in re.findall(r'<img[^>]+src=["\'](https://[^"\']+\.(?:jpe?g|webp)[^"\']*)', h) if not re.search(r'logo|icon|avatar|sprite|banner|ads?[/_-]', u, re.I)]
+    except Exception as e:
+        print('remote photos: article fetch failed for', r['id'], str(e)[:80])
+    out, seen = [], set()
+    for u in cands[:16]:
+        if not u or u in seen: continue
+        seen.add(u)
+        f = os.path.join(d, 'rp-' + hashlib.sha1(u.encode()).hexdigest() + '.jpg')
+        try:
+            if not os.path.exists(f):
+                req = urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/124 Safari/537.36'})
+                open(f, 'wb').write(urllib.request.urlopen(req, timeout=20).read())
+            if photo_ok(f) and not dup_photo(f, out): out.append(f)
+        except Exception: pass
+        if len(out) >= limit: break
+    return out
+
+def dup_photo(f, have):
+    """Same picture at another size (og:image is often a resized copy of the first gallery photo)."""
+    try:
+        from PIL import Image
+        a = np.asarray(Image.open(f).convert('L').resize((16, 16)), dtype=float)
+        return any(np.abs(a - np.asarray(Image.open(g).convert('L').resize((16, 16)), dtype=float)).mean() < 8 for g in have)
+    except Exception: return False
+
 def story_photos(r):
     """The story's REAL photos: the article gallery (items.media) plus the cover, never AI-generated covers (gen-*)."""
     urls = []
@@ -305,8 +339,10 @@ def story_segment(r, kal, work):
     if re.search(SOURCES, head, re.I) or re.search(r'(\.\.\.|…)$', head): head = norm(o.get('headline')) or norm(r['title'])
     head = re.sub(r'\s*(\.\.\.|…)$', '', head)
     photos = []
-    for j, u in enumerate(story_photos(r) or [r['image_url']]):
-        f = media_file(u)
+    urls = story_photos(r)
+    if not urls: urls = remote_photos(r)   # CI: older /api/media files are pruned from Pages -> the article's own photos
+    for j, u in enumerate(urls or [r['image_url']]):
+        f = media_file(u) if u.startswith('/api/media/') else u
         if f and photo_ok(f): dst = os.path.join(work, f"photo-{r['id']}-{j}.jpg"); shutil.copy(f, dst); photos.append(dst)
     if not photos: raise RuntimeError(f"story {r['id']}: no photo")
     photo = photos[0]
