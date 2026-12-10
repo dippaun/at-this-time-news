@@ -44,6 +44,7 @@ jobs:
       FETCH_INTERVAL_MINUTES: '0'
       MAX_ITEMS_PER_RUN: '6'
       IMAGE_BACKFILL_PER_RUN: '12'
+      AI_BACKFILL_PER_RUN: '8'            # re-summarise this many older extractive (English / headline-only) posts per run once Gemini quota allows (was 3)
       IMAGE_AI_PER_RUN: ${{ github.event.inputs.repair == '1' && '50' || '8' }}          # story-specific AI images per run for posts (headline-card guarantee is unlimited)
       IMAGE_REPAIR: ${{ github.event.inputs.repair == '1' && '1' || '' }}
       IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '720000' || '300000' }}
