@@ -210,25 +210,62 @@ def place_for(r, kal):
 def gemini_lines(r, body, kal):
     key = os.environ.get('GEMINI_API_KEY')
     if not key: return None
-    prompt = f"""You write one story segment of a Gujarati TV news bulletin (AT THIS TIME, Jasdan/Rajkot).
-Use ONLY facts stated in ARTICLE. Every spoken line must be backed by a VERBATIM quote copied character-for-character from ARTICLE (headline or body).
-Do not add facts, opinions, guesses, causes or consequences. No names of private persons, accused or officials (use their role instead).
-Never mention any newspaper, channel, website, or 'reports say'. Write all numbers as Gujarati words (e.g. ત્રણસો સત્તાવીસ).
-Return JSON: {{"lines":[{{"say":"Gujarati sentence ending with '.'","quote":"exact text from ARTICLE"}}], "headline":"Gujarati, max 11 words, digits allowed", "place":"Gujarati name of the town/district the story is mainly about", "tag":"one Gujarati word topic e.g. ખેતી/ઉદ્યોગ/શહેર/હવામાન", "kicker":"first words of your headline (place + subject, max 46 characters)", "hook":"the remaining words of your headline, the punchy payoff (2-4 words, max 26 characters); kicker + hook = the headline words in the same order"}}
-2-4 lines, 30-60 words total, broadcast style, first line states the main news.
-HEADLINE: {r['title']}
-ARTICLE:
-{body[:4500] or (r['description'] or '')}"""
+    prompt = script_prompt(r, body)
     models = [m for m in [os.environ.get('GEMINI_MODEL'), 'gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'] if m]
-    for model in dict.fromkeys(models):
+    rounds = list(dict.fromkeys(models))
+    cache = os.path.join(os.environ.get('DATA_DIR', '.'), 'script-cache', f"{r['id']}.json")
+    if os.path.exists(cache):
+        try: return json.load(open(cache))
+        except Exception: pass
+    for k, model in enumerate(rounds * 3):   # three rounds: the free tier often answers 503/429 for a few seconds
+        if k and k % len(rounds) == 0: time.sleep(10 * (k // len(rounds)))
         req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
                                      data=json.dumps({'contents': [{'parts': [{'text': prompt}]}], 'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.2}}).encode(),
                                      headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
         try:
-            return json.loads(json.load(urllib.request.urlopen(req, timeout=120))['candidates'][0]['content']['parts'][0]['text'])
+            o = json.loads(json.load(urllib.request.urlopen(req, timeout=120))['candidates'][0]['content']['parts'][0]['text'])
+            try: os.makedirs(os.path.dirname(cache), exist_ok=True); json.dump(o, open(cache, 'w'), ensure_ascii=False)
+            except Exception: pass
+            return o
         except Exception as e:
             print('Gemini script', model, 'failed for', r['id'], str(e)[:100])
-    return None
+    return claude_lines(prompt, r['id'])
+
+def script_prompt(r, body):
+    return f"""You are the script writer of AT THIS TIME, a Gujarati TV news channel (Jasdan/Rajkot). Write what our AI reporter SAYS for one story.
+Sound like a real Gujarati TV anchor talking to viewers: natural spoken Gujarati, short clear sentences (8-16 words), active voice, no bureaucratic chains, no bullet style.
+FACTS: use ONLY facts stated in ARTICLE. Every spoken line must be backed by a VERBATIM quote copied character-for-character from ARTICLE (headline or body); the line must say the same thing as its quote, only phrased for speaking.
+Keep every number, date, amount and count EXACTLY as written in ARTICLE, in digits (e.g. 2025-26, 400, 3.5) - never round, convert or invent numbers.
+Keep names of places, villages, schemes, offices, institutions and of public office-holders (MLA, MP, Collector, Mamlatdar, Sarpanch, municipal president) exactly as spelled in ARTICLE.
+Never name private persons, victims or accused (use their role instead). Do not add opinions, guesses, causes or consequences.
+State facts neutrally: leave out the article's own opinions, sarcasm and idioms (e.g. 'ફીફા ખાંડતી', 'સૂરસૂરિયું', 'ઢાંકપીછોડો').
+Never mention any newspaper, channel, website, social media page or 'reports say'.
+Never say 'આજે', 'ગઈકાલે', 'આવતીકાલે' or other relative days (the bulletin airs later); use the date from ARTICLE if one is given.
+Return JSON: {{"lines":[{{"say":"Gujarati sentence ending with '.'","quote":"exact text from ARTICLE"}}], "headline":"Gujarati, max 11 words, digits allowed", "place":"Gujarati name of the town/district the story is mainly about", "tag":"one Gujarati word topic e.g. ખેતી/ઉદ્યોગ/શહેર/હવામાન", "kicker":"first words of your headline (place + subject, max 46 characters)", "hook":"the remaining words of your headline, the punchy payoff (2-4 words, max 26 characters); kicker + hook = the headline words in the same order"}}
+2-4 lines, 30-60 words total; the first line states the main news (what happened, where); the last line gives the most useful detail (date, place, who benefits).
+HEADLINE: {r['title']}
+ARTICLE:
+{body[:4500] or (r['description'] or '')}"""
+
+def claude_lines(prompt, rid):
+    key = os.environ.get('ANTHROPIC_API_KEY')
+    if not key: return None
+    req = urllib.request.Request('https://api.anthropic.com/v1/messages', data=json.dumps({
+        'model': os.environ.get('ANTHROPIC_MODEL', 'claude-haiku-4-5-20251001'), 'max_tokens': 1500, 'temperature': 0.2,
+        'messages': [{'role': 'user', 'content': prompt + '\nReply with the JSON object only.'}]}).encode(),
+        headers={'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01'})
+    try:
+        t = json.load(urllib.request.urlopen(req, timeout=90))['content'][0]['text']
+        return json.loads(t[t.index('{'):t.rindex('}') + 1])
+    except Exception as e:
+        print('Claude script failed for', rid, str(e)[:100]); return None
+
+GU_D = str.maketrans('૦૧૨૩૪૫૬૭૮૯', '0123456789')
+def nums(t): return re.findall(r'\d+(?:[.,]\d+)*', (t or '').translate(GU_D))
+def stem_overlap(say, quote):
+    """Share of the spoken line's content words that also occur (first 3 letters) in its quote: a paraphrase guard."""
+    sw = [w for w in re.findall(r'[\u0A80-\u0AFF]{3,}', say)]; qw = {w[:3] for w in re.findall(r'[\u0A80-\u0AFF]{3,}', quote)}
+    return 1.0 if not sw else sum(w[:3] in qw for w in sw) / len(sw)
 
 def verify(lines, hay):
     H = norm(hay); out = []
@@ -237,6 +274,9 @@ def verify(lines, hay):
         parts = [p.strip() for p in re.split(r'…|\.\.\.', q) if len(p.strip()) > 8]
         ok = bool(parts) and all(p in H for p in parts)
         if re.search(SOURCES, say, re.I): ok = False
+        if ok and not set(nums(say)) <= set(nums(q)): ok = False        # every number spoken must be in its quote, verbatim
+        if ok and stem_overlap(say, q) < 0.45: ok = False                # the line must stay close to its quote (no invented facts)
+        say = re.sub(r'^(આજે|ગઈકાલે|ગઇકાલે|આવતીકાલે)\s*,?\s*', '', say)  # the bulletin airs later: no relative days
         out.append({'say': say, 'quote': q, 'match': ok})
     return out
 
@@ -251,16 +291,19 @@ def story_segment(r, kal, work):
     lines = verify(o.get('lines') or [], hay)
     good = [l for l in lines if l['match']]
     if len(good) < 2:  # extractive fallback: first complete sentences of the article body (verbatim, so self-verifying)
-        src = [x for x in tts.sentences(body.replace('\n', ' ')) if 30 < len(x) < 200 and not re.search(SOURCES, x, re.I) and not re.search(r'(\.\.\.|…)$', x)]
-        if len(src) < 2: src += [x for x in tts.sentences(norm(r['description'])) if 30 < len(x) < 200 and not re.search(r'(\.\.\.|…)', x)]
-        lines = good = [{'say': x, 'quote': x, 'match': True} for x in src[:3]]; o = {}
+        src = [x for x in split_sentences(body.replace('\n', ' ')) if 30 < len(x) < 200 and not re.match(r'^(આજે|ગઈકાલે)', x) and not re.search(BOILER, x, re.I) and not re.search(SOURCES, x, re.I) and not re.search(r'(\.\.\.|…)$', x)]
+        if len(src) < 2: src += [x for x in split_sentences(norm(r['description'])) if 30 < len(x) < 200 and not re.search(r'(\.\.\.|…)', x)]
+        src = [x for x in src if not re.search(IDIOMS, x)]
+        lines = good = [{'say': spoken_clean(x), 'quote': x, 'match': True} for x in src[:3]]; o = {}
     place = norm(o.get('place')) or place_for(r, kal)
     if 'કાલાવડ' in place and not kal: place = 'જામનગર'  # Kalavad pill only for Kalavad-primary stories
     if kal: place = 'કાલાવડ'
     tag = 'કાલાવડ' if kal else (norm(o.get('tag')) or TAG_GU.get(r['category'] or '', 'સમાચાર'))
     if tag == 'કાલાવડ' and not kal: tag = TAG_GU.get(r['category'] or '', 'સમાચાર')
-    head = norm(o.get('headline')) or norm(r['headline'] or r['title'])
-    if re.search(SOURCES, head, re.I): head = norm(r['headline'] or r['title'])
+    # On screen: the post's own (reviewed) headline first, so the reel matches what the editor selected; Gemini's only as fallback.
+    head = norm(r['headline']) or norm(o.get('headline')) or norm(r['title'])
+    if re.search(SOURCES, head, re.I) or re.search(r'(\.\.\.|…)$', head): head = norm(o.get('headline')) or norm(r['title'])
+    head = re.sub(r'\s*(\.\.\.|…)$', '', head)
     photos = []
     for j, u in enumerate(story_photos(r) or [r['image_url']]):
         f = media_file(u)
@@ -278,6 +321,26 @@ def story_segment(r, kal, work):
             'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': [[l['say'], l['quote']] for l in good], 'checked': lines, 'kalavad_primary': kal,
             'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
 
+IDIOMS = r'(ફીફા|સૂરસૂરિયું|સુરસુરિયું|ઢાંકપીછોડો|ઘોર નિદ્રા|ભીનું સંકેલ|આંખ આડા કાન|\?\!|\!\?)'
+def spoken_clean(x):
+    """Extractive lines are read aloud: drop a print dateline ('જામનગર: '), a leading connective and '..!' style punctuation."""
+    x = re.sub(r'^[\u0A80-\u0AFF ]{2,20}\s*:\s*', '', x)
+    x = re.sub(r'^(કારણ કે|પરંતુ|જ્યારે|તેમજ|અને)\s*,?\s*', '', x)
+    x = re.sub(r'[.!]{2,}', '.', x).strip()
+    return x if x.endswith(('.', '?')) else x + '.'
+BOILER = r'(youtube|facebook|instagram|whatsapp|subscribe|સબ્સ્ક્રાઇબ|ચેનલ|લાઈક|લાઇક|શેર કરો|ફોલો કરો|cookie|copyright|#)'
+ABBR = {'તા', 'શ્રી', 'ડૉ', 'ડો', 'સ્વ', 'રૂ', 'નં', 'શ્રીમતી', 'કુ', 'પ્રો', 'સી', 'એ', 'બી', 'ડી', 'જી', 'પી', 'આર', 'એસ', 'એમ', 'વી', 'ટી', 'કે', 'એન', 'Dr', 'Mr', 'Smt', 'No', 'Rs'}
+def split_sentences(text):
+    """Sentence split that does not break after abbreviations/initials (તા. 02/12, સી.સી. રોડ, શ્રી.)."""
+    out, cur = [], ''
+    for tok in re.split(r'(?<=[.!?।])\s+', text or ''):
+        cur = f'{cur} {tok}'.strip() if cur else tok
+        last = re.findall(r'([^\s.]+)[.!?।]$', tok)
+        if last and (last[0] in ABBR or len(last[0]) <= 1 or re.fullmatch(r'[\d/.-]+', last[0])): continue
+        out.append(cur); cur = ''
+    if cur: out.append(cur)
+    return [x.strip() for x in out if x.strip()]
+
 def factcheck_md(stories, ticker, path):
     L = ['# Bulletin fact-check', '', 'Every spoken line needs a verbatim quote from the original article (checked by script); lines without one were dropped. Numbers are spoken as words.', '']
     for n, s in enumerate(stories, 1):
@@ -292,7 +355,33 @@ def factcheck_md(stories, ticker, path):
 def wav_dur(p):
     w = wave.open(p); d = w.getnframes() / w.getframerate(); w.close(); return d
 
+GU_0_99 = ('શૂન્ય એક બે ત્રણ ચાર પાંચ છ સાત આઠ નવ દસ અગિયાર બાર તેર ચૌદ પંદર સોળ સત્તર અઢાર ઓગણીસ વીસ એકવીસ બાવીસ ત્રેવીસ ચોવીસ પચ્ચીસ છવ્વીસ '
+           'સત્તાવીસ અઠ્ઠાવીસ ઓગણત્રીસ ત્રીસ એકત્રીસ બત્રીસ તેત્રીસ ચોત્રીસ પાંત્રીસ છત્રીસ સાડત્રીસ આડત્રીસ ઓગણચાલીસ ચાલીસ એકતાલીસ બેતાલીસ તેતાલીસ '
+           'ચુમ્માલીસ પિસ્તાલીસ છેતાલીસ સુડતાલીસ અડતાલીસ ઓગણપચાસ પચાસ એકાવન બાવન ત્રેપન ચોપન પંચાવન છપ્પન સત્તાવન અઠ્ઠાવન ઓગણસાઠ સાઠ એકસઠ બાસઠ '
+           'ત્રેસઠ ચોસઠ પાંસઠ છાસઠ સડસઠ અડસઠ ઓગણસિત્તેર સિત્તેર એકોતેર બોતેર તોતેર ચુમોતેર પંચોતેર છોતેર સિત્યોતેર ઇઠ્યોતેર ઓગણએંસી એંસી એક્યાસી '
+           'બ્યાસી ત્યાસી ચોર્યાસી પંચ્યાસી છ્યાસી સિત્યાસી ઇઠ્યાસી નેવ્યાસી નેવું એકાણું બાણું ત્રાણું ચોરાણું પંચાણું છન્નું સત્તાણું અઠ્ઠાણું નવ્વાણું').split()
+def gu_words(n):
+    """Integer -> spoken Gujarati (Indian grouping: કરોડ, લાખ, હજાર, સો)."""
+    if n < 100: return GU_0_99[n]
+    out = []
+    for v, w in ((10 ** 7, 'કરોડ'), (10 ** 5, 'લાખ'), (1000, 'હજાર'), (100, 'સો')):
+        if n >= v: q, n = divmod(n, v); out.append(f'{gu_words(q)} {w}' if v > 100 else ('એકસો' if q == 1 else f'{GU_0_99[q]}સો'))
+    if n: out.append(GU_0_99[n])
+    return ' '.join(out)
+def speakable(line):
+    """What the reporter says: digits (kept verbatim on screen and in the fact-check) become Gujarati words for the voice."""
+    t = (line or '').translate(GU_D).replace('₹', 'રૂપિયા ')
+    def one(m):
+        x = m.group(0).replace(',', '')
+        if '.' in x: a, b = x.split('.', 1); return f"{gu_words(int(a))} પોઇન્ટ {' '.join(GU_0_99[int(c)] for c in b)}"
+        return gu_words(int(x)) if len(x) <= 9 else x
+    MON = 'જાન્યુઆરી ફેબ્રુઆરી માર્ચ એપ્રિલ મે જૂન જુલાઈ ઓગસ્ટ સપ્ટેમ્બર ઓક્ટોબર નવેમ્બર ડિસેમ્બર'.split()
+    t = re.sub(r'\b(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b', lambda m: f"{int(m.group(1))} {MON[int(m.group(2)) - 1]} {m.group(3)}" if 1 <= int(m.group(2)) <= 12 else m.group(0), t)
+    t = re.sub(r'(\d+)\s*-\s*(\d+)', r'\1 \2', t)          # 2025-26 -> 2025 26 (spoken as two numbers)
+    return re.sub(r'\d+(?:,\d+)*(?:\.\d+)?', one, t)
+
 def seg_audio(name, lines, work, provider):
+    lines = [speakable(l) for l in lines]
     out = os.path.join(work, f'{name}.wav'); text = '\n'.join(lines)
     if provider == 'gemini': return out, 'gemini:' + tts.gemini(text, out)
     if provider == 'elevenlabs':
@@ -347,14 +436,21 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.5, b
     voice = os.path.join(work, 'voice_full.wav'); sh(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-ar', '24000', '-ac', '1', voice])
     v16 = os.path.join(work, 'voice16.wav'); sh(['ffmpeg', '-v', 'error', '-y', '-i', voice, '-ar', '16000', '-ac', '1', v16])
     t1 = time.time()
-    # lip-sync + face restore
-    w2l = os.environ.get('WAV2LIP_DIR', os.path.join(HERE, 'Wav2Lip')); lips = os.path.join(work, 'lipsync.mp4')
-    sh([sys.executable, 'inference.py', '--checkpoint_path', 'checkpoints/wav2lip_gan.pth', '--face', os.path.abspath(anchor_png), '--audio', v16,
-        '--outfile', lips, '--static', 'True', '--fps', '25', '--pads', '0', '15', '0', '0', '--resize_factor', '1', '--wav2lip_batch_size', '64'], cwd=w2l)
-    t2 = time.time()
     talk = os.path.join(work, 'anchor_talk.mp4')
-    sh([sys.executable, os.path.join(HERE, 'restore.py'), lips, talk, meta['landmarks']], env={**os.environ, 'BASE_IMAGE': os.path.abspath(anchor_png)})
-    t3 = time.time()
+    pdir = os.environ.get('PRESENTER_DIR', os.path.join(HERE, 'assets', 'presenter-v2'))
+    live = os.environ.get('REPORTER', 'v2') == 'v2' and os.path.exists(os.path.join(pdir, 'meta.json'))
+    if live:   # reporter v2: filmed presenter loop, Wav2Lip mouth region only + GFPGAN, per-frame alpha
+        sh([sys.executable, os.path.join(HERE, 'lipsync_v2.py'), v16, pdir, talk])
+        pm = json.load(open(os.path.join(pdir, 'meta.json')))
+        meta = {k: pm[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot')}; meta['eyes'] = []
+        t2 = t3 = time.time()
+    else:      # reporter v1: still portrait + procedural blinks / head motion
+        w2l = os.environ.get('WAV2LIP_DIR', os.path.join(HERE, 'Wav2Lip')); lips = os.path.join(work, 'lipsync.mp4')
+        sh([sys.executable, 'inference.py', '--checkpoint_path', 'checkpoints/wav2lip_gan.pth', '--face', os.path.abspath(anchor_png), '--audio', v16,
+            '--outfile', lips, '--static', 'True', '--fps', '25', '--pads', '0', '15', '0', '0', '--resize_factor', '1', '--wav2lip_batch_size', '64'], cwd=w2l)
+        t2 = time.time()
+        sh([sys.executable, os.path.join(HERE, 'restore.py'), lips, talk, meta['landmarks']], env={**os.environ, 'BASE_IMAGE': os.path.abspath(anchor_png)})
+        t3 = time.time()
     # music bed + mix (speech-ducked, loudness normalised to -14 LUFS)
     total = bumper + t + 1.5; music = os.path.join(work, 'music.wav')
     stings = ','.join(f"{bumper + s['start']:.2f}" for s in timeline[1:-1])
@@ -371,15 +467,23 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.5, b
            'title': TITLE_K if kal else 'આજના મુખ્ય સમાચાર',
            'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent')} for s in job_stories],
            'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
-           'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}},
+           'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **({'matte_video': os.path.splitext(talk)[0] + '-matte.mp4'} if live else {}),
+                      **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}},
            'anchor_top_y': meta.get('anchor_top_y', 880), 'out': out, 'stills': sorted(set(list(stills) + auto)),
            'stills_prefix': os.path.splitext(out)[0] + '-still-'}
+    if os.environ.get('REEL_FOOTER_IMAGE'):   # Ads hook: footer band stamped over the bottom of every frame (see bulletin_compose.py)
+        job['footer'] = {'image': footer_file(os.environ['REEL_FOOTER_IMAGE'], work), **({'y': int(os.environ['REEL_FOOTER_Y'])} if os.environ.get('REEL_FOOTER_Y') else {})}
     jp = os.path.join(work, 'bulletin_job.json'); json.dump(job, open(jp, 'w'), ensure_ascii=False, indent=1)
     sh([sys.executable, os.path.join(HERE, 'bulletin_compose.py'), jp])
     t4 = time.time()
     contact_sheet(job['stills_prefix'], os.path.splitext(out)[0] + '-contact.jpg')
     return {'voice': '+'.join(sorted(prov)), 'secs': {'tts': round(t1 - t0), 'lipsync': round(t2 - t1), 'restore': round(t3 - t2),
             'compose': round(t4 - t3), 'total': round(t4 - t0)}, 'duration': round(total, 1)}
+
+def footer_file(src, work):
+    if not src.startswith('https://'): return src
+    f = os.path.join(work, 'footer-band' + (os.path.splitext(src.split('?')[0])[1] or '.png'))
+    urllib.request.urlretrieve(src, f); return f
 
 def contact_sheet(prefix, out, cols=4):
     from PIL import Image

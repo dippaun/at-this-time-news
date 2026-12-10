@@ -32,6 +32,7 @@ jobs:
       ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'y2H4TwIU5I2L0JXOdBeX' }}
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # optional script fallback (unset = Gemini, then extractive)
       BULLETIN_EXACT: ${{ inputs.request_id != '' && '1' || '' }}   # admin selection: exactly these stories, in this order, no backfill
       KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}       # only for reporting request status (never printed)
       REQ_URL: https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-requests
