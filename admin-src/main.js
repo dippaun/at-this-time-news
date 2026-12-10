@@ -227,11 +227,27 @@ const frameList = (p) => {
   const first = pendingMedia ? (mo.kind === 'video' ? mo.poster || mo.url : mo.url) : p.frame_url;
   const f = [first, detailSlide(p)].filter(Boolean); if (!f.length && p.story?.image_url) f.push(p.story.image_url); return f;
 };
-const trk = (p) => `<div class="trk">${frameList(p).map((u, i) => `<img src="${esc(u)}" ${i === 0 && p.story?.image_url ? `data-alt="${esc(p.story.image_url)}"` : ''} alt="" loading="lazy" draggable="false">`).join('')}</div>`;
+const trk = (p) => `<div class="trk">${frameList(p).map((u, i) => `<img src="${esc(u)}" ${i === 0 && p.story?.image_url ? `data-alt="${esc(p.story.image_url)}"` : ''}${i > 0 && u === detailSlide(p) ? ' data-detail="1"' : ''} alt="" loading="lazy" draggable="false">`).join('')}</div>`;
+/** Slide 2 (detail card) not exported yet: drop it from the carousel (image, dot, counter, arrows, legend) so no broken slide shows. */
+function dropMissingSlides(scope) {
+  $$('img[data-detail]', scope).forEach((img) => {
+    if (img.dataset.watched) return; img.dataset.watched = '1';
+    const drop = () => {
+      const root = img.closest('.pimg,.carousel'); if (!root || !img.parentNode) return;
+      img.remove(); root.querySelector('.dots i:last-child')?.remove();
+      const n = root.querySelectorAll('.trk img').length, c = root.querySelector('.cnt');
+      if (n <= 1) { root.querySelectorAll('.dots, .cnav').forEach((x) => x.remove()); c?.remove(); root.closest('.sheet-l')?.querySelector('.slides-legend')?.remove(); }
+      else if (c) c.textContent = `1/${n}`;
+      const tr = root.querySelector('.trk'); if (tr) tr.style.transform = 'translateX(0)';
+      root.querySelectorAll('.dots i').forEach((d, j) => d.classList.toggle('on', j === 0));
+    };
+    if (img.complete && img.naturalWidth === 0) drop(); else img.addEventListener('error', drop, { once: true });
+  });
+}
 /** Swipeable carousel: arrows, dots, pointer drag. `root` holds .trk; calls onTap if the gesture was a tap. */
 function bindCarousel(root, onTap) {
-  const tr = $('.trk', root); const n = tr?.children.length || 0; let i = 0; const dots = $$('.dots i', root);
-  const go = (k) => { i = Math.max(0, Math.min(n - 1, k)); tr.style.transform = `translateX(${-i * 100}%)`; dots.forEach((d, j) => d.classList.toggle('on', j === i)); const c = $('.cnt', root); if (c) c.textContent = `${i + 1}/${n}`; };
+  const tr = $('.trk', root); let n = tr?.children.length || 0; let i = 0; const dots = $$('.dots i', root);
+  const go = (k) => { n = tr?.children.length || 0; i = Math.max(0, Math.min(n - 1, k)); tr.style.transform = `translateX(${-i * 100}%)`; dots.forEach((d, j) => d.classList.toggle('on', j === i)); const c = $('.cnt', root); if (c) c.textContent = `${i + 1}/${n}`; };
   $$('[data-car]', root).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); go(i + Number(b.dataset.car)); }));
   let x0 = null, dx = 0, moved = false;
   root.addEventListener('pointerdown', (e) => { if (e.target.closest('button,a')) return; x0 = e.clientX; dx = 0; moved = false; tr.classList.add('drag'); });
@@ -446,6 +462,7 @@ function postCard(p) {
 function bindCard(card) {
   const id = Number(card.dataset.id);
   bindCarousel($('.pimg', card), () => { selectCard(id, false); openPost(id); });
+  dropMissingSlides(card);
   $$('[data-edit]', card).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); selectCard(id, false); openPost(id); }));
   card.addEventListener('pointerdown', () => selectCard(id, false));
   const rail = $('.rail', card); if (!rail) return; const knob = $('.knob', rail);
@@ -512,7 +529,7 @@ async function openPost(id) {
         <button type="button" class="btn ig" data-ig>${ic('ig')} ${esc(t('igDemo'))}</button></div>` : `<div class="ro-note">${ic('lock')} ${esc(t('viewOnly'))}</div>`}</form></div>`;
   document.body.classList.add('noscroll');
   $$('[data-close]').forEach((x) => x.addEventListener('click', closeModal));
-  bindCarousel($('#car'));
+  bindCarousel($('#car')); dropMissingSlides($('#car'));
   const cap = $('textarea[name=caption]'); const paintCap = () => { $('#mcap').innerHTML = `<b>${esc(String(handle).replace(/^@/, ''))}</b>${hashHtml(cap.value)}`; const n = [...cap.value].length, c = $('#ccount'); if (c) { c.textContent = `${n}/2200`; c.classList.toggle('over', n > 2200); } };
   cap?.addEventListener('input', paintCap); paintCap();
   if (!ed) return;

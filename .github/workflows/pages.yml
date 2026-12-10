@@ -77,6 +77,14 @@ jobs:
           if git fetch -q --depth=1 origin data 2>/dev/null; then
             git archive FETCH_HEAD media 2>/dev/null | tar -x -C data || true
             echo "data-branch media files: $(ls data/media 2>/dev/null | wc -l)"
+      - name: Overlay slide-2 detail cards pre-rendered on the data branch
+        run: |
+          # frames/<id>-<rev>-<ts>-v3-s4.jpg pushed from the box (batch render of every admin/portal post) seed the export cache.
+          if git fetch -q --depth=1 origin data 2>/dev/null; then
+            git archive FETCH_HEAD frames 2>/dev/null | tar -x -C data || true
+            cp -n data/frames/*-s4.jpg data/static-frames/ 2>/dev/null || true
+            echo "data-branch detail slides: $(ls data/frames 2>/dev/null | wc -l)"
+          fi
           fi
       - run: npm ci --no-audit --no-fund
       - name: Restore Next build
@@ -122,6 +130,8 @@ jobs:
           if ls data/media/gen-*.jpg >/dev/null 2>&1; then
             cp -f data/media/gen-*.jpg /tmp/state/media/
           fi
+          # keep the pre-rendered slide-2 detail cards on the data branch
+          if git fetch -q --depth=1 origin data 2>/dev/null; then git archive FETCH_HEAD frames 2>/dev/null | tar -x -C /tmp/state || true; fi
           cd /tmp/state && git init -q && git checkout -q -b data
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           printf 'Pipeline state for the GitHub Pages build (SQLite: fetched items, summaries, image refs). Public news data only; no secrets.\n' > README.md

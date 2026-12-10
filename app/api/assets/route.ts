@@ -33,9 +33,9 @@ export async function GET(req: Request) {
   const frames: string[] = [];
   c.posts.forEach((p, idx) => {
     frames.push(frameUrl(p.id, p.rev, 'post', p.updated_at));
-    if (idx < 150) { // 2-slide post: s4 = detail card (admin carousel slide 2); s1 = poster with swipe hint (public story page, newest only)
+    { // 2-slide post: s4 = detail card for EVERY post (admin carousel slide 2); s1 = poster with swipe hint (public story page, newest only)
       let n = 1; try { n = slidesForPost(postWithItem(p.id)); } catch { /* single image */ }
-      if (n > 1) { frames.push(frameUrl(p.id, p.rev, 's4', p.updated_at)); if (idx < 120) frames.push(frameUrl(p.id, p.rev, 's1', p.updated_at)); }
+      if (n > 1 && p.id < 5000000000) { frames.push(frameUrl(p.id, p.rev, 's4', p.updated_at)); if (idx < 120) frames.push(frameUrl(p.id, p.rev, 's1', p.updated_at)); }
     }
   });
   const base = process.env.NEXT_PUBLIC_BASE_PATH || '';
