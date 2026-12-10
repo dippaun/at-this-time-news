@@ -30,7 +30,7 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'pull') {
-      const posts = await sql`select id, status, headline, summary, caption, hashtags, admin_version from public.posts where admin_version > admin_synced_version order by id limit 200`;
+      const posts = await sql`select id, status, headline, summary, caption, hashtags, media_override, admin_version from public.posts where admin_version > admin_synced_version order by id limit 200`;
       const sources = await sql`select id, enabled, admin_version from public.sources where admin_version > admin_synced_version`;
       const keywords = await sql`select kind, parent, en, gu, origin from public.keywords where enabled order by id`;
       const settings = await sql`select key, value from public.app_settings`;
@@ -58,12 +58,12 @@ Deno.serve(async (req) => {
             category = excluded.category, via = excluded.via, public_url = excluded.public_url, synced_at = now()`;
         if (posts.length) await tx`
           insert into public.posts as p (id, story_id, headline, summary, caption, hashtags, keywords, category, focus, lang, template, score, status, keyword, location,
-            frame_url, reel_frame_url, slides, rev, summarizer, caption_parts, active, created_at, pipeline_updated_at, synced_at)
+            frame_url, reel_frame_url, slides, rev, summarizer, caption_parts, media_applied, active, created_at, pipeline_updated_at, synced_at)
           select id, story_id, coalesce(headline,''), coalesce(summary,''), coalesce(caption,''), coalesce(hashtags,'[]'), coalesce(keywords,'[]'), category, focus, lang, template, score,
-            coalesce(status,'draft'), coalesce(keyword,''), coalesce(location,''), frame_url, reel_frame_url, coalesce(slides,'[]'), coalesce(rev,1), summarizer, caption_parts, true,
+            coalesce(status,'draft'), coalesce(keyword,''), coalesce(location,''), frame_url, reel_frame_url, coalesce(slides,'[]'), coalesce(rev,1), summarizer, caption_parts, media_applied, true,
             coalesce(created_at, now()), pipeline_updated_at, now()
           from jsonb_to_recordset(${tx.json(posts)}::jsonb) as x(id bigint, story_id bigint, headline text, summary text, caption text, hashtags jsonb, keywords jsonb, category text,
-            focus text, lang text, template text, score real, status text, keyword text, location text, frame_url text, reel_frame_url text, slides jsonb, rev int, summarizer text, caption_parts jsonb,
+            focus text, lang text, template text, score real, status text, keyword text, location text, frame_url text, reel_frame_url text, slides jsonb, rev int, summarizer text, caption_parts jsonb, media_applied text,
             created_at timestamptz, pipeline_updated_at timestamptz)
           on conflict (id) do update set
             -- never overwrite a human edit the pipeline has not applied yet
@@ -74,7 +74,7 @@ Deno.serve(async (req) => {
             status   = case when p.admin_version > p.admin_synced_version then p.status   else excluded.status   end,
             story_id = excluded.story_id, keywords = excluded.keywords, category = excluded.category, focus = excluded.focus, lang = excluded.lang, template = excluded.template,
             score = excluded.score, keyword = excluded.keyword, location = excluded.location, frame_url = excluded.frame_url, reel_frame_url = excluded.reel_frame_url,
-            slides = excluded.slides, rev = excluded.rev, summarizer = excluded.summarizer, caption_parts = coalesce(excluded.caption_parts, p.caption_parts), active = true, pipeline_updated_at = excluded.pipeline_updated_at, synced_at = now()`;
+            slides = excluded.slides, rev = excluded.rev, summarizer = excluded.summarizer, caption_parts = coalesce(excluded.caption_parts, p.caption_parts), media_applied = excluded.media_applied, active = true, pipeline_updated_at = excluded.pipeline_updated_at, synced_at = now()`;
         if (body.full && posts.length) await tx`update public.posts set active = false where active and not (id = any(${posts.map((p: any) => Number(p.id))}::bigint[]))`;
         if (reels.length) await tx`
           insert into public.reels (tag, url, poster, title, story_ids, created_at, synced_at)

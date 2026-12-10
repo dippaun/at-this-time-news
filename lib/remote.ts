@@ -9,6 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { DATA_DIR, db, log, saveSettings, getWorkspace } from './db';
 import { DESIGN_V } from './site';
+import { applyMediaOverride, repairMediaOverrides } from './media-override';
 
 const URL_ = process.env.SUPABASE_SYNC_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync';
 const SITE = (process.env.PUBLIC_SITE_URL || 'https://dippaun.github.io/at-this-time-news').replace(/\/$/, '');
@@ -44,10 +45,13 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
     }
     d.prepare('UPDATE posts SET status=?, headline=?, summary=?, caption=?, hashtags=?, rev=rev+?, updated_at=? WHERE id=?')
       .run(status, p.headline || row.headline, p.summary ?? row.summary, p.caption ?? row.caption, JSON.stringify(tags), visual ? 1 : 0, Date.now(), p.id);
-    if (visual) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
-    log(wsId, status === 'approved' ? 'success' : 'info', `Admin panel: post #${p.id} ${status}${visual ? ' (edited, frame re-rendered)' : ''}`);
+    let media = false;
+    try { media = await applyMediaOverride(p.id, p.media_override); } catch (e: any) { ackPosts.pop(); log(wsId, 'warn', `Admin media for post #${p.id} not applied (retrying next run): ${String(e.message).slice(0, 120)}`); }
+    if (visual || media) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
+    log(wsId, status === 'approved' ? 'success' : 'info', `Admin panel: post #${p.id} ${status}${media ? (p.media_override ? ' (media replaced, frames re-rendered)' : ' (media reverted, frames re-rendered)') : visual ? ' (edited, frame re-rendered)' : ''}`);
     changed++;
   }
+  await repairMediaOverrides().catch(() => 0);
   for (const s of r.sources || []) {
     d.prepare('UPDATE sources SET enabled=? WHERE id=?').run(s.enabled ? 1 : 0, s.id);
     ackSources.push({ id: s.id, version: s.admin_version });
@@ -83,6 +87,7 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
   return changed;
 }
 
+const mediaApplied = (flags: string) => { try { return JSON.parse(flags || '{}').media?.at || null; } catch { return null; } };
 /** Push the pipeline's current state. */
 export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) => number; postWithItem: (id: number) => any }) {
   if (!remoteEnabled()) return null;
@@ -101,7 +106,7 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
     return {
       id: p.id, story_id: p.item_id, headline: p.headline, summary: p.summary, caption: p.caption, hashtags: safe(p.hashtags), keywords: safe(p.keywords),
       category: p.category, focus: p.focus, lang: p.lang, template: p.template, score: p.score, status: p.status === 'pending' ? 'draft' : p.status,
-      caption_parts: capParts(p.flags), keyword: p.tag || '', location: p.place || p.kplace || '', frame_url: frame(p.id, p.rev, p.updated_at), reel_frame_url: frame(p.id, p.rev, p.updated_at, '-reel'),
+      caption_parts: capParts(p.flags), media_applied: mediaApplied(p.flags), keyword: p.tag || '', location: p.place || p.kplace || '', frame_url: frame(p.id, p.rev, p.updated_at), reel_frame_url: frame(p.id, p.rev, p.updated_at, '-reel'),
       slides: slides > 1 ? [frame(p.id, p.rev, p.updated_at, '-s4')] : [], rev: p.rev, summarizer: p.summarizer, // 2-slide post: frame_url = photo poster, s4 = detail card
       created_at: ts(p.created_at), pipeline_updated_at: ts(p.updated_at),
     };
