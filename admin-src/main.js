@@ -489,7 +489,7 @@ async function openPost(id) {
         <div class="carousel" id="car">${trk(p)}${fr.length > 1 ? `<span class="cnt" style="position:absolute;right:10px;top:10px;z-index:3;font-family:var(--mono);font-size:11px;background:rgba(6,7,11,.7);border-radius:999px;padding:3px 9px">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}</div>
         <div class="ig-a">${ic('heart')}${ic('chat')}${ic('send')}<span class="r">${ic('bookmark')}</span></div><div class="ig-cap gu" id="mcap"><b>${esc(String(handle).replace(/^@/, ''))}</b>${hashHtml(p.caption)}</div></div>
       ${fr.length > 1 ? `<div class="slides-legend">${esc(t('slidesLegend'))}</div>` : ''}
-      ${ed ? mediaPanel(p) : ''}
+      ${ed && !/^mandi/.test(p.template || '') ? mediaPanel(p) : ''}
       <div class="row center">${p.reel_frame_url ? `<a class="btn sm" href="${esc(p.reel_frame_url)}" target="_blank" rel="noopener">${ic('reels')} 9:16</a>` : ''}${p.story?.public_url ? `<a class="btn sm" href="${esc(p.story.public_url)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('publicPage'))}</a>` : ''}${p.story?.link ? `<a class="btn sm" href="${esc(p.story.link)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('source'))}</a>` : ''}</div></div>
     <form class="sheet-r" id="pf">
       <div class="row">${statusChip(p.status)}<span class="chip mono">#${p.id} · rev ${esc(p.rev)}</span>${p.keyword ? `<span class="chip">${esc(p.keyword)}</span>` : ''}<span class="chip ${pending ? 'st-draft' : 'st-approved'}">${esc(pending ? t('pendingSync') : t('synced'))}</span></div>

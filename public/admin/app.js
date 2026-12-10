@@ -127,7 +127,7 @@ ${y}`}var Q=class extends Error{constructor({message:e,code:s,cause:r,name:n}){v
         <div class="carousel" id="car">${Ba(e)}${l.length>1?`<span class="cnt" style="position:absolute;right:10px;top:10px;z-index:3;font-family:var(--mono);font-size:11px;background:rgba(6,7,11,.7);border-radius:999px;padding:3px 9px">1/${l.length}</span><div class="dots">${l.map(()=>"<i></i>").join("")}</div>${Ha()}`:""}</div>
         <div class="ig-a">${B("heart")}${B("chat")}${B("send")}<span class="r">${B("bookmark")}</span></div><div class="ig-cap gu" id="mcap"><b>${f(String(n).replace(/^@/,""))}</b>${Pa(e.caption)}</div></div>
       ${l.length>1?`<div class="slides-legend">${f(m("slidesLegend"))}</div>`:""}
-      ${a?Cl(e):""}
+      ${a&&!/^mandi/.test(e.template||"")?Cl(e):""}
       <div class="row center">${e.reel_frame_url?`<a class="btn sm" href="${f(e.reel_frame_url)}" target="_blank" rel="noopener">${B("reels")} 9:16</a>`:""}${e.story?.public_url?`<a class="btn sm" href="${f(e.story.public_url)}" target="_blank" rel="noopener">${B("ext")} ${f(m("publicPage"))}</a>`:""}${e.story?.link?`<a class="btn sm" href="${f(e.story.link)}" target="_blank" rel="noopener">${B("ext")} ${f(m("source"))}</a>`:""}</div></div>
     <form class="sheet-r" id="pf">
       <div class="row">${Mr(e.status)}<span class="chip mono">#${e.id} \xB7 rev ${f(e.rev)}</span>${e.keyword?`<span class="chip">${f(e.keyword)}</span>`:""}<span class="chip ${o?"st-draft":"st-approved"}">${f(m(o?"pendingSync":"synced"))}</span></div>
