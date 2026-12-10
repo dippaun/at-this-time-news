@@ -83,6 +83,10 @@ jobs:
           ffmpeg -y -loglevel error -ss 2 -i out/reel.mp4 -frames:v 1 -q:v 3 out/poster.jpg || true
           grep -oE '"stories": \[[0-9, ]*\]' out/reel-log.txt | tail -1 | tr -dc "0-9," > out/story-ids.txt || true
           echo "rendered stories: $(cat out/story-ids.txt)"
+      - name: Ad footer (Ads - reserves a reel slot, pastes the advertiser band at y=1600 below the reporter frame)
+        if: inputs.tag != ''
+        env: { TAG: '${{ inputs.tag }}' }
+        run: node scripts/ad-reel.mjs claim "$TAG"
       - uses: actions/upload-artifact@v4
         with: { name: 'anchor-reel', path: out/ }
       - name: Publish reel as a GitHub Release (shown on the Kalavad portal)
@@ -96,6 +100,14 @@ jobs:
           IDS="$(cat out/story-ids.txt 2>/dev/null || true)"
           IDS="${IDS:-${STORIES:-${{ inputs.story_id }}}}"
           gh release create "$TAG" out/reel.mp4 out/poster.jpg --title "${TITLE:-કાલાવડ સમાચાર બુલેટિન}" --notes "stories: $IDS" --target "${{ github.sha }}"
+      - name: Count the ad placement (Ads)
+        if: inputs.tag != ''
+        env: { TAG: '${{ inputs.tag }}' }
+        run: node scripts/ad-reel.mjs confirm "$TAG" ok
+      - name: Release the ad slot (Ads, failed run)
+        if: failure() && inputs.tag != ''
+        env: { TAG: '${{ inputs.tag }}' }
+        run: node scripts/ad-reel.mjs confirm "$TAG" fail
       - name: Report request status (ready)
         if: inputs.request_id != '' && inputs.tag != ''
         env: { TAG: '${{ inputs.tag }}' }
