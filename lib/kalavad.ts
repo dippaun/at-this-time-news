@@ -27,6 +27,9 @@ const OTHERS = ['જામજોધપુર', 'લાલપુર', 'ધ્ર�
   'jamjodhpur', 'lalpur', 'dhrol', 'jodiya', 'khambhalia', 'dwarka', 'bhanvad', 'kalyanpur', 'verad', 'rajkot', 'gondal', 'jetpur', 'morbi', 'porbandar', 'amreli', 'junagadh', 'upleta', 'lodhika', 'paddhari', 'botad', 'surendranagar', 'kutch', 'ahmedabad', 'surat', 'vadodara', 'gandhinagar', 'dhoraji'];
 const ROAD = /(જામનગર|રાજકોટ|ધોરાજી|જેતપુર|ગોંડલ|પોરબંદર|porbandar|jamnagar|rajkot|dhoraji)\s*[-–—]\s*(કાલાવડ|kalavad|kalawad)\s*(રોડ|હા[ઇઈ]વે|highway|road|બાયપાસ|nh[- ]?\d*)|(કાલાવડ|kalavad|kalawad)\s*[-–—]\s*(જામનગર|રાજકોટ|ધોરાજી|જેતપુર|ગોંડલ|જામજોધપુર|porbandar|પોરબંદર|jamnagar|rajkot|dhoraji)\s*(રોડ|હા[ઇઈ]વે|highway|road|nh[- ]?\d*)/i;
 
+/** "Kalavad Road" / "Kalavad Naka" / "Kalavad Chokdi" inside Rajkot / Jamnagar city = a street name, not Kalavad news (e.g. "Rajkot's Mota Mava, Kalavad Main Road"). */
+const STREET = /(કાલાવડ|કાલાવાડ|કલાવડ|kalavad|kalawad)\s*(મે[ઈઇ]ન\s*|main\s*)?(રોડ|road|નાકા|naka|ચોકડી|chokdi|સર્કલ|circle)(?![a-zA-Z\u0A80-\u0AFF])/i;
+
 const norm = (s: string) => (s || '').toLowerCase().replace(/\s+/g, ' ');
 const stripVillages = (t: string) => { let x = t; for (const v of [...villages()].sort((a, b) => b.gu.length - a.gu.length)) x = x.split(v.gu.toLowerCase()).join(' ').split(v.en.toLowerCase()).join(' '); return x; };
 
@@ -43,7 +46,7 @@ export type Heur = { score: number; roundup: boolean; road: boolean; inTitle: bo
 export function kalavadHeuristic(title: string, lead = ''): Heur {
   const k = kw();
   const T = norm(title), L = norm(lead).slice(0, 400);
-  const road = ROAD.test(T);
+  const road = ROAD.test(T) || STREET.test(T);
   let tt = T; let ll = L;
   if (k.weak?.length && !new RegExp(k.weakUnless || '$^', 'i').test(T + ' ' + L)) for (const w of k.weak) { tt = tt.split(w.toLowerCase()).join(' '); ll = ll.split(w.toLowerCase()).join(' '); }
   const has = (s: string) => ALIASES.some((a) => (/^[a-z]+$/.test(a) ? new RegExp(`(?<![a-z])${a}(?![a-z])`).test(s) : s.includes(a)));
