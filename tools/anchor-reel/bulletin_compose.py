@@ -102,7 +102,10 @@ CARD_O = card('AT THIS TIME', 'વધુ સમાચાર માટે ફો�
 
 # ---------------- anchor ----------------
 A = J['anchor']; cap = cv2.VideoCapture(A['video']); AF = cap.get(5); AW = int(cap.get(3)); AH = int(cap.get(4))
-MATTE = cv2.resize(np.asarray(Image.open(A['matte']).convert('L'), np.float32) / 255, (AW, AH))
+LIVE = bool(A.get('matte_video'))   # reporter v2: filmed presenter loop (real blinks / head motion) + per-frame alpha
+mcap = cv2.VideoCapture(A['matte_video']) if LIVE else None
+MATTE = (np.zeros((AH, AW), np.float32) if LIVE else
+         cv2.resize(np.asarray(Image.open(A['matte']).convert('L'), np.float32) / 255, (AW, AH)))
 TOPY = J.get('anchor_top_y', 880); SC = (H - TOPY) / (AH - A['head_top'])
 aw, ah = int(AW * SC), int(AH * SC); AX = int(W / 2 - A['face_x'] * SC); AY = H - ah
 PIP_H = int(J.get('pip_h', 430)); FB = PY + PH + 5   # v3: frame bottom edge (y=1560); everything below is Instagram's UI zone
@@ -125,6 +128,7 @@ def blink_amt(tsec):
     return 0.0
 EYES = A['eyes']   # [{cx, x0, x1, up, lo}]
 def blink(fr, amt):
+    if LIVE: return fr   # the filmed loop blinks on its own
     """Procedural blink. Per column, the liner/lash strip just above the lash line ('up') slides down
     rigidly to the closing edge while the thin lid skin above it (up-band .. up-liner) stretches to fill."""
     if amt <= 0: return fr
@@ -151,6 +155,7 @@ PIV = A['neck_pivot']; CHIN = A['chin_y']
 gyA, gxA = np.mgrid[0:AH, 0:AW].astype(np.float32)
 WHEAD = np.clip((CHIN + 140 - gyA) / 200, 0, 1).astype(np.float32)   # 1 on head, fades to 0 at shoulders
 def head_motion(img, mat, tsec, i_voice):
+    if LIVE: return img, MATTE   # natural motion is already in the footage; MATTE = this frame's alpha
     e = ENV[min(len(ENV) - 1, max(0, i_voice))] if i_voice >= 0 else 0
     ang = 1.1 * math.sin(tsec * 0.9) + 0.6 * math.sin(tsec * 2.3 + 1) * e        # degrees
     dy = 3.0 * math.sin(tsec * 1.7) * e + 1.5 * math.sin(tsec * 0.6)           # nod
@@ -167,6 +172,9 @@ def anchor_src(i_voice):
         ok, fr = cap.read()
         if not ok: break
         _last[0] = fr; _last[1] += 1
+        if LIVE:
+            okm, m = mcap.read()
+            if okm: MATTE[:] = cv2.resize(m[..., 0], (AW, AH)).astype(np.float32) / 255
     return cv2.cvtColor(_last[0], cv2.COLOR_BGR2RGB).astype(np.float32)
 
 # ---------------- static overlays ----------------
@@ -471,6 +479,14 @@ proc = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_
                          '-i', J['audio'], '-map', '0:v', '-map', '1:a', '-shortest', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19',
                          '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '192k', J['out']], stdin=subprocess.PIPE)
 stills = {int(t * FPS) for t in J.get('stills', [])}
+# Footer overlay hook (Ads module): job['footer'] = {'image': png/jpg path, 'y': top y (default: anchored to the canvas bottom),
+# 'from': first second it shows (default 0)}. The band is scaled to the full 1080 px width; transparent PNGs keep their alpha.
+FOOT = None; FOOT_Y = 0; FOOT_FROM = 0.0
+if J.get('footer') and os.path.exists(J['footer'].get('image', '')):
+    fi = Image.open(J['footer']['image']).convert('RGBA'); fh = max(1, round(fi.height * W / fi.width))
+    FOOT = np.asarray(fi.resize((W, fh), Image.LANCZOS), np.float32)
+    FOOT_Y = int(J['footer'].get('y', H - fh)); FOOT_FROM = float(J['footer'].get('from', 0))
+    print('footer band', fi.size, '->', (W, fh), 'at y', FOOT_Y)
 t0 = time.time()
 for i in range(N):
     tsec = i / FPS
@@ -535,6 +551,7 @@ for i in range(N):
             x = int(-W * 1.4 + w_ * W * 2.8)
             m = np.zeros((H, W), np.float32); cv2.fillPoly(m, [np.array([[x + 700, 0], [W * 3, 0], [W * 3, H], [x + 300, H]], np.int32)], 1)
             out = b * m[..., None] + fr * (1 - m[..., None])
+    if FOOT is not None and tsec >= FOOT_FROM: over(out, FOOT, 0, FOOT_Y)
     o8 = np.clip(out, 0, 255).astype(np.uint8)
     if i in stills: Image.fromarray(o8).save(J['stills_prefix'] + f'{tsec:05.1f}s.jpg', quality=92)
     proc.stdin.write(o8.tobytes())
