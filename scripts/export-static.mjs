@@ -108,7 +108,7 @@ const stories = [...pages].filter((p) => p.startsWith('/story/')).length;
 write('build.json', JSON.stringify({ builtAt: new Date().toISOString(), pages: pages.size, stories, assets: ok }));
 // Build-time image guard: nothing the admin panel or the portals reference may be missing from the site.
 if (manifest) {
-  const gone = [...manifest.media, ...manifest.frames].filter((u) => !deferred.has(u) && !fs.existsSync(path.join(OUT, u)) || fs.statSync(path.join(OUT, u)).size < 1500);
+  const gone = [...manifest.media, ...manifest.frames].filter((u) => !deferred.has(u) && (!fs.existsSync(path.join(OUT, u)) || fs.statSync(path.join(OUT, u)).size < 1500));
   console.log(`image guard: ${manifest.media.length + manifest.frames.length - gone.length}/${manifest.media.length + manifest.frames.length} assets present`);
   if (gone.length) { console.error('image guard FAILED, missing:', gone.slice(0, 20).join(', '), gone.length > 20 ? `(+${gone.length - 20} more)` : ''); process.exit(1); }
 }
