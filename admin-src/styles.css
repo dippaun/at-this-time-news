@@ -278,3 +278,33 @@ textarea.shimmer{background-image:linear-gradient(100deg,transparent 30%,rgba(25
 @media (max-width:600px){.adgrid{grid-template-columns:1fr}.adcard-bars,.adhero-bars{grid-template-columns:1fr}.adbar.big .adbar-h b{font-size:38px}.pvs{gap:10px}.adhero h2{font-size:26px}.adlbl{max-width:200px}}
 
 @media (max-width:900px){.tabbar{padding:5px}.tabbar a span,.tabbar button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}}
+/* ---- 2-slide legend, media replace / AI remake panel, live-typing captions ---- */
+.slides-legend{font-size:12px;color:var(--mut2,#9aa3b5);text-align:center;margin:-2px 0 2px;letter-spacing:.2px}
+.mbox{border:1px solid rgba(124,92,255,.3);background:linear-gradient(135deg,rgba(124,92,255,.10),rgba(227,30,36,.06) 70%,transparent);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;position:relative;margin-top:4px}
+.mbox::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;border-radius:16px 16px 0 0;background:linear-gradient(90deg,#a78bfa,var(--red,#E31E24),transparent)}
+.mbox.busy{opacity:.92}.mbox label.btn{cursor:pointer}
+.btn.ai-grad{background:linear-gradient(120deg,#E31E24,#a855f7 60%,#6366f1);border-color:transparent;color:#fff;box-shadow:0 6px 18px rgba(168,85,247,.28)}
+.btn.ai-grad:hover{filter:brightness(1.08)}
+.m-prev[hidden]{display:none}.m-prev{display:flex;flex-direction:column;gap:8px}
+.m-skel{position:relative;aspect-ratio:5/4;border-radius:12px;overflow:hidden;background:#141722;border:1px solid var(--line2,#2a2f3d);display:flex;flex-direction:column;justify-content:flex-end}
+.m-glow{position:absolute;inset:0;background:linear-gradient(110deg,transparent 20%,rgba(168,85,247,.22) 40%,rgba(227,30,36,.18) 55%,transparent 75%);background-size:250% 100%;animation:shim 1.4s linear infinite}
+.m-step{position:relative;padding:12px 14px;font-size:13.5px;display:flex;gap:8px;align-items:center;color:#e9e3ff}
+.m-bar{position:relative;height:3px;background:rgba(255,255,255,.08)}.m-bar i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,#a855f7,#E31E24);animation:mbar 24s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes mbar{to{width:94%}}
+.m-pv{position:relative;border-radius:12px;overflow:hidden;border:1px solid rgba(168,85,247,.45);box-shadow:0 10px 30px rgba(0,0,0,.35);animation:pvIn .5s ease}
+.m-pv img{display:block;width:100%;aspect-ratio:5/4;object-fit:cover}
+.m-badge{position:absolute;left:10px;top:10px;display:inline-flex;gap:6px;align-items:center;font-size:12px;padding:4px 10px;border-radius:999px;background:rgba(10,10,20,.72);color:#fff;backdrop-filter:blur(6px)}
+.m-badge .ic{width:14px;height:14px}
+.m-prompt{font-size:12px;line-height:1.5;margin:0;color:var(--mut2,#9aa3b5)}
+@keyframes pvIn{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}
+.carousel.replaced .trk img:first-child{animation:pvIn .5s ease}
+.capwrap{position:relative}
+.capwrap.typing textarea{color:transparent!important;caret-color:transparent;opacity:1!important;border-color:rgba(168,85,247,.7);box-shadow:0 0 0 3px rgba(168,85,247,.18),0 0 28px rgba(227,30,36,.16)}
+.typer{position:absolute;inset:0;overflow:auto;white-space:pre-wrap;word-wrap:break-word;color:var(--ink,#f4f6fb);cursor:pointer;border:1px solid transparent;background:linear-gradient(100deg,transparent 30%,rgba(168,85,247,.08) 50%,transparent 70%);background-size:220% 100%;animation:shim 1.6s linear infinite}
+.typer .fresh{background:linear-gradient(90deg,#fff,#c4b5fd,#fda4af,#fff);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shim 0.9s linear infinite}
+.caret{display:inline-block;width:2px;height:1.15em;vertical-align:-0.2em;margin-left:1px;background:#c084fc;box-shadow:0 0 8px #c084fc;animation:blink .8s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+input.typing-in,input.typing-in[readonly]{opacity:1;border-color:rgba(168,85,247,.7);box-shadow:0 0 0 3px rgba(168,85,247,.18)}
+.ai-dot{width:8px;height:8px;border-radius:50%;background:#c084fc;box-shadow:0 0 10px #c084fc;display:inline-block;animation:blink .8s steps(1) infinite}
+.ai-b .btn.primary[data-ai=generate]{background:linear-gradient(120deg,#E31E24,#a855f7);border-color:transparent;color:#fff}
+.mut{color:var(--mut2,#9aa3b5)}

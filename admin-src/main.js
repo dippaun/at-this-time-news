@@ -19,7 +19,11 @@ const T = {
     gNews: 'ન્યૂઝરૂમ', gData: 'ડેટા', gAdmin: 'એડમિન', menu: 'મેનુ', home: 'હોમ',
     draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', rejected: 'નામંજૂર', published: 'પ્રકાશિત', all: 'બધા',
     approve: 'મંજૂર · પોસ્ટ માટે તૈયાર', reject: 'નામંજૂર', toDraft: 'ડ્રાફ્ટમાં પાછું', save: 'સેવ', edit: 'એડિટ', markPublished: 'પ્રકાશિત માર્ક',
-    aiTitle: 'AI લખો', aiGen: 'જનરેટ', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
+    aiTitle: 'AI લખો', aiGen: '✨ વિગતવાર પોસ્ટ બનાવો', aiTyping: 'AI લખી રહ્યું છે…', aiSkip: 'ક્લિક કરો: તરત પૂરું',
+    mTitle: 'ફોટો / વીડિયો', mUpload: 'ફોટો/વીડિયો બદલો', mRemake: 'AI થી ફોટો ફરી બનાવો', mOrig: 'મૂળ ફોટો પાછો', mUse: 'આ ફોટો વાપરો', mKeep: 'જૂનો રાખો', mAgain: 'બીજો બનાવો',
+    mStep1: 'સમાચારની વિગતો વાંચી રહ્યું છે…', mStep2: 'સમાચાર મુજબ દ્રશ્ય નક્કી કરી રહ્યું છે…', mStep3: 'વાસ્તવિક ફોટો બનાવી રહ્યું છે…', mStep4: 'લગભગ તૈયાર…',
+    mPending: 'નવો ફોટો લાગુ થઈ રહ્યો છે · ફ્રેમ ~5–10 મિનિટમાં', mApplied: 'તમારો પસંદ કરેલો ફોટો આ પોસ્ટ પર છે', mBad: 'ફોટો ઓછામાં ઓછો 400×240 હોવો જોઈએ (બહુ લાંબી પટ્ટી નહીં)', mBig: 'ફાઇલ ખૂબ મોટી (મહત્તમ 50MB)', mType: 'માત્ર JPG/PNG/WebP ફોટો અથવા MP4/MOV/WebM વીડિયો',
+    mUploading: 'અપલોડ થઈ રહ્યું છે…', mReverted: 'મૂળ ફોટો પાછો લાવ્યો', mSaved: 'સેવ થયું · પાઇપલાઇન ફ્રેમ અને રીલ ફરી બનાવશે', mPreview: 'AI ફોટો પ્રિવ્યૂ', mHint: 'પોસ્ટ સ્લાઇડ 1, રીલ અને ભવિષ્યની રીલમાં વપરાશે', slidesLegend: '① ફોટો પોસ્ટર · ② વિગતવાર સમાચાર', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
     regenFrame: 'ફ્રેમ ફરી બનાવો', regenText: 'લખાણ ફરી બનાવો', igDemo: 'Instagram પર પોસ્ટ (ડેમો)', headline: 'હેડલાઇન', summary: 'સારાંશ', caption: 'કૅપ્શન', hashtags: 'હેશટૅગ',
     kalavadOnly: 'ફક્ત કાલાવડ', search: 'શોધો…', viewOnly: 'ફક્ત જોવાની પરવાનગી', pendingSync: 'આગામી સાયકલમાં પોર્ટલ પર (≤ 10 મિનિટ)', synced: 'પોર્ટલ સાથે સિંક',
     draftsWaiting: 'મંજૂરીની રાહમાં', approvedToday: 'આજે મંજૂર', reelsKpi: 'રીલ્સ', lastSync: 'છેલ્લો સિંક', latestRates: 'મંડી ભાવ', recent: 'તાજેતરની પ્રવૃત્તિ', onDeck: 'હવે પછી', published2: 'પ્રકાશિત', rejected2: 'નામંજૂર', stories: 'સમાચાર', srcOk: 'સ્રોત ઠીક',
@@ -39,7 +43,11 @@ const T = {
     gNews: 'Newsroom', gData: 'Data', gAdmin: 'Admin', menu: 'Menu', home: 'Home',
     draft: 'Draft', approved: 'Ready', rejected: 'Rejected', published: 'Published', all: 'All',
     approve: 'Approve · ready to post', reject: 'Reject', toDraft: 'Back to draft', save: 'Save', edit: 'Edit', markPublished: 'Mark published',
-    aiTitle: 'AI write', aiGen: 'Generate', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
+    aiTitle: 'AI write', aiGen: '✨ Make detailed post', aiTyping: 'AI is typing…', aiSkip: 'click to finish instantly',
+    mTitle: 'Photo / video', mUpload: 'Replace photo/video', mRemake: 'Remake photo with AI', mOrig: 'Restore original', mUse: 'Use this photo', mKeep: 'Keep current', mAgain: 'Try another',
+    mStep1: 'Reading the story facts…', mStep2: 'Planning a story-specific scene…', mStep3: 'Rendering a realistic photo…', mStep4: 'Almost there…',
+    mPending: 'Applying new media · frame updates in ~5–10 min', mApplied: 'Your chosen media is on this post', mBad: 'Image must be at least 400×240 (not a thin strip)', mBig: 'File too large (max 50 MB)', mType: 'Only JPG/PNG/WebP photos or MP4/MOV/WebM videos',
+    mUploading: 'Uploading…', mReverted: 'Original photo restored', mSaved: 'Saved · the pipeline re-renders the frames and reel', mPreview: 'AI photo preview', mHint: 'Used for post slide 1, the reel frame and future reels', slidesLegend: '① photo poster · ② detailed story', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
     regenFrame: 'Regenerate frame', regenText: 'Regenerate text', igDemo: 'Post to Instagram (demo)', headline: 'Headline', summary: 'Summary', caption: 'Caption', hashtags: 'Hashtags',
     kalavadOnly: 'Kalavad only', search: 'Search…', viewOnly: 'View-only access', pendingSync: 'Goes to the portal on the next cycle (≤ 10 min)', synced: 'In sync with portal',
     draftsWaiting: 'Drafts waiting', approvedToday: 'Approved today', reelsKpi: 'Reels', lastSync: 'Last sync', latestRates: 'Mandi rates', recent: 'Recent activity', onDeck: 'On deck', published2: 'Published', rejected2: 'Rejected', stories: 'Stories', srcOk: 'Sources healthy',
@@ -209,7 +217,13 @@ function skeleton(r) {
 }
 
 // ---------- shared pieces ----------
-const frameList = (p) => { const f = [p.frame_url, ...(p.slides || [])].filter(Boolean); if (!f.length && p.story?.image_url) f.push(p.story.image_url); return f; };
+/** The Instagram post is exactly 2 slides: 1 = photo poster (frame_url, or the admin's replacement media until the pipeline re-renders), 2 = detail card (-s4). */
+const detailSlide = (p) => (p.slides || []).find((u) => /-s4\.jpg/.test(u)) || null;
+const frameList = (p) => {
+  const mo = p.media_override, pendingMedia = !!(mo && mo.url && p.media_applied !== mo.at);
+  const first = pendingMedia ? (mo.kind === 'video' ? mo.poster || mo.url : mo.url) : p.frame_url;
+  const f = [first, detailSlide(p)].filter(Boolean); if (!f.length && p.story?.image_url) f.push(p.story.image_url); return f;
+};
 const trk = (p) => `<div class="trk">${frameList(p).map((u, i) => `<img src="${esc(u)}" ${i === 0 && p.story?.image_url ? `data-alt="${esc(p.story.image_url)}"` : ''} alt="" loading="lazy" draggable="false">`).join('')}</div>`;
 /** Swipeable carousel: arrows, dots, pointer drag. `root` holds .trk; calls onTap if the gesture was a tap. */
 function bindCarousel(root, onTap) {
@@ -470,6 +484,8 @@ async function openPost(id) {
       <div class="phone"><div class="ig-h"><span class="ring"><span class="mark sm">AT</span></span><b>${esc(String(handle).replace(/^@/, ''))}</b><small>${esc(p.location || 'કાલાવડ')}</small></div>
         <div class="carousel" id="car">${trk(p)}${fr.length > 1 ? `<span class="cnt" style="position:absolute;right:10px;top:10px;z-index:3;font-family:var(--mono);font-size:11px;background:rgba(6,7,11,.7);border-radius:999px;padding:3px 9px">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}</div>
         <div class="ig-a">${ic('heart')}${ic('chat')}${ic('send')}<span class="r">${ic('bookmark')}</span></div><div class="ig-cap gu" id="mcap"><b>${esc(String(handle).replace(/^@/, ''))}</b>${hashHtml(p.caption)}</div></div>
+      ${fr.length > 1 ? `<div class="slides-legend">${esc(t('slidesLegend'))}</div>` : ''}
+      ${ed ? mediaPanel(p) : ''}
       <div class="row center">${p.reel_frame_url ? `<a class="btn sm" href="${esc(p.reel_frame_url)}" target="_blank" rel="noopener">${ic('reels')} 9:16</a>` : ''}${p.story?.public_url ? `<a class="btn sm" href="${esc(p.story.public_url)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('publicPage'))}</a>` : ''}${p.story?.link ? `<a class="btn sm" href="${esc(p.story.link)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('source'))}</a>` : ''}</div></div>
     <form class="sheet-r" id="pf">
       <div class="row">${statusChip(p.status)}<span class="chip mono">#${p.id} · rev ${esc(p.rev)}</span>${p.keyword ? `<span class="chip">${esc(p.keyword)}</span>` : ''}<span class="chip ${pending ? 'st-draft' : 'st-approved'}">${esc(pending ? t('pendingSync') : t('synced'))}</span></div>
@@ -478,7 +494,7 @@ async function openPost(id) {
       ${ed ? `<div class="aibox" id="ai"><div class="ai-h"><span class="ai-t">${ic('wand')} ${esc(t('aiTitle'))}</span><small>${esc(t('aiHint'))}</small></div>
         <div class="ai-b"><button type="button" class="btn sm primary" data-ai="generate">${esc(t('aiGen'))}</button><button type="button" class="btn sm" data-ai="expand">${esc(t('aiExpand'))}</button><button type="button" class="btn sm" data-ai="shorter">${esc(t('aiShort'))}</button><button type="button" class="btn sm" data-ai="formal">${esc(t('aiFormal'))}</button><button type="button" class="btn sm" data-ai="hashtags">${esc(t('aiTags'))}</button><button type="button" class="btn sm" data-ai="translate">${esc(t('aiEn'))}</button></div>
         <div class="ai-s" id="ai-s" hidden></div></div>` : ''}
-      <label><span class="lt">${esc(t('caption'))} <em class="ccount mono" id="ccount"></em></span><textarea name="caption" id="capbox" rows="12" class="gu" ${ro}>${esc(p.caption)}</textarea></label>
+      <label><span class="lt">${esc(t('caption'))} <em class="ccount mono" id="ccount"></em></span><div class="capwrap"><textarea name="caption" id="capbox" rows="12" class="gu" ${ro}>${esc(p.caption)}</textarea></div></label>
       <label><span class="lt">${esc(t('hashtags'))}</span><input name="hashtags" value="${esc((p.hashtags || []).join(' '))}" ${ro}></label>
       ${ed ? `<p class="fnote">${esc(t('liveNote'))}</p>` : ''}
       <div class="meta-grid"><div><small>Published</small><b>${fmt(p.story?.published_at)}</b></div><div><small>Kalavad score</small><b>${esc(p.story?.kscore ?? '—')}</b></div><div><small>Edited</small><b>${p.edited_at ? fmt(p.edited_at) : '—'}</b></div></div>
@@ -497,6 +513,7 @@ async function openPost(id) {
   cap?.addEventListener('input', paintCap); paintCap();
   if (!ed) return;
   bindAI(id, p, paintCap);
+  bindMedia(id, p);
   $('#pf').addEventListener('submit', async (e) => {
     e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
     const upd = { headline: fd.headline.trim(), summary: fd.summary.trim(), caption: fd.caption, hashtags: fd.hashtags.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)) };
@@ -505,7 +522,7 @@ async function openPost(id) {
   });
   $$('[data-st]', $('#pf')).forEach((b) => b.addEventListener('click', () => modalStatus(b.dataset.st)));
   $$('[data-job]').forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('jobs').insert({ kind: b.dataset.job, post_id: id }); if (error) return toast(error.message, 'err'); toast('✓ ' + t('queued')); openPost(id); }));
-  $('[data-ig]')?.addEventListener('click', () => toast(lang === 'gu' ? 'ડેમો: Instagram પબ્લિશિંગ હજુ જોડાયેલું નથી. ફ્રેમ ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Demo: Instagram publishing is not connected yet. Download the frame and post it.', 'info'));
+  $('[data-ig]')?.addEventListener('click', () => toast(lang === 'gu' ? 'ડેમો: 2 સ્લાઇડનો કેરોસેલ તૈયાર (① ફોટો પોસ્ટર ② વિગતવાર સમાચાર). Instagram પબ્લિશિંગ હજુ જોડાયેલું નથી — ફ્રેમ ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Demo: 2-slide carousel ready (① photo poster ② detailed story). Instagram publishing is not connected yet — download the frames and post them.', 'info'));
 }
 
 // ---------- AI લખો: Supabase Edge Function `caption-ai` (JWT + editor/admin role + rate limit; the Gemini key never reaches the browser) ----------
@@ -525,11 +542,16 @@ function bindAI(id, p, paintCap) {
     try {
       const j = await callAI({ post_id: id, mode, caption: cap.value, heading: head.value });
       if (mode === 'translate') {
+        say(`<b class="en" id="ai-en"></b><i class="caret"></i>`, 'ok'); const en = $('#ai-en');
+        for (const w of String(j.english).match(/\S+\s*/g) || []) { en.textContent += w; await new Promise((r) => setTimeout(r, 70)); }
         say(`<b class="en">${esc(j.english)}</b> <button type="button" class="btn sm" data-copy>${esc(t('aiCopy'))}</button>`, 'ok');
         $('[data-copy]', st)?.addEventListener('click', () => { navigator.clipboard?.writeText(j.english); toast('✓ ' + j.english, 'info'); });
       } else {
-        prev = { cap: cap.value, tags: tags.value }; cap.value = j.caption; if (j.hashtags?.length) tags.value = j.hashtags.join(' '); paintCap();
-        cap.dispatchEvent(new Event('input', { bubbles: true })); $('#mcap')?.classList.remove('flash'); void $('#mcap')?.offsetWidth; $('#mcap')?.classList.add('flash');
+        prev = { cap: cap.value, tags: tags.value }; cap.classList.remove('shimmer');
+        say(`<span class="ai-dot"></span> ${esc(t('aiTyping'))} <small class="mut">· ${esc(t('aiSkip'))}</small>`);
+        await typeInto(cap, j.caption, (_txt, live) => { paintCap(); const m = $('#mcap'); if (m && live) { m.insertAdjacentHTML('beforeend', '<i class="caret"></i>'); m.scrollTop = m.scrollHeight; } });
+        if (j.hashtags?.length) await typeInto(tags, j.hashtags.join(' '), null, { minMs: 500, maxMs: 1200 });
+        paintCap(); cap.dispatchEvent(new Event('input', { bubbles: true })); $('#mcap')?.classList.remove('flash'); void $('#mcap')?.offsetWidth; $('#mcap')?.classList.add('flash');
         say(`<span>✓ ${esc(j.thin ? t('aiThin') : t('aiDone'))} · ${j.chars}/2200${j.model ? ` · ${esc(j.model)}` : ''}</span> <button type="button" class="btn sm" data-undo>${esc(t('aiUndo'))}</button>`, 'ok');
         $('[data-undo]', st)?.addEventListener('click', undo);
       }
@@ -538,6 +560,130 @@ function bindAI(id, p, paintCap) {
     } finally { busy = false; $$('[data-ai]', box).forEach((x) => (x.disabled = false)); b.classList.remove('busy'); cap.classList.remove('shimmer'); }
   }));
 }
+/** Live typing: the AI text (already through the server-side fact/script/source guards) is revealed word by word with a caret,
+ *  a glowing frame and a shimmer on the freshest words, so the caption visibly "writes itself". Click the text to finish instantly. */
+function typeInto(el, text, onTick, { minMs = 2400, maxMs = 6500 } = {}) {
+  return new Promise((resolve) => {
+    if (!el) return resolve();
+    const toks = String(text).match(/\s+|\S+/gu) || []; const words = toks.filter((x) => /\S/.test(x)).length || 1;
+    const per = Math.max(minMs, Math.min(maxMs, words * 30)) / words;
+    const wrap = el.closest('.capwrap'); let ov = null;
+    if (wrap) {
+      ov = document.createElement('div'); ov.className = `typer ${el.className}`; ov.title = t('aiSkip');
+      const cs = getComputedStyle(el); for (const k of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'fontSize', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing', 'borderRadius']) ov.style[k] = cs[k];
+      wrap.appendChild(ov); wrap.classList.add('typing');
+    } else el.classList.add('typing-in');
+    el.readOnly = true; el.value = '';
+    let i = 0, shown = 0, out = '', done = false; const t0 = performance.now();
+    const finish = () => { if (done) return; done = true; el.value = text; el.readOnly = false; ov?.remove(); wrap?.classList.remove('typing'); el.classList.remove('typing-in'); onTick?.(text, false); resolve(); };
+    ov?.addEventListener('click', finish);
+    const step = (now) => {
+      if (done) return;
+      const target = Math.min(words, Math.floor((now - t0) / per) + 1); let fresh = '';
+      while (shown < target && i < toks.length) { const k = toks[i++]; out += k; if (/\S/.test(k)) { shown++; fresh = k; } }
+      el.value = out;
+      if (ov) { const cut = fresh ? out.lastIndexOf(fresh) : out.length; ov.innerHTML = `${esc(out.slice(0, cut))}<span class="fresh">${esc(out.slice(cut))}</span><i class="caret"></i>`; ov.scrollTop = ov.scrollHeight; }
+      onTick?.(out, true);
+      if (i >= toks.length) { setTimeout(finish, 380); return; }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+// ---------- Replace media / Remake photo with AI (Storage bucket post-media: public read, editor/admin write via RLS) ----------
+function mediaPanel(p) {
+  const mo = p.media_override;
+  return `<div class="mbox" id="mbox"><div class="ai-h"><span class="ai-t">${ic('image')} ${esc(t('mTitle'))}</span><small>${esc(t('mHint'))}</small></div>
+    <div class="ai-b"><label class="btn sm" id="m-up">${ic('upload')} ${esc(t('mUpload'))}<input type="file" id="m-file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm" hidden></label>
+      <button type="button" class="btn sm primary ai-grad" id="m-ai">${ic('wand')} ${esc(t('mRemake'))}</button>
+      ${mo ? `<button type="button" class="btn sm" id="m-orig">${ic('refresh')} ${esc(t('mOrig'))}</button>` : ''}</div>
+    <div class="m-prev" id="m-prev" hidden></div>
+    <div class="ai-s" id="m-s" ${mo ? '' : 'hidden'}>${mo ? mediaState(p) : ''}</div></div>`;
+}
+const mediaState = (p) => { const mo = p.media_override; if (!mo) return ''; const pend = p.media_applied !== mo.at;
+  return `<span class="chip ${pend ? 'st-draft' : 'st-approved'}">${pend ? '⏳' : '✓'} ${esc(pend ? t('mPending') : t('mApplied'))}</span><span class="mut">${esc(mo.source === 'ai' ? 'AI' : mo.kind === 'video' ? 'video' : 'upload')}</span>`; };
+async function callMediaAI(body) {
+  const { data: { session } } = await sb.auth.getSession(); if (!session) throw Object.assign(new Error('signin'), { code: 401 });
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/media-ai`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_PUBLISHABLE_KEY }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.message || j.error || `HTTP ${r.status}`), { code: r.status, retry: j.retry_after });
+  return j;
+}
+const imgDims = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res(null); im.src = src; });
+const okDims = (d) => !!d && d.w >= 400 && d.h >= 240 && d.w / d.h >= 0.55 && d.w / d.h <= 2.4;
+/** A poster frame (JPEG, 1 s in) for an uploaded video, grabbed in the browser. */
+const videoPoster = (file) => new Promise((res) => {
+  const u = URL.createObjectURL(file), v = document.createElement('video'); let done = false; const end = (x) => { if (!done) { done = true; URL.revokeObjectURL(u); res(x); } };
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = u;
+  v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 3) / 3); };
+  v.onseeked = () => { const sc = Math.min(1, 1280 / v.videoWidth), c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); c.toBlob((b) => end(b ? { blob: b, w: v.videoWidth, h: v.videoHeight, dur: v.duration } : null), 'image/jpeg', 0.88); };
+  v.onerror = () => end(null); setTimeout(() => end(null), 20000);
+});
+async function putMedia(path, blob, type) {
+  const { error } = await sb.storage.from('post-media').upload(path, blob, { contentType: type, upsert: false }); if (error) throw error;
+  return sb.storage.from('post-media').getPublicUrl(path).data.publicUrl;
+}
+function bindMedia(id, p) {
+  const box = $('#mbox'); if (!box) return; const st = $('#m-s'), pv = $('#m-prev'); let busy = false, variant = 0, timer = null;
+  const say = (html, cls = '') => { st.hidden = !html; st.className = `ai-s ${cls}`; st.innerHTML = html; };
+  const lock = (on) => { busy = on; $$('button, input', box).forEach((x) => (x.disabled = on)); box.classList.toggle('busy', on); };
+  const slide1 = (url) => { const c = $('#car'); const img = $('.trk img', c); if (img && url) { img.removeAttribute('data-alt'); img.src = url; img.classList.remove('broken'); } const tr = $('.trk', c); if (tr) tr.style.transform = 'translateX(0)'; $$('.dots i', c).forEach((d, j) => d.classList.toggle('on', j === 0)); c?.classList.remove('replaced'); void c?.offsetWidth; c?.classList.add('replaced'); };
+  const save = async (mo, msg) => {
+    const before = S.curPost.media_override || null;
+    const { data, error } = await sb.from('posts').update({ media_override: mo }).eq('id', id).select('id, media_override, media_applied, admin_version, admin_synced_version');
+    if (error) throw error; if (!data?.length) throw new Error(t('editorNeeded'));
+    Object.assign(S.curPost, data[0]);
+    slide1(mo ? (mo.kind === 'video' ? mo.poster || mo.url : mo.url) : p.frame_url);
+    say(`${mediaState(S.curPost) || `<span class="chip st-draft">⏳ ${esc(t('pendingSync'))}</span>`}<span>${esc(msg)}</span>`, 'ok');
+    toast('✓ ' + msg, 'ok', { label: t('undo'), fn: async () => { const r = await sb.from('posts').update({ media_override: before }).eq('id', id).select('id'); if (!r.error) { toast('↺', 'info'); openPost(id); } } });
+    if (!$('#m-orig') && mo) $('.ai-b', box).insertAdjacentHTML('beforeend', `<button type="button" class="btn sm" id="m-orig">${ic('refresh')} ${esc(t('mOrig'))}</button>`), bindOrig();
+    afterChangeQuiet();
+  };
+  const fail = (e) => say(esc(e.code === 429 ? `${t('aiLimit')}${e.retry ? ` (${e.retry}s)` : ''}` : e.code === 403 ? t('aiNoView') : e.code === 401 ? t('signIn') : `${t('aiDown')}${e.message ? ' · ' + e.message : ''}`), 'err');
+  const bindOrig = () => $('#m-orig')?.addEventListener('click', async () => { if (busy) return; lock(true); try { await save(null, t('mReverted')); } catch (e) { fail(e); } finally { lock(false); } });
+  bindOrig();
+  $('#m-file').addEventListener('change', async (ev) => {
+    const f = ev.target.files?.[0]; ev.target.value = ''; if (!f || busy) return;
+    const isVid = /^video\//.test(f.type), isImg = /^image\/(jpeg|png|webp)$/.test(f.type);
+    if (!isVid && !isImg) return say(esc(t('mType')), 'err');
+    if (f.size > 50 * 1024 * 1024) return say(esc(t('mBig')), 'err');
+    lock(true); say(`<span class="ai-spin"></span> ${esc(t('mUploading'))} <span class="mut">${esc(f.name)} · ${(f.size / 1048576).toFixed(1)} MB</span>`);
+    try {
+      const stamp = `${id}-${Date.now().toString(36)}`;
+      if (isImg) {
+        const u = URL.createObjectURL(f); const d = await imgDims(u); URL.revokeObjectURL(u); if (!okDims(d)) throw new Error(t('mBad'));
+        const url = await putMedia(`up/${stamp}.${f.type.split('/')[1].replace('jpeg', 'jpg')}`, f, f.type);
+        await save({ url, kind: 'image', source: 'upload' }, t('mSaved'));
+      } else {
+        const ps = await videoPoster(f); if (ps && !okDims(ps)) throw new Error(t('mBad'));
+        const url = await putMedia(`up/${stamp}.${(f.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'mp4'}`, f, f.type);
+        const poster = ps?.blob ? await putMedia(`up/${stamp}-poster.jpg`, ps.blob, 'image/jpeg') : null;
+        await save({ url, kind: 'video', poster, source: 'upload' }, t('mSaved'));
+      }
+    } catch (e) { fail(e); } finally { lock(false); }
+  });
+  const remake = async () => {
+    if (busy) return; lock(true); say('');
+    const steps = [t('mStep1'), t('mStep2'), t('mStep3'), t('mStep4')]; let k = 0;
+    pv.hidden = false; pv.innerHTML = `<div class="m-skel"><div class="m-glow"></div><div class="m-step"><span class="ai-spin"></span> <b id="m-step">${esc(steps[0])}</b></div><div class="m-bar"><i></i></div></div>`;
+    clearInterval(timer); timer = setInterval(() => { k = Math.min(steps.length - 1, k + 1); const e = $('#m-step'); if (e) e.textContent = steps[k]; }, 5000);
+    try {
+      const j = await callMediaAI({ post_id: id, variant: variant++ });
+      await new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = j.url; });
+      clearInterval(timer);
+      pv.innerHTML = `<div class="m-pv"><img src="${esc(j.url)}" alt=""><span class="m-badge">${ic('wand')} ${esc(t('mPreview'))} · ${esc(j.via)}</span></div>
+        <p class="m-prompt mut">${esc(j.prompt || '')}</p>
+        <div class="ai-b"><button type="button" class="btn sm ok" data-m="use">${ic('check')} ${esc(t('mUse'))}</button><button type="button" class="btn sm" data-m="again">${ic('refresh')} ${esc(t('mAgain'))}</button><button type="button" class="btn sm" data-m="keep">${ic('x')} ${esc(t('mKeep'))}</button></div>`;
+      lock(false);
+      $('[data-m=use]', pv).addEventListener('click', async () => { lock(true); try { await save({ url: j.url, kind: 'image', source: 'ai', prompt: String(j.prompt || '').slice(0, 300) }, t('mSaved')); pv.hidden = true; pv.innerHTML = ''; } catch (e) { fail(e); } finally { lock(false); } });
+      $('[data-m=again]', pv).addEventListener('click', remake);
+      $('[data-m=keep]', pv).addEventListener('click', () => { pv.hidden = true; pv.innerHTML = ''; });
+    } catch (e) { clearInterval(timer); pv.hidden = true; pv.innerHTML = ''; fail(e); lock(false); }
+  };
+  $('#m-ai').addEventListener('click', remake);
+}
+const afterChangeQuiet = () => { S.cache.pd = null; };
 function closeModal() { const m = $('#modal'); if (m) m.innerHTML = ''; document.body.classList.remove('noscroll'); }
 const afterChange = () => { if (S.route === 'drafts' && S.reload) S.reload(); else renderView(); refreshBadges(); };
 async function modalStatus(status) {
