@@ -3,19 +3,18 @@
  * Fallback chain, per story:
  *   a) the story's own photo: feed/og:image, then og:image / twitter:image / first article image from the full page
  *      (downloaded to data/media, never hotlinked; retried with a browser UA + Referer when a CDN blocks bare clients)
- *   b) a YouTube thumbnail for video items
- *   c) a relevant licensed photo from Wikimedia Commons (Kalavad / Jamnagar / APMC / crops / police ... only when the story is about it)
- *   d) an AI image generated from the story's own headline + text (Gemini, then Pollinations), never a stock scene
- *   e) FINAL GUARANTEE: the branded headline card (rendered locally, instant) so a post can never be imageless.
+ *   b) a relevant licensed photo from Wikimedia Commons (Kalavad / Jamnagar / APMC / crops / police ... only when the story is about it)
+ *   c) an AI image generated from the story's own headline + text (Gemini, then Pollinations), never a stock scene
+ *   d) FINAL GUARANTEE: the branded headline card (rendered locally, instant) so a post can never be imageless.
  * Cards are upgraded to a real image in later runs. Posts of rejected stories are ignored.
  * Never logs keys; never puts the news source on an image.
  */
 import fs from 'fs';
 import path from 'path';
 import { db, kvGet, kvSet, log, getWorkspace, DATA_DIR } from './db';
-import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, writeJpeg, imageUsable } from './media';
+import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, writeJpeg, imageUsable, isYtThumb } from './media';
 import { fetchWithTimeout, sha, resolveGoogleNews } from './fetcher';
-import { readArticle, ytId } from './article';
+import { readArticle } from './article';
 import { generateImage, batchPrompts, isGenericPrompt } from './imagegen';
 import { renderImageCard } from './render';
 
@@ -35,7 +34,7 @@ function setImage(it: any, url: string, src: string, prompt = '') {
 // ---------- (a) the story's own page ----------
 async function ownPhoto(it: any): Promise<{ url: string; src: string } | null> {
   const tryUrl = async (u?: string | null, ref = '') => {
-    if (!u || !/^https?:/.test(u) || /news\.google\./.test(u)) return null;
+    if (!u || !/^https?:/.test(u) || /news\.google\./.test(u) || isYtThumb(u)) return null;
     const f = await ensureMedia(u, ref);
     return f ? LOCAL_PREFIX + path.basename(f) : null;
   };
@@ -47,11 +46,6 @@ async function ownPhoto(it: any): Promise<{ url: string; src: string } | null> {
   if (!link || link.includes('news.google.com')) return null;
   const a = await readArticle(link);
   for (const u of a.images) { const l = await tryUrl(u, link); if (l) return { url: l, src: 'publisher' }; }
-  // (b) YouTube thumbnail for video items
-  const ids = [...a.videos, link].map((v) => ytId(v)).filter(Boolean) as string[];
-  for (const id of ids) {
-    for (const f of ['maxresdefault', 'hqdefault']) { const l = await tryUrl(`https://i.ytimg.com/vi/${id}/${f}.jpg`); if (l) return { url: l, src: 'youtube' }; }
-  }
   return null;
 }
 
@@ -136,12 +130,16 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     WHERE i.ws_id=? AND i.processed != 3 AND (p.id IS NOT NULL OR (i.tag='kalavad' AND i.kprimary=1)) ORDER BY (p.id IS NOT NULL) DESC, i.published_at DESC`).all(wsId) as any[];
   const res: GuaranteeResult = { total: rows.length, ok: 0, fixedFast: 0, ai: 0, cards: 0, generic: 0, missingAfter: 0 };
   const todoAi: any[] = [];
+  const ytRows: any[] = [];
   for (const it of rows) {
     const text = `${it.headline || ''} ${it.title} ${it.place || ''} ${it.kplace || ''}`;
     const have = localOk(it.image_url);
     const generic = have && ['pollinations', 'gemini', 'generated'].includes(it.image_src) && isGenericPrompt(it.image_prompt);
     const isCard = have && it.image_src === 'card';
-    if (have && !generic && !isCard) { res.ok++; continue; }
+    // YouTube thumbnails are no longer allowed as story images: replace them (publisher photo -> Commons -> AI -> card)
+    const yt = have && (it.image_src === 'youtube' || (it.image_src === 'publisher' && isYtThumb(it.image_orig)));
+    if (yt) ytRows.push(it);
+    if (have && !generic && !isCard && !yt) { res.ok++; continue; }
     if (generic) res.generic++;
     // fast stages (a, b, c): cheap, retried at most every 12h for items that already have something
     if (Date.now() < deadline && (!have || retryGate(`imgfast:${it.id}`, 12))) {
@@ -150,10 +148,10 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
       const cm = await commonsPhoto(it, text).catch(() => null);
       if (cm) { setImage(it, cm.url, 'commons', cm.credit); res.fixedFast++; res.ok++; log(wsId, 'info', `Image (commons) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); continue; }
     }
-    if (!have || generic || isCard) todoAi.push({ it, have, generic, isCard });
+    if (!have || generic || isCard || yt) todoAi.push({ it, have, generic, isCard, yt });
   }
   // (d) story-specific AI images: missing first, then generic ones, then cards (upgrade), capped + throttled
-  const rank = (x: any) => (!x.have ? 0 : x.isCard ? 1 : 2); // missing, then headline cards, then generic stock-scene images
+  const rank = (x: any) => (!x.have ? 0 : x.isCard ? 1 : (x as any).yt ? 1 : 2); // missing, then headline cards, then generic stock-scene images
   todoAi.sort((a, b) => rank(a) - rank(b));
   const batch = todoAi.filter((x) => !x.have || retryGate(`imgai:${x.it.id}`, 6)).slice(0, aiCap);
   if (batch.length && Date.now() < deadline) {
@@ -169,6 +167,11 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
         log(wsId, 'info', `Image (${via}) generated from the story for "${noEmoji(it.headline || it.title).slice(0, 50)}"`);
       }
     }
+  }
+  // YouTube thumbnails that could not be replaced by a photo / AI image this run become the branded card right away
+  for (const it of ytRows) {
+    const fresh = d.prepare('SELECT image_src, image_orig FROM items WHERE id=?').get(it.id) as any;
+    if (fresh && (fresh.image_src === 'youtube' || (fresh.image_src === 'publisher' && isYtThumb(fresh.image_orig)))) { if (await headlineCard(it, wsId).catch(() => false)) res.cards++; }
   }
   // (e) guarantee: nothing may stay imageless
   for (const it of rows) {

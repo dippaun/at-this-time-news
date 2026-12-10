@@ -55,8 +55,11 @@ export function imageUsable(file: string): boolean {
 
 /** Make sure an image is cached on disk. Returns the file path or null.
  *  Tries a plain GET first, then a browser-like GET with the article as Referer (many CDNs 403 hotlinks / bare clients). */
+/** YouTube video thumbnails are never used as story images (also never downloaded). */
+export const isYtThumb = (u?: string | null) => !!u && /(^|\/\/)([a-z0-9-]+\.)?(ytimg\.com|img\.youtube\.com)\//i.test(u);
+
 export async function ensureMedia(url: string, referer = ''): Promise<string | null> {
-  if (!url) return null;
+  if (!url || isYtThumb(url)) return null;
   const out = mediaFile(url);
   if (fs.existsSync(out) && fs.statSync(out).size > 2000) return imageUsable(out) ? out : null;
   if (isLocal(url) || !/^https?:/.test(url)) return null;
