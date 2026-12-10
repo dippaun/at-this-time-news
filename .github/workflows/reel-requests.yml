@@ -1,0 +1,43 @@
+# Reel requests watcher: admin "Make reel" (public.reel_requests) -> anchor-reel.yml within ~20 s.
+# One light job polls the reel-requests Edge Function every 20 s for ~5h40m, then queues its own successor; the half-hourly
+# schedule only restarts the chain if it ever breaks (GitHub drops many schedule runs). Public repo => no Actions minutes billed.
+# Kill switch: repo variable REEL_WATCH=off. Secrets are never printed.
+name: reel-requests
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+permissions: { actions: write, contents: read }
+concurrency: { group: reel-requests-watch, cancel-in-progress: false }
+jobs:
+  watch:
+    if: vars.REEL_WATCH != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
+      REQ_URL: https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-requests
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Watch for reel requests
+        run: |
+          end=$(( $(date +%s) + 340*60 ))
+          call() { curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d "$1"; }
+          while [ "$(date +%s)" -lt "$end" ]; do
+            r=$(call '{"action":"claim"}' || true)
+            id=$(printf '%s' "$r" | jq -r '.request.id // empty' 2>/dev/null || true)
+            if [ -z "$id" ]; then sleep 20; continue; fi
+            stories=$(printf '%s' "$r" | jq -r '.request.story_ids | map(tostring) | join(",")')
+            title=$(printf '%s' "$r" | jq -r '.request.title // ""' | tr -d '\r\n' | cut -c1-100)
+            tag="kalavad-reel-req${id}-$(date -u +%Y%m%d%H%M%S)"
+            echo "request #$id -> stories $stories -> $tag"
+            if gh workflow run anchor-reel.yml -R "$REPO" --ref main -f stories="$stories" -f tag="$tag" -f request_id="$id" -f title="$title"; then
+              call "$(jq -nc --arg id "$id" '{action:"status", id:($id|tonumber), status:"dispatched", progress:"waiting for a renderer"}')" >/dev/null || true
+            else
+              call "$(jq -nc --arg id "$id" '{action:"status", id:($id|tonumber), status:"failed", error:"could not start the renderer"}')" >/dev/null || true
+            fi
+          done
+      - name: Queue the next watcher
+        if: always() && vars.REEL_WATCH != 'off' && github.ref == 'refs/heads/main'
+        run: gh workflow run reel-requests.yml -R "$REPO" --ref main && echo "queued next watcher"

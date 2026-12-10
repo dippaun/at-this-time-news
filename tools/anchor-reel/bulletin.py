@@ -405,6 +405,8 @@ def backfill(c, have, need):
 def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=None):
     c, db = _db()
     target = max(4, min(5, count or 5))
+    exact = bool(ids) and os.environ.get('BULLETIN_EXACT') == '1'   # admin selection: these stories, this order, no filters/backfill
+    if exact: return run_exact(c, ids, out, anchor, stills, work)
     if ids: rows, ticker = by_ids(c, ids), []
     elif os.environ.get('BULLETIN_MODE', 'kalavad') == 'kalavad': rows, ticker = pick_kalavad(c, max(4, min(6, count or 5)))
     else: rows, ticker = pick(c, count)
@@ -438,3 +440,22 @@ def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=
     json.dump(stories, open(os.path.join(work, 'stories.json'), 'w'), ensure_ascii=False, indent=1)
     res = build(stories, ticker, out, anchor or os.path.join(HERE, 'assets', 'anchor-female-v2.png'), stills, work)
     res.update({'out': out, 'stories': [s['id'] for s in stories]}); return res
+
+def run_exact(c, ids, out, anchor=None, stills=(), work=None):
+    """Bulletin of exactly the selected stories, in the selected order (admin 'Make reel'). A story is only dropped when it has no
+    usable photo at all or no fact-checkable sentence; the run fails if none is left."""
+    rows = by_ids(c, ids)
+    work = work or os.path.join('/tmp', f'bulletin-{int(time.time())}'); os.makedirs(work, exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(out)) or '.', exist_ok=True)
+    stories, skipped = [], []
+    for r in rows:
+        try: s = story_segment(r, kalavad_primary(r), work)
+        except Exception as e: print('skip', r['id'], str(e)[:100]); skipped.append(r['id']); continue
+        if s['lines']: stories.append(s)
+        else: print('skip', r['id'], '(could not write a fact-checked script)'); skipped.append(r['id'])
+    if not stories: raise SystemExit(f'none of the selected stories could be scripted ({",".join(map(str, skipped))})')
+    if skipped: print('skipped (no photo / no checkable text):', skipped)
+    factcheck_md(stories, [], os.path.splitext(out)[0] + '-factcheck.md')
+    json.dump(stories, open(os.path.join(work, 'stories.json'), 'w'), ensure_ascii=False, indent=1)
+    res = build(stories, [s['headline'] for s in stories], out, anchor or os.path.join(HERE, 'assets', 'anchor-female-v2.png'), stills, work)
+    res.update({'out': out, 'stories': [s['id'] for s in stories], 'skipped': skipped}); return res

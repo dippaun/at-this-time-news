@@ -1,6 +1,7 @@
 // AT THIS TIME · Kalavad Control Room — permanent client-side admin on GitHub Pages.
 // Auth + data: Supabase (publishable key only; every permission is enforced by Postgres RLS on the server).
 import { createClient } from '@supabase/supabase-js';
+import { reelMaker } from './reelmaker.js';
 
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_hRulDCaEc1J9Xwly0dbDxg_Ji_aM8ZB'; // public by design
@@ -94,6 +95,7 @@ function countUp(el) {
 // ---------- state ----------
 const S = { session: null, me: null, route: 'dashboard', drafts: { status: 'draft', kalavad: true, q: '' }, list: [], sel: null, cache: {}, timers: [] };
 const can = { edit: () => ['admin', 'editor'].includes(S.me?.role), admin: () => S.me?.role === 'admin' };
+let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago }));   // select posts -> reel request
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
 
 // ---------- auth ----------
@@ -304,7 +306,7 @@ const VIEWS = {
       if (error) throw error; if (!live()) return;
       S.list = data.map((p) => p.id); if (!S.list.includes(S.sel)) S.sel = S.list[0] ?? null;
       $('#plist', v).innerHTML = data.length ? data.map(postCard).join('') : `<div class="empty big">${esc(t('noData'))}</div>`;
-      $$('.pcard', v).forEach(bindCard); selectCard(S.sel, false);
+      $$('.pcard', v).forEach(bindCard); rm().bind(v); selectCard(S.sel, false);
       if (can.edit() && !localStorage.getItem('att-railhint')) { $('.rail', v)?.classList.add('hint'); localStorage.setItem('att-railhint', '1'); }
     }
     S.reload = () => { loadList(); loadCounts(); }; S.counts = loadCounts;
@@ -313,13 +315,14 @@ const VIEWS = {
 
   async reels(v, live) {
     const { data } = await sb.from('reels').select('*').order('created_at', { ascending: false }); if (!live()) return;
-    v.innerHTML = `<div class="reels">${(data || []).map((r) => `<div class="panel reel ${r.hidden ? 'dim' : ''}"><div class="rv" data-url="${esc(r.url)}" style="background-image:url('${esc(r.poster || '')}')"><span class="tag">REEL 9:16</span><div class="play"><span><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span></div></div>
+    v.innerHTML = `<div id="rq"></div><div class="reels">${(data || []).map((r) => `<div class="panel reel ${r.hidden ? 'dim' : ''}"><div class="rv" data-url="${esc(r.url)}" style="background-image:url('${esc(r.poster || '')}')"><span class="tag">REEL 9:16</span><div class="play"><span><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span></div></div>
         <div class="reel-b"><b>${esc(r.title || r.tag)}</b><small class="muted mono">${fmt(r.created_at)} · ${(r.story_ids || []).length} stories</small>
         <div class="row"><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">${ic('ext')} MP4</a>${can.edit() ? `<button class="btn sm" data-hide="${esc(r.tag)}" data-v="${r.hidden ? '0' : '1'}">${esc(r.hidden ? t('show') : t('hide'))}</button>` : ''}</div></div></div>`).join('') || `<div class="empty big">${esc(t('noData'))}</div>`}</div>`;
     $$('.rv', v).forEach((el) => el.addEventListener('click', () => {
       $$('.rv video', v).forEach((x) => { x.pause(); x.remove(); }); $$('.rv .play', v).forEach((p) => (p.style.display = ''));
       const vid = document.createElement('video'); vid.src = el.dataset.url; vid.controls = true; vid.autoplay = true; vid.playsInline = true; el.appendChild(vid); $('.play', el).style.display = 'none'; vid.play().catch(() => {});
     }));
+    rm().panel($('#rq', v), live);
     $$('[data-hide]', v).forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('reels').update({ hidden: b.dataset.v === '1' }).eq('tag', b.dataset.hide); if (error) return toast(error.message, 'err'); renderView(); }));
   },
 
@@ -412,7 +415,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function postCard(p) {
   const fr = frameList(p), pending = p.admin_version > p.admin_synced_version, ed = can.edit() && p.status !== 'published';
   return `<article class="pcard" data-id="${p.id}" data-status="${esc(p.status)}" tabindex="0">
-    <div class="pimg">${trk(p)}${statusChip(p.status)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
+    <div class="pimg">${trk(p)}${statusChip(p.status)}${rm().box(p)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
     <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>
       <div class="meta">${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div></div>
     ${ed ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
