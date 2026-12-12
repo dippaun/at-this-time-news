@@ -472,7 +472,8 @@ function postCard(p) {
     <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>${val().box(p, '', can.edit())}
       <div class="meta">${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div></div>
     ${ed && !isNC(p) ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
-      : `<div class="vonly">${ic('lock')} ${esc(t('viewOnly'))}</div>`}</article>`;
+      : (ed && isNC(p) ? ''
+      : `<div class="vonly">${ic('lock')} ${esc(t('viewOnly'))}</div>`)}</article>`;
 }
 function bindCard(card) {
   const id = Number(card.dataset.id);

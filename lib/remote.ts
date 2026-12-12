@@ -46,8 +46,9 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
     d.prepare('UPDATE posts SET status=?, headline=?, summary=?, caption=?, hashtags=?, rev=rev+?, updated_at=? WHERE id=?')
       .run(status, p.headline || row.headline, p.summary ?? row.summary, p.caption ?? row.caption, JSON.stringify(tags), visual ? 1 : 0, Date.now(), p.id);
     // "Approve anyway" in the admin's no-news-content tab: the human override sticks, the validator never re-judges this post
-    if (p.validation && p.validation.override) {
-      try { const fl = JSON.parse((d.prepare('SELECT flags FROM posts WHERE id=?').get(p.id) as any)?.flags || '{}'); fl.validation = { ...(fl.validation || {}), ...p.validation, override: true }; d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id); } catch { /* ignore */ }
+    // (any human move of a validator-rejected post out of 'rejected' - Approve anyway, To draft, Approve - counts as the override)
+    if ((p.validation && p.validation.override) || status !== 'rejected') {
+      try { const fl = JSON.parse((d.prepare('SELECT flags FROM posts WHERE id=?').get(p.id) as any)?.flags || '{}'); if (!(p.validation && p.validation.override) && !(fl.validation && fl.validation.ok === false)) throw new Error('nothing to override'); fl.validation = { ...(fl.validation || {}), ...(p.validation || {}), override: true }; d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id); } catch { /* ignore */ }
     }
     let media = false;
     try { media = await applyMediaOverride(p.id, p.media_override); } catch (e: any) { ackPosts.pop(); log(wsId, 'warn', `Admin media for post #${p.id} not applied (retrying next run): ${String(e.message).slice(0, 120)}`); }
