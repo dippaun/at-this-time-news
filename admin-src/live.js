@@ -35,7 +35,7 @@ export function liveModule({ sb, $, $$, esc, ic, L, onRefetch, timers }) {
     if (!force && Date.now() - st.thrAt < 30000) return st.thr;
     const { data } = await sb.from('app_settings').select('value').eq('key', 'pipeline').maybeSingle();
     const v = Number(data?.value?.noNewsMinutes);
-    st.thr = v >= 1 && v <= 1440 ? v : DEFAULT_MIN; st.thrAt = Date.now(); return st.thr;
+    st.thr = v >= 1 && v <= 10080 ? v : DEFAULT_MIN; st.thrAt = Date.now(); return st.thr;
   }
 
   async function load(force) {
@@ -106,6 +106,6 @@ export function liveModule({ sb, $, $$, esc, ic, L, onRefetch, timers }) {
       (R.length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>' + esc(x.time) + '</th><th>' + esc(x.status) + '</th><th>' + esc(x.fetched) + '</th><th>' + esc(x.newS) + '</th><th>' + esc(x.newK) + '</th><th>' + esc(x.posts) + '</th><th>' + esc(x.gap) + '</th><th>GitHub</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">' + esc(x.noRuns) + '</div>');
     v.prepend(el);
   }
-  const thresholdField = (value, dis) => '<label><span class="lt">' + esc(tx().thr) + '</span><input name="noNewsMinutes" type="number" min="1" max="1440" value="' + esc(value ?? DEFAULT_MIN) + '" ' + (dis || '') + '></label>';
+  const thresholdField = (value, dis) => '<label><span class="lt">' + esc(tx().thr) + '</span><input name="noNewsMinutes" type="number" min="1" max="10080" value="' + esc(value ?? DEFAULT_MIN) + '" ' + (dis || '') + '></label>';
   return { barHTML, mount, check, refetch, discoveryPanel, thresholdField };
 }
