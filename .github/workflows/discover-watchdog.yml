@@ -16,6 +16,6 @@ jobs:
       - name: Restart the loop if it stopped
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          recent=$(gh run list -R "${{ github.repository }}" -w pages.yml --json status,createdAt -q '[.[] | select(.status=="queued" or .status=="pending" or .status=="waiting" or .status=="requested" or (now - (.createdAt|fromdateiso8601) < 720))] | length' -L 30 || echo "-1")
-          echo "pages runs queued or started in the last 12 min: $recent"
+          recent=$(gh run list -R "${{ github.repository }}" -w pages.yml --json status,createdAt -q '[.[] | select(now - (.createdAt|fromdateiso8601) < 720)] | length' -L 30 || echo "-1")
+          echo "pages runs created in the last 12 min: $recent"
           if [ "$recent" = "0" ]; then gh workflow run pages.yml -R "${{ github.repository }}" --ref main -f light=1 && echo "loop restarted by watchdog"; fi

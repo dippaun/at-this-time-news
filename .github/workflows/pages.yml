@@ -320,8 +320,13 @@ jobs:
       - name: Keep the 5-minute discovery cycle going
         env: { GH_TOKEN: '${{ github.token }}', T0: '${{ needs.discover.outputs.t0 }}' }
         run: |
-          waiting=$(gh run list -R "${{ github.repository }}" -w pages.yml --json status,createdAt -q '[.[] | select((.status=="queued" or .status=="pending" or .status=="waiting" or .status=="requested") and (now - (.createdAt|fromdateiso8601) < 1800))] | length' -L 20 || echo 0)
-          if [ "${waiting:-0}" != "0" ]; then echo "a pages run is already queued - not chaining"; exit 0; fi
+          # Count runs whose DISCOVER job has not started yet. (A run whose export is still queued behind a long export is not "waiting": counting it would stall the loop.)
+          waiting=0
+          for id in $(gh run list -R "${{ github.repository }}" -w pages.yml --json databaseId,status,createdAt -L 20 -q '.[] | select((.status=="queued" or .status=="pending" or .status=="waiting" or .status=="requested") and (now - (.createdAt|fromdateiso8601) < 1800) and .databaseId != ${{ github.run_id }}) | .databaseId' || true); do
+            n=$(gh api "repos/${{ github.repository }}/actions/runs/$id/jobs" -q '[.jobs[] | select(.name=="discover") | select(.status!="completed" and .status!="in_progress")] | length' 2>/dev/null || echo 0)
+            waiting=$((waiting + ${n:-0}))
+          done
+          if [ "$waiting" != "0" ]; then echo "$waiting pages run(s) still waiting for their discover job - not chaining"; exit 0; fi
           left=0
           if [ -n "$T0" ]; then left=$(( 300 - ( $(date +%s) - T0 ) )); fi
           if [ "$left" -gt 0 ] && [ "$left" -le 300 ]; then sleep "$left"; fi
