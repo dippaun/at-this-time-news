@@ -10,6 +10,7 @@ import { designFor, DEFAULT_DESIGN, type Design } from './design';
 import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
 import { runImageJobs } from './imagefix';
+import { validateStory, applyValidation } from './validator';
 import { refreshRates } from './mandi';
 import { runWatch, classifyKeyword, enrichItem } from './watch';
 import { fullPass } from './watch-sources';
@@ -211,6 +212,14 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
     postId = Number(r.lastInsertRowid);
   }
   d.prepare('UPDATE items SET processed=1 WHERE id=?').run(itemId);
+  // News validation analyzer: a story with no photo / no real body / promo-spam / no photo basis / a watermark never reaches the drafts queue (posts.status='rejected' + reasons).
+  try {
+    const fresh = d.prepare('SELECT * FROM items WHERE id=?').get(itemId) as any;
+    const post = d.prepare('SELECT headline, summary, caption, flags FROM posts WHERE id=?').get(postId) as any;
+    const val = validateStory({ ...fresh, description: it.description || fresh.description }, post);
+    const st = applyValidation(postId, val);
+    if (!val.ok && st === 'rejected') log(wsId, 'warn', `Validator: post #${postId} not a draft (${val.reasons.join(', ')}): "${String(s.headline).slice(0, 50)}"`);
+  } catch (e: any) { log(wsId, 'warn', `Validator failed for post #${postId}: ${String(e?.message || e).slice(0, 100)}`); }
   await renderPost(postId);
   return { postId, summarizer: s.summarizer };
 }

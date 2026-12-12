@@ -17,6 +17,7 @@ import { fetchWithTimeout, sha, resolveGoogleNews } from './fetcher';
 import { readArticle } from './article';
 import { generateImage, batchPrompts, isGenericPrompt, cleanContext } from './imagegen';
 import { photoGate, gateKindForSrc, gateCounters } from './photogate';
+import { validateDrafts } from './validator';
 import { renderImageCard } from './render';
 
 const g = globalThis as any;
@@ -146,8 +147,9 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     if (yt) ytRows.push(it);
     // quality gate (size + sharpness) for stored Kalavad images of the last GATE_SWEEP_DAYS; admin-chosen images and cards are exempt
     const gk = have ? gateKindForSrc(it.image_src) : null;
-    const gateBad = have && !yt && !isCard && !!gk && it.tag === 'kalavad' && Date.now() - Number(it.published_at || 0) < GATE_SWEEP_DAYS * 86400e3
-      && !photoGate(path.join(MEDIA_DIR, path.basename(it.image_url)), gk).ok;
+    const sweepDays = it.tag === 'kalavad' ? GATE_SWEEP_DAYS : Number(process.env.GATE_SWEEP_DAYS_OTHER || 5);
+    const gateBad = have && !yt && !isCard && !!gk && Date.now() - Number(it.published_at || 0) < sweepDays * 86400e3
+      && !photoGate(path.join(MEDIA_DIR, path.basename(it.image_url)), gk, { defer: true }).ok;
     if (gateBad) badRows.push(it);
     if (have && !generic && !isCard && !yt && !gateBad) { res.ok++; continue; }
     if (generic) res.generic++;
@@ -198,7 +200,7 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     if (localOk(fresh?.image_url)) continue;
     if (await headlineCard(it, wsId).catch(() => false)) { res.cards++; res.ok++; } else res.missingAfter++;
   }
-  if (badRows.length) log(wsId, 'info', `Photo quality gate: ${res.gateChecked} images measured, ${badRows.length} stored Kalavad images rejected, replaced by ${JSON.stringify(res.gateSwaps)}`);
+  if (badRows.length) log(wsId, 'info', `Photo quality gate: ${res.gateChecked} images measured, ${badRows.length} stored images rejected, replaced by ${JSON.stringify(res.gateSwaps)}`);
   if (res.fixedFast || res.ai || res.cards) log(wsId, 'success', `Image guarantee: ${res.total} posts/stories checked, ${res.fixedFast} real photos found, ${res.ai} story-specific AI images, ${res.cards} headline cards, ${res.missingAfter} still missing`);
   return res;
 }
@@ -210,6 +212,9 @@ export async function runImageJobs(wsId: number, backfill: (ws: number, cap: num
   let r: GuaranteeResult | null = null;
   try {
     r = await guaranteeImages(wsId);
+    // News validation of existing drafts (verdicts are versioned: each draft is judged once; budgeted per run)
+    const vr = validateDrafts(wsId, { cap: Number(process.env.VALIDATE_PER_RUN || 400), budgetMs: Number(process.env.VALIDATE_BUDGET_MS || 240000) });
+    if (vr.checked) { log(wsId, 'info', `News validator: ${vr.checked} drafts checked, ${vr.rejected} moved to "no news content" ${JSON.stringify(vr.byReason)}, ${vr.left} left for the next run`); fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now())); }
     if (r.fixedFast || r.ai || r.cards) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now())); // new images => redeploy
   } finally { g.__gnsImgBusy = false; }
   await backfill(wsId, Math.max(0, Number(process.env.IMAGE_BACKFILL_PER_RUN || 12) - (r?.ai || 0)));

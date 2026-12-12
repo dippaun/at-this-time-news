@@ -3,6 +3,7 @@
  * (kicker + hook), logo badge, location pill and handle on top. 1080x1920, H.264, 30 fps, bottom 360px left empty for the Instagram UI.
  * Uses ffmpeg only (free). Layers come from render-v3 (base / fx / mask) so the text is shaped by Satori, not ffmpeg drawtext.
  */
+import { watermarkGate } from './photogate';
 import fs from 'fs';
 import path from 'path';
 import { execFile } from 'child_process';
@@ -20,7 +21,7 @@ const FPS = 30, XF = 0.7; // crossfade seconds between clips
 /** Local media files of a post's item: gallery images (items.media JSON) else the cover image. */
 export function storyMedia(item: { image_url?: string; media?: string }, mediaFile: (u: string) => string): ReelMedia[] {
   const out: ReelMedia[] = []; const seen = new Set<string>();
-  const add = (u: string, kind: 'image' | 'video') => { const f = u && u.startsWith('/api/media/') ? mediaFile(u) : ''; if (f && fs.existsSync(f) && !seen.has(f)) { seen.add(f); out.push({ file: f, kind }); } };
+  const add = (u: string, kind: 'image' | 'video') => { const f = u && u.startsWith('/api/media/') ? mediaFile(u) : ''; if (f && fs.existsSync(f) && !seen.has(f)) { seen.add(f); if (!watermarkGate(f, kind).ok) return; /* watermarked / overlay b-roll never goes into a reel */ out.push({ file: f, kind }); } };
   let m: any = null; try { m = item.media ? JSON.parse(item.media) : null; } catch { /* none */ }
   for (const v of m?.videos || []) add(String(v), 'video');
   if (!out.length) { add(item.image_url || '', 'image'); for (const u of m?.images || []) add(String(u), 'image'); }
