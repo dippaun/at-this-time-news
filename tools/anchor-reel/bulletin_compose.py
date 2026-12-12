@@ -87,17 +87,18 @@ RMASK = np.asarray(rm, np.float32)[..., None] / 255
 SCRIM = np.ones((PH, 1, 1), np.float32); a0 = int(PH * 0.5); SCRIM[a0:, 0, 0] = np.linspace(1, 0.3, PH - a0)
 
 # title cards for greeting / outro windows
+CY = 105 if J.get('lift_cards') else 0   # reporter v3 (small cut-out, bottom-left): lift the card content above her
 def card(title, sub, sub2=''):
     im = Image.new('RGB', (PW, PH), NAVY); d = ImageDraw.Draw(im)
     for k in range(-PH, PW, 46): d.line([(k, PH), (k + PH, 0)], fill=(18, 28, 60), width=14)
     d.rectangle((0, PH - 16, PW, PH), fill=RED)
-    d.rounded_rectangle((PW // 2 - 60, 150, PW // 2 + 60, 270), 30, fill=RED)
-    d.polygon([(PW // 2 - 32, 190), (PW // 2 - 6, 190), (PW // 2 + 22, 170), (PW // 2 + 22, 250), (PW // 2 - 6, 230), (PW // 2 - 32, 230)], fill=WHITE)
+    d.rounded_rectangle((PW // 2 - 60, 150 - CY, PW // 2 + 60, 270 - CY), 30, fill=RED)
+    d.polygon([(PW // 2 - 32, 190 - CY), (PW // 2 - 6, 190 - CY), (PW // 2 + 22, 170 - CY), (PW // 2 + 22, 250 - CY), (PW // 2 - 6, 230 - CY), (PW // 2 - 32, 230 - CY)], fill=WHITE)
     f1 = GU('Bold', 74)
     while d.textlength(title, font=f1) > PW - 80 and f1.size > 40: f1 = GU('Bold', f1.size - 4)   # long brand title (AT THIS TIME KALAVAD) must fit
-    tw = d.textlength(title, font=f1); d.text(((PW - tw) / 2, 320), title, font=f1, fill=WHITE)
-    f2 = GU('SemiBold', 38); tw = d.textlength(sub, font=f2); d.text(((PW - tw) / 2, 430), sub, font=f2, fill=(255, 255, 255, 220))
-    if sub2: f3 = LAT(40, 'Bold'); tw = d.textlength(sub2, font=f3); d.text(((PW - tw) / 2, 500), sub2, font=f3, fill=(255, 200, 200))
+    tw = d.textlength(title, font=f1); d.text(((PW - tw) / 2, 320 - CY), title, font=f1, fill=WHITE)
+    f2 = GU('SemiBold', 38); tw = d.textlength(sub, font=f2); d.text(((PW - tw) / 2, 430 - CY), sub, font=f2, fill=(255, 255, 255, 220))
+    if sub2: f3 = LAT(40, 'Bold'); tw = d.textlength(sub2, font=f3); d.text(((PW - tw) / 2, 500 - CY), sub2, font=f3, fill=(255, 200, 200))
     return np.asarray(im, np.float32)
 CARD_G = card('આજના મુખ્ય સમાચાર', J['date_gu'], f'{NS} TOP STORIES')
 CARD_O = card('AT THIS TIME KALAVAD', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_kalavad'))
@@ -112,7 +113,7 @@ TOPY = J.get('anchor_top_y', 880); SC = (H - TOPY) / (AH - A['head_top'])
 aw, ah = int(AW * SC), int(AH * SC); AX = int(W / 2 - A['face_x'] * SC); AY = H - ah
 PIP_H = int(J.get('pip_h', 430)); FB = PY + PH + 5   # v3: frame bottom edge (y=1560); everything below is Instagram's UI zone
 if V3:   # AI reporter = picture-in-picture presenter, bottom-left, standing on the frame's bottom edge (canvas coordinates)
-    SC = PIP_H / (AH - A['head_top']); aw, ah = int(AW * SC), int(AH * SC); AX = int(PX + 215 - A['face_x'] * SC); AY = FB - ah
+    SC = PIP_H / (AH - A['head_top']); aw, ah = int(AW * SC), int(AH * SC); AX = int(PX + J.get('pip_cx', 215) - A['face_x'] * SC); AY = FB - ah
 BOXED = A.get('framing') == 'box'   # reporter v3: desk studio shot in a rounded 'studio window' (no cut-out, no shadow halo)
 if V3 and BOXED:
     BOX_H = int(J.get('box_h', 500)); SC = BOX_H / AH; aw, ah = int(AW * SC), BOX_H; BM = 22; AX = PX + BM; AY = FB - BM - ah
