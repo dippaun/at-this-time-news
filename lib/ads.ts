@@ -62,6 +62,8 @@ export async function syncAds(wsId: number, renderPost: (id: number) => Promise<
   if (!res?.ok || !Array.isArray(res.placements)) throw new Error('ads: bad response');
   const want = new Map<number, PostAd>();
   for (const x of res.placements) want.set(Number(x.post_id), { pl: Number(x.placement_id), c: Number(x.campaign_id), url: String(x.creative_url), rev: Number(x.creative_rev) || 1 });
+  // posts an editor promoted from the admin (maybe outside the freshest 60) come back too
+  for (const id of want.keys()) if (!ids.includes(id) && d.prepare('SELECT 1 FROM posts WHERE id=? AND ws_id=?').get(id, wsId)) ids.push(id);
   let changed = 0;
   for (const id of ids) {
     const row = d.prepare('SELECT id, flags FROM posts WHERE id=?').get(id) as any; if (!row) continue;

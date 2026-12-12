@@ -19,7 +19,9 @@ const ff = (args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args
 async function claim() {
   const mp4 = `${OUT}/reel.mp4`;
   if (!fs.existsSync(mp4)) { console.log('ads: no reel rendered, nothing to claim'); return; }
-  const res = await call({ action: 'claim_reel', tag });
+  // stories in this reel (custom request or daily bulletin): a post with "Include promotion" puts its campaign's footer on the reel
+  const stories = fs.existsSync(`${OUT}/story-ids.txt`) ? fs.readFileSync(`${OUT}/story-ids.txt`, 'utf8').split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0) : [];
+  const res = await call({ action: 'claim_reel', tag, stories });
   if (!res.placement_id) { console.log('ads: no ad for this reel -', res.reason || 'none'); return; }
   try {
     const r = await fetch(res.creative_url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`band HTTP ${r.status}`);
@@ -33,7 +35,7 @@ async function claim() {
     fs.renameSync(`${OUT}/reel-ad.mp4`, mp4);
     if (fs.existsSync(`${OUT}/poster.jpg`)) ff(['-ss', '2', '-i', mp4, '-frames:v', '1', '-q:v', '3', `${OUT}/poster.jpg`]);
     fs.writeFileSync(`${OUT}/ad.json`, JSON.stringify({ placement_id: res.placement_id, campaign_id: res.campaign_id, band_y: BAND_Y }));
-    console.log(`ads: campaign #${res.campaign_id} footer added to ${tag} (placement #${res.placement_id}, pending until the release is published)`);
+    console.log(`ads: campaign #${res.campaign_id}${res.promo ? ' (promotion included on a post in this reel)' : ''} footer added to ${tag} (placement #${res.placement_id}, pending until the release is published)`);
   } catch (e) {
     console.log('ads: overlay failed, releasing the slot -', String(e.message).slice(0, 160));
     await call({ action: 'confirm_reel', tag, ok: false }).catch(() => {});

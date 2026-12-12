@@ -308,3 +308,13 @@ input.typing-in,input.typing-in[readonly]{opacity:1;border-color:rgba(168,85,247
 .ai-dot{width:8px;height:8px;border-radius:50%;background:#c084fc;box-shadow:0 0 10px #c084fc;display:inline-block;animation:blink .8s steps(1) infinite}
 .ai-b .btn.primary[data-ai=generate]{background:linear-gradient(120deg,#E31E24,#a855f7);border-color:transparent;color:#fff}
 .mut{color:var(--mut2,#9aa3b5)}
+
+/* Include promotion (post draft editor) + પ્રમોશન badge on draft cards */
+.promo-badge{position:absolute;left:10px;bottom:10px;z-index:3;display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;color:#fff;background:linear-gradient(120deg,#f59e0b,#E31E24);box-shadow:0 4px 14px -4px rgba(0,0,0,.7)}
+.promo-badge .ic{width:12px;height:12px}
+.promo-box .promo-b{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.promo-box .promo-sw b{color:#fff;font-size:13.5px}
+.promo-box .promo-pick{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}
+.promo-box .promo-pick select{min-width:160px;max-width:100%}
+.promo-chip{background:linear-gradient(120deg,rgba(245,158,11,.25),rgba(227,30,36,.25));color:#fff}
+.promo-hint{margin:0}

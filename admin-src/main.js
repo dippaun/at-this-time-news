@@ -3,6 +3,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { reelMaker } from './reelmaker.js';
 import { adsModule } from './ads.js';
+import { promoModule } from './promo.js';
 
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_hRulDCaEc1J9Xwly0dbDxg_Ji_aM8ZB'; // public by design
@@ -108,7 +109,8 @@ const can = { edit: () => ['admin', 'editor'].includes(S.me?.role), admin: () =>
 const MS_URL = new URL('mandi-share.js?v=ms3', import.meta.url).href;
 async function mandiShare(el, o) { if (!el) return; try { const m = await import(/* @vite-ignore */ MS_URL); m.mountMandiShare(el, { sb, esc, toast, can, lang: () => lang, brand: { handle: '@at_this_time_kalavad' }, ...o }); } catch (e) { console.error('mandi share', e); el.innerHTML = ''; } }
 let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago }));   // select posts -> reel request
-let AD = null; const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
+let AD = null; let PROMO = null; const promo = () => (PROMO ||= promoModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Include promotion (per-post ad)
+const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
 
 // ---------- auth ----------
@@ -339,7 +341,7 @@ const VIEWS = {
       if (f.q) { const k = f.q.replace(/[,()%]/g, ' '); q = q.or(`headline.ilike.%${k}%,caption.ilike.%${k}%`); }
       const { data, error } = await q.order('created_at', { ascending: false }).limit(120);
       if (error) throw error; if (!live()) return;
-      S.list = data.map((p) => p.id); if (!S.list.includes(S.sel)) S.sel = S.list[0] ?? null;
+      S.list = data.map((p) => p.id); await promo().loadBadges(S.list).catch(() => {}); if (!S.list.includes(S.sel)) S.sel = S.list[0] ?? null;
       $('#plist', v).innerHTML = data.length ? data.map(postCard).join('') : `<div class="empty big">${esc(t('noData'))}</div>`;
       $$('.pcard', v).forEach(bindCard); rm().bind(v); selectCard(S.sel, false);
       if (can.edit() && !localStorage.getItem('att-railhint')) { $('.rail', v)?.classList.add('hint'); localStorage.setItem('att-railhint', '1'); }
@@ -453,7 +455,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function postCard(p) {
   const fr = frameList(p), pending = p.admin_version > p.admin_synced_version, ed = can.edit() && p.status !== 'published';
   return `<article class="pcard" data-id="${p.id}" data-status="${esc(p.status)}" tabindex="0">
-    <div class="pimg">${trk(p)}${statusChip(p.status)}${rm().box(p)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
+    <div class="pimg">${trk(p)}${statusChip(p.status)}${promo().badge(p)}${rm().box(p)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
     <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>
       <div class="meta">${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div></div>
     ${ed ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
@@ -507,6 +509,7 @@ async function openPost(id) {
         <div class="ig-a">${ic('heart')}${ic('chat')}${ic('send')}<span class="r">${ic('bookmark')}</span></div><div class="ig-cap gu" id="mcap"><b>${esc(String(handle).replace(/^@/, ''))}</b>${hashHtml(p.caption)}</div></div>
       ${fr.length > 1 ? `<div class="slides-legend">${esc(t('slidesLegend'))}</div>` : ''}
       ${ed && !/^mandi/.test(p.template || '') ? mediaPanel(p) : ''}
+      ${promo().panel(p)}
       <div class="row center">${p.reel_frame_url ? `<a class="btn sm" href="${esc(p.reel_frame_url)}" target="_blank" rel="noopener">${ic('reels')} 9:16</a>` : ''}${p.story?.public_url ? `<a class="btn sm" href="${esc(p.story.public_url)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('publicPage'))}</a>` : ''}${p.story?.link ? `<a class="btn sm" href="${esc(p.story.link)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('source'))}</a>` : ''}</div></div>
     <form class="sheet-r" id="pf">
       <div class="row">${statusChip(p.status)}<span class="chip mono">#${p.id} · rev ${esc(p.rev)}</span>${p.keyword ? `<span class="chip">${esc(p.keyword)}</span>` : ''}<span class="chip ${pending ? 'st-draft' : 'st-approved'}">${esc(pending ? t('pendingSync') : t('synced'))}</span></div>
@@ -535,6 +538,7 @@ async function openPost(id) {
   if (!ed) return;
   bindAI(id, p, paintCap);
   bindMedia(id, p);
+  promo().mount(p);
   $('#pf').addEventListener('submit', async (e) => {
     e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
     const upd = { headline: fd.headline.trim(), summary: fd.summary.trim(), caption: fd.caption, hashtags: fd.hashtags.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)) };

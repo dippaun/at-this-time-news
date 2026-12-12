@@ -26,7 +26,8 @@ Deno.serve(async (req) => {
     }
     if (body.action === 'claim_reel') {
       const tag = String(body.tag || ''); if (!TAG.test(tag)) return json({ error: 'bad tag' }, 400);
-      const [r] = await sql`select private.ads_claim_reel(${tag}) as r`;
+      const stories = (Array.isArray(body.stories) ? body.stories : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 50);
+      const [r] = await sql`select private.ads_claim_reel(${tag}, ${sql.json(stories)}::jsonb) as r`;
       return json({ ok: true, ...r.r });
     }
     if (body.action === 'confirm_reel') {
