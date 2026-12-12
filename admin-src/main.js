@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { reelMaker } from './reelmaker.js';
 import { adsModule } from './ads.js';
 import { promoModule } from './promo.js';
+import { liveModule } from './live.js';
 import { validationModule, isNC, tabFilter } from './validation.js';
 
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
@@ -113,6 +114,7 @@ let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, c
 let VAL = null; const val = () => (VAL ||= validationModule({ sb, esc, ic, toast, L: () => lang }));   // news validation analyzer (no-content tab)
 let AD = null; let PROMO = null; const promo = () => (PROMO ||= promoModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Include promotion (per-post ad)
 const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
+let LV = null; const lv = () => (LV ||= liveModule({ sb, $, $, esc, ic, L: () => lang, timers: S.timers, onRefetch: () => refetchView() }));   // live-data bar: Refetch, last updated, no-news / scraper-down popup
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
 
 // ---------- auth ----------
@@ -180,6 +182,7 @@ function mountShell() {
         <div class="top-r"><div class="tc"><small>IST</small><span id="clock">${tick()}</span></div>
           <button class="cmdk" id="cmdk" aria-label="command palette">${ic('search')}<span>${esc(t('cmdHint'))}</span><span class="kbd">Ctrl K</span></button>
           <a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
+      ${lv().barHTML()}
       <div class="ticker" id="ticker"><div class="onair"><i></i>ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
       <section id="view" class="view"></section></main></div>
   <nav class="tabbar">${[['dashboard', 'home'], ['drafts', 'drafts'], ['reels', 'reels'], ['ads', 'ads'], ['mandi', 'mandi']].map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ic(k)}<span>${esc(t(l === 'drafts' ? 'draft' : l === 'home' ? 'home' : k))}</span>${k === 'drafts' ? '<em id="tab-count"></em>' : ''}</a>`).join('')}<button id="tabmenu">${ic('menu')}<span>${esc(t('menu'))}</span></button></nav>`;
@@ -188,7 +191,8 @@ function mountShell() {
   $('#burger').addEventListener('click', openDrawer); $('#tabmenu').addEventListener('click', openDrawer); $('#scrim').addEventListener('click', closeDrawer); $('#cmdk').addEventListener('click', openPalette);
   S.timers.push(setInterval(() => { const c = $('#clock'); if (c) c.textContent = tick(); }, 1000));
   S.timers.push(setInterval(refreshBadges, 60000));
-  refreshBadges(); loadTicker(); renderView();
+  refreshBadges(); loadTicker(); renderView(); lv().mount();
+  S.timers.push(setInterval(() => { if (['dashboard', 'watcher'].includes(S.route) && !$('#modal')?.innerHTML) refetchView(); }, 60000));   // read-only tabs also refresh themselves every 60s
 }
 const openDrawer = () => { $('#side')?.classList.add('open'); $('#scrim')?.classList.add('on'); };
 const closeDrawer = () => { $('#side')?.classList.remove('open'); $('#scrim')?.classList.remove('on'); };
@@ -208,13 +212,19 @@ async function loadTicker() {
 }
 
 // ---------- view router ----------
-async function renderView() {
+/** Refetch: re-pull the current tab + badges + ticker from Supabase in place (no page reload, scroll position kept). */
+async function refetchView() {
+  const y = window.scrollY; S.cache = {};
+  await Promise.allSettled([refreshBadges(), loadTicker(), renderView({ silent: true })]);
+  window.scrollTo(0, y);
+}
+async function renderView(o = {}) {
   const v = $('#view'); if (!v) return;
   if (!allowed(NAV.find((n) => n.k === S.route) || {})) S.route = 'dashboard';
-  updateNavState(); v.className = 'view'; v.innerHTML = skeleton(S.route); S.list = [];
+  updateNavState(); if (!o.silent) { v.className = 'view'; v.innerHTML = skeleton(S.route); } S.list = [];
   const my = ++S.rv;
   try { await VIEWS[S.route](v, () => my === S.rv); } catch (e) { if (my === S.rv) v.innerHTML = `<div class="panel empty">${esc(e.message || e)}</div>`; }
-  if (my === S.rv) { void v.offsetWidth; v.classList.add('enter'); $$('[data-count]', v).forEach(countUp); window.scrollTo(0, 0); }
+  if (my === S.rv) { if (!o.silent) { void v.offsetWidth; v.classList.add('enter'); } $('[data-count]', v).forEach(countUp); if (!o.silent) window.scrollTo(0, 0); }
 }
 S.rv = 0;
 function skeleton(r) {
@@ -384,7 +394,8 @@ const VIEWS = {
           <div class="hb">${gaps.map((g) => `<i class="${g <= 15 ? '' : g <= 30 ? 'a' : 'r'}" style="height:${Math.max(8, Math.min(100, (g / 40) * 100))}%" title="${g} min"></i>`).join('') || '<span class="muted">—</span>'}</div>
           <p class="muted small" style="margin:14px 0 0">${lang === 'gu' ? 'GitHub Actions લગભગ દર 5–10 મિનિટે સિંક કરે છે; એ જ પ્રવૃત્તિથી ફ્રી Supabase ચાલુ રહે છે.' : 'GitHub Actions syncs roughly every 5–10 minutes; that activity also keeps the free Supabase project awake.'}</p></div>
         <div class="panel"><div class="ph"><h3><small>03</small>${esc(t('watching'))}</h3><a href="#/keywords" class="link">${esc(t('open'))} →</a></div><div class="mini-stats" style="grid-template-columns:1fr 1fr"><div class="ms"><span class="lbl">${esc(t('villages'))}</span><b>${vc ?? 0}</b></div><div class="ms"><span class="lbl">${esc(t('watchKw'))}</span><b>${wc ?? 0}</b></div></div></div></div></div>`;
-    $$('[data-src]', v).forEach((c) => c.addEventListener('change', async () => { const { error } = await sb.from('sources').update({ enabled: c.checked }).eq('id', c.dataset.src); if (error) { toast(error.message, 'err'); c.checked = !c.checked; } else toast('✓ ' + t('queued')); }));
+    lv().discoveryPanel(v, live);   // one row per discovery run + real cadence
+    $('[data-src]', v).forEach((c) => c.addEventListener('change', async () => { const { error } = await sb.from('sources').update({ enabled: c.checked }).eq('id', c.dataset.src); if (error) { toast(error.message, 'err'); c.checked = !c.checked; } else toast('✓ ' + t('queued')); }));
   },
 
   async keywords(v, live) {
@@ -443,12 +454,12 @@ const VIEWS = {
         <label><span class="lt">Brand</span><input name="brandName" value="${esc(b.brandName || '')}" ${dis}></label><label><span class="lt">Instagram handle</span><input name="handle" value="${esc(b.handle || '')}" ${dis}></label><label><span class="lt">WhatsApp</span><input name="whatsapp" value="${esc(b.whatsapp || '')}" ${dis}></label>${adm ? `<button class="btn primary">${esc(t('save'))}</button>` : ''}</form>
       <form class="panel form" data-key="pipeline"><div class="ph"><h3><small>02</small>${esc(t('pipeline'))}</h3></div>
         <label><span class="lt">${lang === 'gu' ? 'દરેક રનમાં વધુમાં વધુ પોસ્ટ' : 'Max posts per run'}</span><input name="maxPerRun" type="number" min="1" max="30" value="${esc(p.maxPerRun ?? 6)}" ${dis}></label>
-        <label><span class="lt">${lang === 'gu' ? 'ઓટો-મંજૂરી સ્કોર (0 = બંધ, કાલાવડ માટે હંમેશાં મેન્યુઅલ)' : 'Auto-approve score (0 = off; Kalavad always manual)'}</span><input name="autoApproveScore" type="number" min="0" max="100" value="${esc(p.autoApproveScore ?? 0)}" ${dis}></label>${adm ? `<button class="btn primary">${esc(t('save'))}</button>` : ''}</form></div>
+        <label><span class="lt">${lang === 'gu' ? 'ઓટો-મંજૂરી સ્કોર (0 = બંધ, કાલાવડ માટે હંમેશાં મેન્યુઅલ)' : 'Auto-approve score (0 = off; Kalavad always manual)'}</span><input name="autoApproveScore" type="number" min="0" max="100" value="${esc(p.autoApproveScore ?? 0)}" ${dis}></label>${lv().thresholdField(p.noNewsMinutes, dis)}${adm ? `<button class="btn primary">${esc(t('save'))}</button>` : ''}</form></div>
       <div class="stack"><div class="panel"><div class="ph"><h3><small>03</small>Instagram</h3><span class="chip st-draft">DEMO</span></div><p class="muted">${lang === 'gu' ? 'સીધું પબ્લિશિંગ હજુ ડેમો છે. “તૈયાર” એટલે ફ્રેમ + કૅપ્શન ફાઇનલ — ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Direct publishing is stubbed (demo). “Ready” means frame + caption are final — download and post.'}</p></div>
       <div class="panel"><div class="ph"><h3><small>04</small>${esc(t('sources'))}</h3><a href="#/watcher" class="link">${esc(t('watcher'))} →</a></div><p class="muted">${lang === 'gu' ? 'સ્રોત ચાલુ/બંધ હવે “વૉચર હેલ્થ” પેજ પર છે.' : 'Source on/off switches now live on the Watcher health page.'}</p></div></div></div>`;
     $$('form[data-key]', v).forEach((fm) => fm.addEventListener('submit', async (e) => { e.preventDefault(); const fd = Object.fromEntries(new FormData(fm)); const key = fm.dataset.key;
       const value = { ...(S_[key] || {}), ...Object.fromEntries(Object.entries(fd).map(([k, x]) => [k, key === 'pipeline' ? Number(x) : x])) };
-      const { error } = await sb.from('app_settings').update({ value }).eq('key', key); if (error) return toast(error.message, 'err'); delete S.cache.handle; toast('✓ ' + t('queued')); }));
+      const { error } = await sb.from('app_settings').update({ value }).eq('key', key); if (error) return toast(error.message, 'err'); delete S.cache.handle; toast('✓ ' + t('queued')); window.dispatchEvent(new Event('att-live-recheck')); }));
   },
 };
 
