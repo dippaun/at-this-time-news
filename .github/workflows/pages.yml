@@ -58,7 +58,7 @@ jobs:
       VALIDATE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '600000' || '240000' }}
       GATE_OCR_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '420000' || '150000' }}   # OCR time for the stored-image sweep
       IMAGE_REPAIR: ${{ github.event.inputs.repair == '1' && '1' || '' }}
-      IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '720000' || '300000' }}
+      IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '720000' || (github.event.inputs.light == '1' && '120000' || '300000') }}   # light 5-minute discovery passes cap image work at 2 min so the cycle stays ~5 min; the backlog drains a bit each pass
       WATCH_MAX_PER_RUN: '6'
       WATCH_KEYWORDS_EXTRA: ${{ github.event.inputs.keywords || vars.WATCH_KEYWORDS_EXTRA || '' }}
       PORT: '3000'
@@ -195,7 +195,7 @@ jobs:
       AI_BACKFILL_PER_RUN: '8'            # re-summarise this many older extractive (English / headline-only) posts per run once Gemini quota allows (was 3)
       IMAGE_AI_PER_RUN: ${{ github.event.inputs.repair == '1' && '50' || '8' }}          # story-specific AI images per run for posts (headline-card guarantee is unlimited)
       IMAGE_REPAIR: ${{ github.event.inputs.repair == '1' && '1' || '' }}
-      IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '720000' || '300000' }}
+      IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '720000' || (github.event.inputs.light == '1' && '120000' || '300000') }}   # light 5-minute discovery passes cap image work at 2 min so the cycle stays ~5 min; the backlog drains a bit each pass
       WATCH_MAX_PER_RUN: '6'
       WATCH_KEYWORDS_EXTRA: ${{ github.event.inputs.keywords || vars.WATCH_KEYWORDS_EXTRA || '' }}
       PORT: '3000'
