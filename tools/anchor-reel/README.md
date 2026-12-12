@@ -95,3 +95,14 @@ The tool can also run in CI: **Actions → anchor-reel → Run workflow** with a
 5. **Composite.** `compose.py` builds the final frame using the fonts from `public/fonts`.
 
 On 8 CPU cores, a 37-second reel takes about 1-2 min for lip-sync, 9-13 min for face restore and 3 min for the composite.
+
+## Reporter v3: desk studio anchor + news-anchor voice flow
+- **Look** (`REPORTER=v3`, repo variable `REEL_REPORTER=v3` in Actions): an original, fictional Gujarati woman anchor seated at a glossy desk behind a laptop
+  whose lid carries the AT THIS TIME KALAVAD logo, crimson studio backdrop (generated still → generated 12 s idle loop with real blinks / head moves).
+  `assets/presenter-v3/` was made with `PRESENTER_FRAME=box prep_presenter.py idle.mp4 assets/presenter-v3`: no cut-out, it is shown as a rounded
+  "studio window" (white rim + shadow) bottom-left of the v3 frame. Lip-sync = the v2 path (`lipsync_v2.py`: Wav2Lip GAN on the loop, mouth-region
+  blend + GFPGAN, 80 ms mel shift).
+- **Voice flow** (`ANCHOR_FLOW=1`, default): spoken bridges before each story (`સૌથી પહેલા, …ના સમાચાર.` / `હવે વાત કરીએ …ની.`), 0.75 s story
+  pauses, 0.45 s after the opening line, 0.34 s between sentences, script-writer pause markers `‖` (0.24 s). edge-tts voices every sentence on its
+  own with a per-role rate/pitch (`tts.EDGE_PROSODY`: energetic greet, measured number lines, steady lower close); Gemini TTS gets a role direction
+  per part (`tts.GEMINI_ROLE`: "read as a Gujarati TV news anchor …, stress numbers and place names …"). `ANCHOR_FLOW=0` = old flat read.

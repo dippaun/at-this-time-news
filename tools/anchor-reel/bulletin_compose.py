@@ -113,6 +113,9 @@ aw, ah = int(AW * SC), int(AH * SC); AX = int(W / 2 - A['face_x'] * SC); AY = H 
 PIP_H = int(J.get('pip_h', 430)); FB = PY + PH + 5   # v3: frame bottom edge (y=1560); everything below is Instagram's UI zone
 if V3:   # AI reporter = picture-in-picture presenter, bottom-left, standing on the frame's bottom edge (canvas coordinates)
     SC = PIP_H / (AH - A['head_top']); aw, ah = int(AW * SC), int(AH * SC); AX = int(PX + 215 - A['face_x'] * SC); AY = FB - ah
+BOXED = A.get('framing') == 'box'   # reporter v3: desk studio shot in a rounded 'studio window' (no cut-out, no shadow halo)
+if V3 and BOXED:
+    BOX_H = int(J.get('box_h', 500)); SC = BOX_H / AH; aw, ah = int(AW * SC), BOX_H; BM = 22; AX = PX + BM; AY = FB - BM - ah
 # speech energy envelope (for head motion), sampled at FPS on the voice timeline
 def envelope(path):
     w = wave.open(path); sr = w.getframerate(); a = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
@@ -466,12 +469,19 @@ if V3:
         for a_, b_, tx in CH:
             if a_ <= tsec < b_: ci, nl = caption(tx); over(wl, ci, 20, 22); break
         iv = int((tsec - OFF) * FPS); src = blink(anchor_src(max(0, iv)).copy(), blink_amt(tsec)); img, mat = head_motion(src, MATTE, tsec, iv)
-        br = 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2); aw2, ah2 = int(aw * br), int(ah * br)
+        br = 1 if BOXED else 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2); aw2, ah2 = int(aw * br), int(ah * br)
         img = cv2.resize(img, (aw2, ah2), interpolation=cv2.INTER_AREA); mat = cv2.resize(mat, (aw2, ah2))[..., None]
         fr[PY:PY + PH, PX:PX + PW] = fr[PY:PY + PH, PX:PX + PW] * (1 - RMASK) + wl * RMASK
-        sh_ = cv2.GaussianBlur(mat[..., 0], (0, 0), 9)[..., None] * 0.45   # soft shadow so the cut-out sits on the photo
-        paste_mat(fr[:FB], np.zeros_like(img), sh_, AX - (aw2 - aw) // 2 + 10, FB - ah2 + 6)
-        paste_mat(fr[:FB], img, mat, AX - (aw2 - aw) // 2, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
+        if BOXED:   # studio window: drop shadow, white rim, the desk shot itself
+            sh_ = cv2.GaussianBlur(mat[..., 0], (0, 0), 12)[..., None] * 0.55
+            paste_mat(fr[:FB], np.zeros_like(img), sh_, AX + 8, AY + 10)
+            rim = np.full_like(img, 255.0); rm = cv2.resize(mat[..., 0], (aw2 + 8, ah2 + 8))[..., None]
+            paste_mat(fr[:FB], cv2.resize(rim, (aw2 + 8, ah2 + 8)), rm, AX - 4, AY - 4)
+            paste_mat(fr[:FB], img, mat, AX, AY)
+        else:
+            sh_ = cv2.GaussianBlur(mat[..., 0], (0, 0), 9)[..., None] * 0.45   # soft shadow so the cut-out sits on the photo
+            paste_mat(fr[:FB], np.zeros_like(img), sh_, AX - (aw2 - aw) // 2 + 10, FB - ah2 + 6)
+            paste_mat(fr[:FB], img, mat, AX - (aw2 - aw) // 2, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
         over(fr, NAME, 0, FB - 80 + 6)
         over(fr, HDR[state], 0, HY0)
         if tsec < BUMP: w_ = (tsec - (BUMP - 0.45)) / 0.45; fr = bumper3(i) * (1 - w_) + fr * w_

@@ -30,15 +30,22 @@ L = np.array([l if l is not None else L[-1] for l in L])
 k = np.array([1, 2, 3, 2, 1], np.float32); k /= k.sum()   # light temporal smoothing (keeps blinks/moves, kills detector jitter)
 Ls = np.stack([np.convolve(np.pad(L[:, j], 2, mode='wrap'), k, 'valid') for j in range(L.shape[1])], 1)
 
-# mattes
-from rembg import remove, new_session
-sess = new_session('u2net_human_seg')
-M = []
-for i, f in enumerate(frames):
+BOX = os.environ.get('PRESENTER_FRAME') == 'box'   # reporter v3: desk studio shot shown as a rounded 'studio window' (no cut-out)
+if BOX:
+    R = 34; M1 = np.zeros((H, W), np.uint8); cv2.rectangle(M1, (R, 0), (W - R, H), 255, -1); cv2.rectangle(M1, (0, R), (W, H - R), 255, -1)
+    for cx, cy in ((R, R), (W - R, R), (R, H - R), (W - R, H - R)): cv2.circle(M1, (cx, cy), R, 255, -1, cv2.LINE_AA)
+    M1 = cv2.GaussianBlur(M1, (3, 3), 0).astype(np.float32) / 255
+    M = np.repeat(M1[None], N, 0)
+else:
+    from rembg import remove, new_session
+if not BOX:
+  sess = new_session('u2net_human_seg')
+  M = []
+  for i, f in enumerate(frames):
     a = remove(cv2.cvtColor(f, cv2.COLOR_BGR2RGB), session=sess, only_mask=True, post_process_mask=False)
     M.append(np.asarray(a, np.float32) / 255)
     if i % 50 == 0: print('matte', i, flush=True)
-M = np.stack(M)
+  M = np.stack(M)
 Ms = (np.roll(M, 1, 0) + 2 * M + np.roll(M, -1, 0)) / 4   # temporal smoothing (loop: wraps)
 Ms = np.clip((Ms - 0.08) / 0.84, 0, 1)
 p = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', f'{W}x{H}', '-r', '25', '-i', '-',
@@ -48,10 +55,11 @@ p.stdin.close(); p.wait()
 
 # framing: head top = first matte row above the face, face centre x, chin estimate, neck pivot
 fx = float(np.median((Ls[:, 4] + Ls[:, 6]) / 2)); eye_y = float(np.median((Ls[:, 5] + Ls[:, 7]) / 2)); mouth_y = float(np.median((Ls[:, 11] + Ls[:, 13]) / 2))
-col = M[:, :, int(fx) - 40:int(fx) + 40].mean(0).mean(1); head_top = int(np.argmax(col > 0.5))
+col = M[:, :, int(fx) - 40:int(fx) + 40].mean(0).mean(1); head_top = 0 if BOX else int(np.argmax(col > 0.5))
 chin = int(mouth_y + (mouth_y - eye_y) * 0.85)
 meta = {'note': 'Reporter v2: generated (fictional) presenter idle loop, lip-synced per bulletin with Wav2Lip on these frames, mouth region blended back onto the pristine frame, GFPGAN on the face crop.',
         'frames': N, 'fps': 25, 'size': [W, H], 'head_top': head_top, 'face_x': round(fx, 1), 'chin_y': chin, 'neck_pivot': [round(fx, 1), chin + 70],
+        **({'framing': 'box'} if BOX else {}),
         'landmarks': [[round(float(v), 1) for v in l[4:14]] for l in Ls], 'boxes': [[round(float(v), 1) for v in l[:4]] for l in Ls]}
 json.dump(meta, open(os.path.join(out, 'meta.json'), 'w'))
 print(json.dumps({k: v for k, v in meta.items() if k not in ('landmarks', 'boxes')}))

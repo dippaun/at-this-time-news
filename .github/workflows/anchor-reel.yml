@@ -34,6 +34,8 @@ jobs:
       ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'y2H4TwIU5I2L0JXOdBeX' }}
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
+      REPORTER: ${{ vars.REEL_REPORTER || 'v2' }}   # setting: repo variable REEL_REPORTER=v3 -> desk studio anchor (presenter-v3); v2 = cut-out presenter
+      ANCHOR_FLOW: ${{ vars.REEL_ANCHOR_FLOW || '1' }}   # news-anchor cadence (transitions, per-line prosody, pauses); 0 = old flat read
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # optional script fallback (unset = Gemini, then extractive)
       BULLETIN_EXACT: ${{ inputs.request_id != '' && '1' || '' }}   # admin selection: exactly these stories, in this order, no backfill
       KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}       # only for reporting request status (never printed)
