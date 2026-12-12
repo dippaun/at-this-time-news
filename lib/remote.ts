@@ -124,6 +124,13 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
 function capParts(flags: any) { try { const c = JSON.parse(flags || '{}').cap; return c ? { hook: c.hook, body: c.body, points: c.points, cta: c.cta, hashtags: c.hashtags, mode: c.mode, model: c.model || null, edited: !!c.edited } : null; } catch { return null; } }
 function safe(s: any) { try { const v = typeof s === 'string' ? JSON.parse(s) : s; return Array.isArray(v) ? v : []; } catch { return []; } }
 
+/** Record this discovery run (time, new stories, status) so the admin can show scraper activity and tell "no news" from "scraper down". Never throws. */
+export async function remoteRunLog(info: { started: number; trigger: string; fetched: number; posts: number; status: 'ok' | 'error' | 'partial'; note?: string }) {
+  if (!remoteEnabled()) return;
+  try { await call({ action: 'run_log', started_at: new Date(info.started).toISOString(), trigger: info.trigger, fetched: info.fetched, posts: info.posts, status: info.status, note: info.note || '', run: process.env.GITHUB_RUN_ID || null, event: process.env.GITHUB_EVENT_NAME || '' }); }
+  catch (e: any) { log(null, 'warn', `Discovery run log failed: ${String(e.message).slice(0, 120)}`); }
+}
+
 /** Remote (admin-panel) config written by remotePull: villages + extra watch keywords. */
 export function remoteConfig(): { villages: { en: string; gu: string; origin?: string }[]; watch: { en: string; gu: string }[]; mandiEndcard?: boolean } | null {
   try { return JSON.parse(fs.readFileSync(REMOTE_CFG(), 'utf8')); } catch { return null; }

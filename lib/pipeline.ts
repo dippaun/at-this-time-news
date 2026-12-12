@@ -16,7 +16,7 @@ import { fullPass } from './watch-sources';
 import { syncReels, maybeTriggerReel } from './reels';
 import { loadKeywords } from './keywords';
 import { brandForFrame, type FrameBrand } from './brand';
-import { remotePull, remotePush } from './remote';
+import { remotePull, remotePush, remoteRunLog } from './remote';
 import { syncAds, adBandDataUri, AD_BAND } from './ads';
 /** v2 templates show the ad band through the sponsor strip slot (same 1080x170 band as v3). */
 const withAd = (st: WorkspaceSettings, ad: string | null): WorkspaceSettings => (ad ? { ...st, sponsorUrl: ad, sponsorH: AD_BAND.post.h } : st);
@@ -222,6 +222,7 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
   const ws = getWorkspace(wsId);
   const run = d.prepare('INSERT INTO runs (ws_id, trigger, started_at, status) VALUES (?,?,?,?)').run(wsId, trigger, Date.now(), 'running');
   const runId = Number(run.lastInsertRowid);
+  const runStartedAt = Date.now();
   log(wsId, 'info', `Pipeline started (${trigger}) for "${ws?.name}"`);
   try {
     // Permanent admin panel (Supabase): apply approvals / rejections / edits / jobs / villages / settings first.
@@ -298,7 +299,9 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
     const synced = await syncReels(wsId).catch(() => 0);
     const reel = await maybeTriggerReel(wsId).catch((e) => ({ triggered: false, reason: String(e.message) }));
     log(wsId, 'info', `Reel batching: ${reel.reason}`);
-    await remotePush(wsId, { slidesForPost, postWithItem }).catch((e) => log(wsId, 'warn', `Admin sync push failed: ${e.message}`));
+    let pushFailed = '';
+    await remotePush(wsId, { slidesForPost, postWithItem }).catch((e) => { pushFailed = String(e.message).slice(0, 200); log(wsId, 'warn', `Admin sync push failed: ${e.message}`); });
+    await remoteRunLog({ started: runStartedAt, trigger, fetched: f.fetched, posts: made, status: pushFailed ? 'partial' : 'ok', note: pushFailed });
     // Tell the workflow whether anything visible changed (it skips the export + deploy otherwise, except on the hourly pass).
     if (pulled || made || upgraded || richDone || kc.relabelled || kc.dropped || synced || reel.triggered) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now()));
     d.prepare('UPDATE runs SET finished_at=?, fetched=?, new_items=?, posts=?, status=? WHERE id=?').run(Date.now(), f.fetched, f.added, made, 'ok', runId);
@@ -306,6 +309,7 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
     return { fetched: f.fetched, added: f.added, posts: made };
   } catch (e: any) {
     d.prepare('UPDATE runs SET finished_at=?, status=?, error=? WHERE id=?').run(Date.now(), 'error', e.message, runId);
+    await remoteRunLog({ started: runStartedAt, trigger, fetched: 0, posts: 0, status: 'error', note: String(e.message).slice(0, 200) });
     log(wsId, 'error', `Pipeline error: ${e.message}`);
     return { error: e.message };
   } finally {

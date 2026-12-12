@@ -45,6 +45,20 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    if (body.action === 'run_log') { // one row per discovery run (GitHub Actions pipeline): shown in the admin Watcher tab + used for the "scraper down" warning
+      const started = body.started_at && !isNaN(Date.parse(body.started_at)) ? new Date(body.started_at) : new Date();
+      const n = (x: unknown) => Math.max(0, Math.min(1e6, Number(x) || 0));
+      const status = ['ok', 'error', 'partial'].includes(body.status) ? body.status : 'ok';
+      const [row] = await sql`
+        insert into public.discovery_runs (started_at, finished_at, status, trigger, fetched, new_stories, new_kalavad, new_posts, gh_run, gh_event, note)
+        values (${started}, now(), ${status}, ${String(body.trigger || '').slice(0, 20)}, ${n(body.fetched)},
+          (select count(*) from public.stories where fetched_at >= ${started}), (select count(*) from public.stories where kalavad and fetched_at >= ${started}),
+          ${n(body.posts)}, ${body.run ? Number(body.run) || null : null}, ${String(body.event || '').slice(0, 30)}, ${String(body.note || '').slice(0, 300)})
+        returning id, new_stories, new_kalavad`;
+      await sql`delete from public.discovery_runs where started_at < now() - interval '30 days'`;
+      return json({ ok: true, id: row.id, new_stories: Number(row.new_stories), new_kalavad: Number(row.new_kalavad) });
+    }
+
     if (body.action === 'push') {
       const stories = arr(body.stories), posts = arr(body.posts), reels = arr(body.reels), mandi = arr(body.mandi), sources = arr(body.sources);
       await sql.begin(async (tx: any) => {

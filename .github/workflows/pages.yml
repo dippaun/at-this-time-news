@@ -1,7 +1,12 @@
 # Permanent public site: https://dippaun.github.io/at-this-time-news/
-# Every 5 min (the GitHub Actions minimum): restore state -> fetch news + Gemini summaries + images -> crawl the app into static HTML -> deploy to GitHub Pages.
+# TWO JOBS so that news discovery is never held up by the slow static export:
+#   discover (~3 min, every 5 min): restore state -> fetch Kalavad news + Gemini summaries + images -> sync to Supabase (admin) -> record the run in
+#            public.discovery_runs -> save state (SQLite on the orphan `data` branch + media cache). It is the ONLY writer of that state.
+#   export   (5-15 min, own queue): read the latest state -> crawl the app into static HTML -> deploy to GitHub Pages. It never writes state, and is
+#            skipped when nothing changed since the live build (build.json stateAt) except on the hourly pass / pushes / deferred frames.
+#   chain    (tiny): queues the next discover ~5 min after this one started, so the loop keeps going (gh run history shows the real cadence).
+# Backup if the loop ever dies: this file's */5 schedule and .github/workflows/discover-watchdog.yml (re-dispatches when no run started for 12 min).
 # Admin: https://dippaun.github.io/at-this-time-news/kalavad/admin/ (Supabase Auth + RLS; synced every cycle).
-# State: SQLite DB on the orphan `data` branch (dedupe, no re-spending Gemini quota); images/frames in the Actions cache.
 name: pages
 on:
   schedule:
@@ -28,12 +33,14 @@ permissions:
   actions: write   # lets the cycle dispatch anchor-reel.yml for Kalavad bulletin reels
   pages: write
   id-token: write
-concurrency: { group: pages-cycle, cancel-in-progress: false }
+# No workflow-level concurrency: discover and export each have their own queue (job-level groups below), so a long export never blocks discovery.
 jobs:
-  cycle:
+  discover:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    environment: { name: github-pages, url: '${{ steps.deploy2.outputs.page_url || steps.deploy.outputs.page_url }}' }
+    timeout-minutes: 25
+    concurrency: { group: pages-discover, cancel-in-progress: false }   # never two discovery runs at once (the state on the data branch has one writer)
+    outputs:
+      t0: ${{ steps.t0.outputs.t0 }}
     env:
       NEXT_PUBLIC_STATIC: '1'
       NEXT_PUBLIC_BASE_PATH: /at-this-time-news
@@ -58,6 +65,8 @@ jobs:
       KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
       SUPABASE_SYNC_URL: https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync
     steps:
+      - id: t0
+        run: echo "t0=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
@@ -88,6 +97,9 @@ jobs:
           fi
       - name: Rebrand stored posts to AT THIS TIME KALAVAD (one-time, idempotent)
         run: python3 scripts/rebrand-kalavad.py data/app.db
+      - name: Media signature (before)
+        id: msig0
+        run: echo "sig=$(ls -l data/media | md5sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
       - run: npm ci --no-audit --no-fund
       - name: Restore Next build
         id: nextcache
@@ -108,18 +120,11 @@ jobs:
           for i in $(seq 1 30); do curl -sf -o /dev/null localhost:3000/at-this-time-news/api/health/ && break; sleep 2; done
           curl -s -m 900 -X POST "localhost:3000/at-this-time-news/api/cron/?wait=1" -H "Authorization: Bearer $CRON_SECRET" | head -c 3000; echo
           curl -s localhost:3000/at-this-time-news/api/health/; echo
-      - name: Anything new? (5-minute runs skip export + deploy when nothing changed; hourly pass always deploys)
-        id: decide
-        run: |
-          if { [ "${{ github.event_name }}" != "schedule" ] && [ "${{ github.event.inputs.light }}" != "1" ]; } || [ -f data/changed.flag ] || [ -f data/static-frames/.deferred ] || [ "$(date -u +%M)" -lt 5 ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "go=0" >> "$GITHUB_OUTPUT"; echo "No new Kalavad/portal content - skipping export and deploy"; fi
-      - name: Export static site
-        if: steps.decide.outputs.go == '1'
-        run: |
-          # Frame renders are single-threaded per server (satori): run 2 extra read-only servers on the same DB so the export renders ~3x faster.
-          for p in 3001 3002; do PORT=$p nohup npx next start -p $p > app$p.log 2>&1 & done
-          for p in 3001 3002; do for i in $(seq 1 30); do curl -sf -o /dev/null localhost:$p/at-this-time-news/api/health/ && break; sleep 2; done; done
-          APP_POOL=http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:3002 EXPORT_WORKERS=9 EXPORT_BUDGET_MS=720000 node scripts/export-static.mjs
-      - name: Stop app, compact + save DB to data branch
+          # Persist the image self-repair the export would otherwise do on a throw-away copy of the DB (missing media -> re-fetched / headline card)
+          curl -s -m 300 -o /dev/null "localhost:3000/at-this-time-news/api/assets/" -H "Authorization: Bearer $CRON_SECRET" || true
+
+      - name: Stop app, compact, stage state for the data branch
+        id: stage
         if: always()
         run: |
           pkill -f "next start" || true; pkill -f next-server || true; sleep 2
@@ -128,6 +133,11 @@ jobs:
           node scripts/state-compact.cjs
           mkdir -p /tmp/state/media
           cp data/app.db /tmp/state/
+          # changed.at = ms timestamp of the last visible content change; the export job compares it with the live build.json (stateAt) to decide whether to deploy.
+          prev=0
+          if git fetch -q --depth=1 origin data 2>/dev/null; then prev=$(git show FETCH_HEAD:changed.at 2>/dev/null | tr -dc 0-9); prev=${prev:-0}; fi
+          if [ -f data/changed.flag ]; then date +%s%3N > /tmp/state/changed.at; else echo "$prev" > /tmp/state/changed.at; fi
+          echo "changed.at=$(cat /tmp/state/changed.at)"
           # Carry forward gen-*.jpg already on the data branch, then overlay this run's generated files
           # so the orphan force-push does not wipe locally backfilled story images.
           if git fetch -q --depth=1 origin data 2>/dev/null; then
@@ -138,15 +148,140 @@ jobs:
           fi
           # keep the pre-rendered slide-2 detail cards on the data branch
           if git fetch -q --depth=1 origin data 2>/dev/null; then git archive FETCH_HEAD frames 2>/dev/null | tar -x -C /tmp/state || true; fi
+          echo "staged=1" >> "$GITHUB_OUTPUT"
+          echo "changed=$([ "$(ls -l data/media | md5sum | cut -c1-32)" != "${{ steps.msig0.outputs.sig }}" ] && echo 1 || echo 0)" >> "$GITHUB_OUTPUT"
+      # Media cache BEFORE the data-branch push: the export job reads the newest DB, so the files it references must already be cached.
+      # Only saved when media files changed (a 1+ GB cache write every 5 minutes would evict everything else).
+      - name: Save media cache
+        if: always() && steps.stage.outputs.changed == '1'
+        uses: actions/cache/save@v4
+        with: { path: "data/media\ndata/static-frames", key: 'media-${{ github.run_id }}' }
+      - name: Push state to the data branch
+        if: always() && steps.stage.outputs.staged == '1'
+        run: |
           cd /tmp/state && git init -q && git checkout -q -b data
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           printf 'Pipeline state for the GitHub Pages build (SQLite: fetched items, summaries, image refs). Public news data only; no secrets.\n' > README.md
           git add -A && git commit -qm "state $(date -u +%FT%TZ)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
           du -sh /tmp/state/app.db /tmp/state/media 2>/dev/null || ls -la /tmp/state
-      - name: Save media cache
+
+  export:
+    needs: discover
+    if: ${{ always() && (needs.discover.result == 'success' || needs.discover.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency: { group: pages-export, cancel-in-progress: false }   # one export/deploy at a time; a newer waiting export replaces an older waiting one (it reads the latest state anyway)
+    environment: { name: github-pages, url: '${{ steps.deploy2.outputs.page_url || steps.deploy.outputs.page_url }}' }
+    env:
+      NEXT_PUBLIC_STATIC: '1'
+      NEXT_PUBLIC_BASE_PATH: /at-this-time-news
+      DATA_DIR: ${{ github.workspace }}/data
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: gemini-3.5-flash-lite
+      AI_PROVIDER: auto
+      FETCH_INTERVAL_MINUTES: '0'
+      MAX_ITEMS_PER_RUN: '6'
+      IMAGE_BACKFILL_PER_RUN: '12'
+      AI_BACKFILL_PER_RUN: '8'            # re-summarise this many older extractive (English / headline-only) posts per run once Gemini quota allows (was 3)
+      IMAGE_AI_PER_RUN: ${{ github.event.inputs.repair == '1' && '50' || '8' }}          # story-specific AI images per run for posts (headline-card guarantee is unlimited)
+      IMAGE_REPAIR: ${{ github.event.inputs.repair == '1' && '1' || '' }}
+      IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '720000' || '300000' }}
+      WATCH_MAX_PER_RUN: '6'
+      WATCH_KEYWORDS_EXTRA: ${{ github.event.inputs.keywords || vars.WATCH_KEYWORDS_EXTRA || '' }}
+      PORT: '3000'
+      WATCH_ALL: ${{ (github.event_name != 'schedule' && github.event.inputs.light != '1') && '1' || '' }}   # manual/push runs do the full sweep; cron runs only the light Kalavad pass (full sweep hourly)
+      GITHUB_TOKEN: ${{ github.token }}   # used only to sync/dispatch reels (never printed)
+      # Permanent admin panel (/admin, /kalavad/admin): each cycle pulls approvals/edits/jobs/villages from Supabase and pushes
+      # drafts/stories/reels/mandi back, via the pipeline-sync Edge Function. Shared secret only; never printed.
+      KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
+      SUPABASE_SYNC_URL: https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync
+    steps:
+      - name: Anything to publish?
+        id: decide
+        env: { GH_TOKEN: '${{ github.token }}', EVENT: '${{ github.event_name }}', LIGHT: '${{ github.event.inputs.light }}' }
+        run: |
+          # Deploy when: a code push / manual full run, the hourly pass (minutes 0-4), frames were deferred by the last build, or new content landed since the live build.
+          CH=$(gh api "repos/${{ github.repository }}/contents/changed.at?ref=data" -H 'Accept: application/vnd.github.raw' 2>/dev/null | tr -dc 0-9); CH=${CH:-0}
+          LIVE=$(curl -fsS -m 20 "https://dippaun.github.io/at-this-time-news/build.json?nc=$RANDOM" 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); print(int(d.get("stateAt",-1)), int(d.get("deferred",0)))' 2>/dev/null || echo "-1 0")
+          set -- $LIVE; LSTATE=$1; LDEF=$2
+          go=0; why="nothing changed since the live build"
+          if [ "$EVENT" != "schedule" ] && [ "$LIGHT" != "1" ]; then go=1; why="push / manual full run"
+          elif [ "$(date -u +%M)" -lt 5 ]; then go=1; why="hourly pass"
+          elif [ "$LDEF" -gt 0 ]; then go=1; why="deferred frames to finish"
+          elif [ "$CH" -gt "$LSTATE" ]; then go=1; why="new content since the live build"
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"; echo "state_at=$CH" >> "$GITHUB_OUTPUT"
+          echo "export go=$go ($why); changed.at=$CH live stateAt=$LSTATE deferred=$LDEF"
+      - uses: actions/checkout@v4
+        if: steps.decide.outputs.go == '1'
+      - uses: actions/setup-node@v4
+        if: steps.decide.outputs.go == '1'
+        with: { node-version: 22, cache: npm }
+      - name: ffmpeg
+        if: steps.decide.outputs.go == '1'
+        run: command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+      - name: Restore DB from data branch (read-only copy)
+        if: steps.decide.outputs.go == '1'
+        run: |
+          mkdir -p data/media data/frames data/static-frames
+          if git fetch -q --depth=1 origin data 2>/dev/null; then git show FETCH_HEAD:app.db > data/app.db && ls -la data/app.db; else echo "no data branch yet"; exit 1; fi
+      - name: Restore media cache
+        if: steps.decide.outputs.go == '1'
+        uses: actions/cache/restore@v4
+        with: { path: "data/media\ndata/static-frames", key: 'media-${{ github.run_id }}', restore-keys: 'media-' }
+      - name: Restore rendered frames cache
+        if: steps.decide.outputs.go == '1'
+        uses: actions/cache/restore@v4
+        with: { path: "data/static-frames", key: 'frames-${{ github.run_id }}', restore-keys: 'frames-' }
+      - name: Overlay media committed on the data branch
+        if: steps.decide.outputs.go == '1'
+        run: |
+          # JPEGs backfilled locally live under media/ on the orphan data branch. Apply after the Actions
+          # cache restore so those files win and get into this run's export (and the next cache save).
+          if git fetch -q --depth=1 origin data 2>/dev/null; then
+            git archive FETCH_HEAD media 2>/dev/null | tar -x -C data || true
+            echo "data-branch media files: $(ls data/media 2>/dev/null | wc -l)"
+          fi
+      - name: Overlay slide-2 detail cards pre-rendered on the data branch
+        if: steps.decide.outputs.go == '1'
+        run: |
+          # frames/<id>-<rev>-<ts>-v3-s4.jpg pushed from the box (batch render of every admin/portal post) seed the export cache.
+          if git fetch -q --depth=1 origin data 2>/dev/null; then
+            git archive FETCH_HEAD frames 2>/dev/null | tar -x -C data || true
+            cp -n data/frames/*-s4.jpg data/static-frames/ 2>/dev/null || true
+            echo "data-branch detail slides: $(ls data/frames 2>/dev/null | wc -l)"
+          fi
+      - run: npm ci --no-audit --no-fund
+        if: steps.decide.outputs.go == '1'
+      - name: Restore Next build
+        id: nextcache
+        if: steps.decide.outputs.go == '1'
+        uses: actions/cache/restore@v4
+        with: { path: .next, key: "next-${{ hashFiles('app/**', 'components/**', 'lib/**', 'public/**', 'package-lock.json', 'next.config.mjs', 'tailwind.config.js', 'postcss.config.js', 'instrumentation.ts') }}" }
+      - name: Build
+        if: steps.decide.outputs.go == '1' && steps.nextcache.outputs.cache-hit != 'true'
+        run: npm run build
+      - name: Save Next build
+        if: steps.decide.outputs.go == '1' && steps.nextcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: .next, key: "${{ steps.nextcache.outputs.cache-primary-key }}" }
+      - name: Export static site
+        if: steps.decide.outputs.go == '1'
+        env: { STATE_AT: '${{ steps.decide.outputs.state_at }}' }
+        run: |
+          # Frame renders are single-threaded per server (satori): 3 read-only servers on the same DB render ~3x faster. (Discovery already ran in the discover job.)
+          export CRON_SECRET=$(openssl rand -hex 16)
+          echo "CRON_SECRET=$CRON_SECRET" >> "$GITHUB_ENV"   # ephemeral value (never printed)
+          for p in 3000 3001 3002; do PORT=$p nohup npx next start -p $p > app$p.log 2>&1 & done
+          for p in 3000 3001 3002; do for i in $(seq 1 30); do curl -sf -o /dev/null localhost:$p/at-this-time-news/api/health/ && break; sleep 2; done; done
+          APP_POOL=http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:3002 EXPORT_WORKERS=9 EXPORT_BUDGET_MS=720000 node scripts/export-static.mjs
+      - name: Stop app
+        if: always() && steps.decide.outputs.go == '1'
+        run: pkill -f "next start" || true; pkill -f next-server || true; tail -n 15 app.log || true
+      - name: Save rendered frames cache
         if: always() && steps.decide.outputs.go == '1'
         uses: actions/cache/save@v4
-        with: { path: "data/media\ndata/static-frames", key: 'media-${{ github.run_id }}' }
+        with: { path: "data/static-frames", key: 'frames-${{ github.run_id }}' }
       - uses: actions/configure-pages@v5
         if: steps.decide.outputs.go == '1'
       - uses: actions/upload-pages-artifact@v3
@@ -162,16 +297,22 @@ jobs:
       - id: deploy2
         if: steps.decide.outputs.go == '1' && steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
-      # GitHub silently drops most '*/5' schedule runs (often only 1-2 a day actually run), so each run queues the next
-      # light pass itself, ~5 minutes after it started. Public repo => no Actions minutes billed. At most one run is ever
-      # queued (concurrency group). Kill switch: set repo variable PAGES_LOOP=off.
-      - name: Keep the 5-minute cycle going
-        if: always() && vars.PAGES_LOOP != 'off' && github.ref == 'refs/heads/main'
-        env: { GH_TOKEN: '${{ github.token }}' }
+
+  # GitHub silently drops most '*/5' schedule runs (often only 1-2 a day actually run), so each run queues the next light pass itself,
+  # ~5 minutes after its discover job started. Public repo => no Actions minutes billed. At most one run is ever queued.
+  # Kill switch: set repo variable PAGES_LOOP=off.
+  chain:
+    needs: discover
+    if: ${{ always() && vars.PAGES_LOOP != 'off' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Keep the 5-minute discovery cycle going
+        env: { GH_TOKEN: '${{ github.token }}', T0: '${{ needs.discover.outputs.t0 }}' }
         run: |
           waiting=$(gh run list -R "${{ github.repository }}" -w pages.yml --json status,createdAt -q '[.[] | select((.status=="queued" or .status=="pending" or .status=="waiting" or .status=="requested") and (now - (.createdAt|fromdateiso8601) < 1800))] | length' -L 20 || echo 0)
           if [ "${waiting:-0}" != "0" ]; then echo "a pages run is already queued - not chaining"; exit 0; fi
-          started=$(gh run view "${{ github.run_id }}" -R "${{ github.repository }}" --json startedAt -q .startedAt 2>/dev/null || date -u +%FT%TZ)
-          left=$(( 300 - ( $(date +%s) - $(date -d "$started" +%s) ) ))
+          left=0
+          if [ -n "$T0" ]; then left=$(( 300 - ( $(date +%s) - T0 ) )); fi
           if [ "$left" -gt 0 ] && [ "$left" -le 300 ]; then sleep "$left"; fi
           gh workflow run pages.yml -R "${{ github.repository }}" --ref main -f light=1 && echo "queued next light pass"

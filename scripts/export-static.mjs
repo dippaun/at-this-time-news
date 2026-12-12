@@ -133,7 +133,8 @@ fs.cpSync('.next/static', path.join(OUT, '_next/static'), { recursive: true });
 for (const f of fs.readdirSync('public')) if (f !== 'fonts') fs.cpSync(path.join('public', f), path.join(OUT, f), { recursive: true });
 write('.nojekyll', '');
 const stories = [...pages].filter((p) => p.startsWith('/story/')).length;
-write('build.json', JSON.stringify({ builtAt: new Date().toISOString(), pages: pages.size, stories, assets: ok }));
+// stateAt = changed.at of the pipeline state this build was made from; deferred = frames still to render. The workflow's export job reads both from the LIVE build.json to decide whether a new deploy is needed.
+write('build.json', JSON.stringify({ builtAt: new Date().toISOString(), pages: pages.size, stories, assets: ok, stateAt: Number(process.env.STATE_AT || 0), deferred: deferred.size }));
 // Build-time image guard: nothing the admin panel or the portals reference may be missing from the site.
 if (manifest) {
   const gone = [...manifest.media, ...manifest.frames].filter((u) => !deferred.has(u) && (!fs.existsSync(path.join(OUT, u)) || fs.statSync(path.join(OUT, u)).size < 1500));

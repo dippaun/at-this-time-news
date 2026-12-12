@@ -1,0 +1,21 @@
+# Self-healing backup for the 5-minute discovery loop (pages.yml): if no pages run was created for 12 minutes (the keep-alive chain died and GitHub dropped
+# the */5 schedule), start one. Cheap and idempotent: it does nothing while the loop is alive. Kill switch: repo variable PAGES_LOOP=off.
+name: discover-watchdog
+on:
+  schedule:
+    - cron: '2,12,22,32,42,52 * * * *'
+  workflow_dispatch:
+permissions: { actions: write, contents: read }
+concurrency: { group: discover-watchdog, cancel-in-progress: false }
+jobs:
+  watch:
+    if: ${{ vars.PAGES_LOOP != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Restart the loop if it stopped
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          recent=$(gh run list -R "${{ github.repository }}" -w pages.yml --json status,createdAt -q '[.[] | select(.status=="queued" or .status=="pending" or .status=="waiting" or .status=="requested" or (now - (.createdAt|fromdateiso8601) < 720))] | length' -L 30 || echo "-1")
+          echo "pages runs queued or started in the last 12 min: $recent"
+          if [ "$recent" = "0" ]; then gh workflow run pages.yml -R "${{ github.repository }}" --ref main -f light=1 && echo "loop restarted by watchdog"; fi
