@@ -106,3 +106,10 @@ On 8 CPU cores, a 37-second reel takes about 1-2 min for lip-sync, 9-13 min for 
   pauses, 0.45 s after the opening line, 0.34 s between sentences, script-writer pause markers `‖` (0.24 s). edge-tts voices every sentence on its
   own with a per-role rate/pitch (`tts.EDGE_PROSODY`: energetic greet, measured number lines, steady lower close); Gemini TTS gets a role direction
   per part (`tts.GEMINI_ROLE`: "read as a Gujarati TV news anchor …, stress numbers and place names …"). `ANCHOR_FLOW=0` = old flat read.
+
+### v4 (cut-out reporter, plain anchor voice)
+- Reporter: `PRESENTER_FRAME=cutout prep_presenter.py` (rembg `u2net`, static laptop + desk-ledge union, 5-frame temporal smoothing, soft edge) -> person + laptop + desk on a transparent
+  matte, drawn small (440 px tall, about a third of the frame width) in the bottom-left corner of the media area with a soft shadow; captions stay at the top of the media area, the intro/outro
+  cards are lifted above her (`lift_cards`). v2 and the box variant are still available (`REEL_REPORTER=v2`).
+- Voice: edge-tts gu-IN-DhwaniNeural, one voice, `EDGE_RATE` (default +12%), every sentence voiced on its own, 0.30 s between sentences, 0.6 s between stories, no pitch tricks.
+  `TTS_PROVIDER=gemini` opts into the free Gemini TTS (role-directed). Latin acronyms (SOG, PSI ...) are spoken as Gujarati letters (`ACRONYMS`).
