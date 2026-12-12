@@ -113,7 +113,9 @@ def main():
         if p.startswith('http'):
             dst = os.path.join(work, f'photo{k}.jpg'); urllib.request.urlretrieve(p, dst); p = dst
         photos.append(p)
-    if not photos: sys.exit('story has no photo; anchor reel needs at least one real image')
+    import wmcheck
+    photos = [p for p in photos if not wmcheck.watermarked(p)]   # watermarked / logo / overlay photos never go into a reel
+    if not photos: sys.exit('story has no usable photo (none, or all carry a watermark); anchor reel needs at least one clean real image')
     # script
     if a.script: s = {'script': open(a.script, encoding='utf8').read().strip(), 'headline': f.get('headline'), 'ticker': f.get('ticker') or []}
     else:

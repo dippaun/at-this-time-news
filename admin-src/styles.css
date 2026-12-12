@@ -318,3 +318,10 @@ input.typing-in,input.typing-in[readonly]{opacity:1;border-color:rgba(168,85,247
 .promo-box .promo-pick select{min-width:160px;max-width:100%}
 .promo-chip{background:linear-gradient(120deg,rgba(245,158,11,.25),rgba(227,30,36,.25));color:#fff}
 .promo-hint{margin:0}
+
+/* news validation analyzer: reason chips + Approve anyway */
+.vbox{display:flex;flex-direction:column;gap:8px;margin:8px 0 2px}.vchips{display:flex;flex-wrap:wrap;gap:6px}.vchips .chip{height:auto;min-height:24px;padding:3px 10px;line-height:1.35;white-space:normal}
+.vbox .btn{align-self:flex-start}.vnote{margin:6px 0;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,99,99,.35);background:rgba(255,99,99,.08);font-size:12.5px;line-height:1.5;color:#f3c9c9}
+.tabs button{white-space:normal;text-align:left}
+
+.adthumb .nothumb{display:block;width:100%;height:100%;min-height:40px;background:linear-gradient(135deg,#1a1e2c,#11141d)}

@@ -53,6 +53,10 @@ jobs:
       IMAGE_BACKFILL_PER_RUN: '12'
       AI_BACKFILL_PER_RUN: '8'            # re-summarise this many older extractive (English / headline-only) posts per run once Gemini quota allows (was 3)
       IMAGE_AI_PER_RUN: ${{ github.event.inputs.repair == '1' && '50' || '8' }}          # story-specific AI images per run for posts (headline-card guarantee is unlimited)
+      WATERMARK_REQUIRE_OCR: '1'
+      VALIDATE_PER_RUN: ${{ github.event.inputs.repair == '1' && '1500' || '400' }}          # news validator: drafts judged per run
+      VALIDATE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '600000' || '240000' }}
+      GATE_OCR_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '420000' || '150000' }}   # OCR time for the stored-image sweep
       IMAGE_REPAIR: ${{ github.event.inputs.repair == '1' && '1' || '' }}
       IMAGE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '720000' || '300000' }}
       WATCH_MAX_PER_RUN: '6'
@@ -70,6 +74,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      - name: tesseract OCR (watermark detector, gu+en)
+        run: |
+          if ! command -v tesseract >/dev/null || ! tesseract --list-langs 2>&1 | grep -q guj; then
+            for i in 1 2 3; do sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng tesseract-ocr-guj >/dev/null && break; sleep 5; done
+          fi
+          tesseract --list-langs 2>&1 | grep -q guj   # fail loudly: a missing OCR must never silently let watermarked photos through
       - name: ffmpeg
         run: command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
       - name: Restore DB from data branch

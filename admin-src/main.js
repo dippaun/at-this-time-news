@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { reelMaker } from './reelmaker.js';
 import { adsModule } from './ads.js';
 import { promoModule } from './promo.js';
+import { validationModule, isNC, tabFilter } from './validation.js';
 
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_hRulDCaEc1J9Xwly0dbDxg_Ji_aM8ZB'; // public by design
@@ -18,7 +19,7 @@ const T = {
     loginLead: 'ડ્રાફ્ટ મંજૂર કરો, કૅપ્શન સુધારો, રીલ્સ અને મંડી ભાવ — એક જ કંટ્રોલ રૂમમાં.', loginNote: 'ફક્ત એડમિન દ્વારા બનાવેલા એકાઉન્ટ જ સાઇન ઇન કરી શકે.',
     dashboard: 'ડેશબોર્ડ', drafts: 'ડ્રાફ્ટ કતાર', reels: 'રીલ્સ', ads: 'જાહેરાત', keywords: 'ગામ અને કીવર્ડ', mandi: 'મંડી ભાવ', users: 'યુઝર્સ', settings: 'સેટિંગ્સ', activity: 'પ્રવૃત્તિ', watcher: 'વૉચર હેલ્થ',
     gNews: 'ન્યૂઝરૂમ', gData: 'ડેટા', gAdmin: 'એડમિન', menu: 'મેનુ', home: 'હોમ',
-    draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', rejected: 'નામંજૂર', published: 'પ્રકાશિત', all: 'બધા',
+    nocontent: 'ન્યૂઝ કન્ટેન્ટ નથી (No basic news content but detected)', draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', rejected: 'નામંજૂર', published: 'પ્રકાશિત', all: 'બધા',
     approve: 'મંજૂર · પોસ્ટ માટે તૈયાર', reject: 'નામંજૂર', toDraft: 'ડ્રાફ્ટમાં પાછું', save: 'સેવ', edit: 'એડિટ', markPublished: 'પ્રકાશિત માર્ક',
     aiTitle: 'AI લખો', aiGen: '✨ વિગતવાર પોસ્ટ બનાવો', aiTyping: 'AI લખી રહ્યું છે…', aiSkip: 'ક્લિક કરો: તરત પૂરું',
     mTitle: 'ફોટો / વીડિયો', mUpload: 'ફોટો/વીડિયો બદલો', mRemake: 'AI થી ફોટો ફરી બનાવો', mOrig: 'મૂળ ફોટો પાછો', mUse: 'આ ફોટો વાપરો', mKeep: 'જૂનો રાખો', mAgain: 'બીજો બનાવો',
@@ -42,7 +43,7 @@ const T = {
     loginLead: 'Approve drafts, polish captions, run reels and mandi rates — from one control room.', loginNote: 'Only accounts created by an admin can sign in.',
     dashboard: 'Dashboard', drafts: 'Draft queue', reels: 'Reels', ads: 'Ads', keywords: 'Villages & keywords', mandi: 'Mandi rates', users: 'Users', settings: 'Settings', activity: 'Activity', watcher: 'Watcher health',
     gNews: 'Newsroom', gData: 'Data', gAdmin: 'Admin', menu: 'Menu', home: 'Home',
-    draft: 'Draft', approved: 'Ready', rejected: 'Rejected', published: 'Published', all: 'All',
+    nocontent: 'No news content (detected)', draft: 'Draft', approved: 'Ready', rejected: 'Rejected', published: 'Published', all: 'All',
     approve: 'Approve · ready to post', reject: 'Reject', toDraft: 'Back to draft', save: 'Save', edit: 'Edit', markPublished: 'Mark published',
     aiTitle: 'AI write', aiGen: '✨ Make detailed post', aiTyping: 'AI is typing…', aiSkip: 'click to finish instantly',
     mTitle: 'Photo / video', mUpload: 'Replace photo/video', mRemake: 'Remake photo with AI', mOrig: 'Restore original', mUse: 'Use this photo', mKeep: 'Keep current', mAgain: 'Try another',
@@ -109,6 +110,7 @@ const can = { edit: () => ['admin', 'editor'].includes(S.me?.role), admin: () =>
 const MS_URL = new URL('mandi-share.js?v=ms3', import.meta.url).href;
 async function mandiShare(el, o) { if (!el) return; try { const m = await import(/* @vite-ignore */ MS_URL); m.mountMandiShare(el, { sb, esc, toast, can, lang: () => lang, brand: { handle: '@at_this_time_kalavad' }, ...o }); } catch (e) { console.error('mandi share', e); el.innerHTML = ''; } }
 let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago }));   // select posts -> reel request
+let VAL = null; const val = () => (VAL ||= validationModule({ sb, esc, ic, toast, L: () => lang }));   // news validation analyzer (no-content tab)
 let AD = null; let PROMO = null; const promo = () => (PROMO ||= promoModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Include promotion (per-post ad)
 const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
@@ -321,7 +323,7 @@ const VIEWS = {
   },
 
   async drafts(v, live) {
-    const f = S.drafts; const tabs = ['draft', 'approved', 'published', 'rejected', 'all'];
+    const f = S.drafts; const tabs = ['draft', 'nocontent', 'approved', 'published', 'rejected', 'all'];
     v.innerHTML = `<div class="toolbar"><div class="tabs">${tabs.map((s) => `<button data-tab="${s}" class="${f.status === s ? 'on' : ''}">${esc(t(s))}<em data-n="${s}"></em></button>`).join('')}</div>
         <div class="tool-r"><label class="switch"><input type="checkbox" id="konly" ${f.kalavad ? 'checked' : ''}><span></span>${esc(t('kalavadOnly'))}</label><input id="q" class="search" placeholder="${esc(t('search'))}" value="${esc(f.q)}"></div></div>
       ${can.edit() ? `<div class="hintbar"><span class="kbd">J</span><span class="kbd">K</span> <span>${esc(lang === 'gu' ? 'પસંદ' : 'select')}</span> <span class="kbd">A</span> <span>${esc(t('approved'))}</span> <span class="kbd">R</span> <span>${esc(t('reject'))}</span> <span class="kbd">E</span> <span>${esc(t('edit'))}</span> <span>${ic('swap')} ${esc(lang === 'gu' ? 'અથવા કાર્ડ સ્લાઇડર સ્વાઇપ કરો' : 'or swipe the slider on a card')}</span></div>` : ''}
@@ -331,13 +333,13 @@ const VIEWS = {
     let tm; $('#q', v).addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(() => { f.q = e.target.value; loadList(); }, 300); });
     const loadCounts = () => tabs.forEach((s) => {
       let q = sb.from('posts').select(`id, stories${f.kalavad ? '!inner' : ''}(kalavad)`, { count: 'exact', head: true }).eq('active', true);
-      if (f.kalavad) q = q.eq('stories.kalavad', true); if (s !== 'all') q = q.eq('status', s);
+      if (f.kalavad) q = q.eq('stories.kalavad', true); q = tabFilter(q, s);
       q.then(({ count }) => { const el = $(`[data-n="${s}"]`, v); if (el) el.textContent = count ?? ''; });
     });
     async function loadList() {
       $('#plist', v).innerHTML = '<div class="sk tall"></div>'.repeat(3);
       let q = sb.from('posts').select(`*, story:stories${f.kalavad ? '!inner' : ''}(*)`).eq('active', true); if (f.kalavad) q = q.eq('story.kalavad', true);
-      if (f.status !== 'all') q = q.eq('status', f.status);
+      q = tabFilter(q, f.status);
       if (f.q) { const k = f.q.replace(/[,()%]/g, ' '); q = q.or(`headline.ilike.%${k}%,caption.ilike.%${k}%`); }
       const { data, error } = await q.order('created_at', { ascending: false }).limit(120);
       if (error) throw error; if (!live()) return;
@@ -456,9 +458,9 @@ function postCard(p) {
   const fr = frameList(p), pending = p.admin_version > p.admin_synced_version, ed = can.edit() && p.status !== 'published';
   return `<article class="pcard" data-id="${p.id}" data-status="${esc(p.status)}" tabindex="0">
     <div class="pimg">${trk(p)}${statusChip(p.status)}${promo().badge(p)}${rm().box(p)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
-    <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>
+    <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>${val().box(p, '', can.edit())}
       <div class="meta">${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div></div>
-    ${ed ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
+    ${ed && !isNC(p) ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
       : `<div class="vonly">${ic('lock')} ${esc(t('viewOnly'))}</div>`}</article>`;
 }
 function bindCard(card) {
@@ -467,6 +469,7 @@ function bindCard(card) {
   dropMissingSlides(card);
   $$('[data-edit]', card).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); selectCard(id, false); openPost(id); }));
   card.addEventListener('pointerdown', () => selectCard(id, false));
+  $$('[data-anyway]', card).forEach((b) => b.addEventListener('click', async (e) => { e.stopPropagation(); b.disabled = true; const { data: row } = await sb.from('posts').select('id, validation').eq('id', id).single(); if (await val().approveAnyway(id, row || {})) { card.classList.add('gone'); S.list = S.list.filter((x) => x !== id); refreshBadges(); S.counts?.(); } else b.disabled = false; }));
   const rail = $('.rail', card); if (!rail) return; const knob = $('.knob', rail);
   $$('[data-act]', rail).forEach((b) => b.addEventListener('click', () => commit(card, b.dataset.act, b.dataset.act === 'approved' ? 1 : -1)));
   let x0 = null, max = 1;
@@ -513,6 +516,7 @@ async function openPost(id) {
       <div class="row center">${p.reel_frame_url ? `<a class="btn sm" href="${esc(p.reel_frame_url)}" target="_blank" rel="noopener">${ic('reels')} 9:16</a>` : ''}${p.story?.public_url ? `<a class="btn sm" href="${esc(p.story.public_url)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('publicPage'))}</a>` : ''}${p.story?.link ? `<a class="btn sm" href="${esc(p.story.link)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('source'))}</a>` : ''}</div></div>
     <form class="sheet-r" id="pf">
       <div class="row">${statusChip(p.status)}<span class="chip mono">#${p.id} · rev ${esc(p.rev)}</span>${p.keyword ? `<span class="chip">${esc(p.keyword)}</span>` : ''}<span class="chip ${pending ? 'st-draft' : 'st-approved'}">${esc(pending ? t('pendingSync') : t('synced'))}</span></div>
+      ${val().note(p)}${val().box(p, 'in-sheet', ed)}
       <label><span class="lt">${esc(t('headline'))}</span><textarea name="headline" rows="2" class="gu big" ${ro}>${esc(p.headline)}</textarea></label>
       <label><span class="lt">${esc(t('summary'))}</span><textarea name="summary" rows="4" class="gu" ${ro}>${esc(p.summary)}</textarea></label>
       ${ed ? `<div class="aibox" id="ai"><div class="ai-h"><span class="ai-t">${ic('wand')} ${esc(t('aiTitle'))}</span><small>${esc(t('aiHint'))}</small></div>
@@ -545,6 +549,7 @@ async function openPost(id) {
     const { data, error } = await sb.from('posts').update(upd).eq('id', id).select('id'); if (error) return toast(error.message, 'err'); if (!data?.length) return toast(t('editorNeeded'), 'err');
     toast('✓ ' + t('pendingSync')); closeModal(); afterChange();
   });
+  $$('[data-anyway]', $('#pf')).forEach((b) => b.addEventListener('click', async () => { if (await val().approveAnyway(id, p)) { closeModal(); afterChange(); } }));
   $$('[data-st]', $('#pf')).forEach((b) => b.addEventListener('click', () => modalStatus(b.dataset.st)));
   $$('[data-job]').forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('jobs').insert({ kind: b.dataset.job, post_id: id }); if (error) return toast(error.message, 'err'); toast('✓ ' + t('queued')); openPost(id); }));
   $('[data-ig]')?.addEventListener('click', () => toast(lang === 'gu' ? 'ડેમો: 2 સ્લાઇડનો કેરોસેલ તૈયાર (① ફોટો પોસ્ટર ② વિગતવાર સમાચાર). Instagram પબ્લિશિંગ હજુ જોડાયેલું નથી — ફ્રેમ ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Demo: 2-slide carousel ready (① photo poster ② detailed story). Instagram publishing is not connected yet — download the frames and post them.', 'info'));

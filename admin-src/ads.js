@@ -184,7 +184,7 @@ export function adsModule(ctx) {
     const postIds = (pl || []).filter((p) => p.kind === 'post').map((p) => p.post_id || Number(p.target));
     const tags = (pl || []).filter((p) => p.kind === 'reel').map((p) => p.target);
     const [{ data: posts }, { data: reels }] = await Promise.all([
-      postIds.length ? sb.from('posts').select('id, headline, frame_url, status').in('id', postIds) : Promise.resolve({ data: [] }),
+      postIds.length ? sb.from('posts').select('id, headline, frame_url, status, story:stories(image_url)').in('id', postIds) : Promise.resolve({ data: [] }),
       tags.length ? sb.from('reels').select('tag, poster, url, title').in('tag', tags) : Promise.resolve({ data: [] }), loadSamples()]);
     if (!live()) return;
     const pm = Object.fromEntries((posts || []).map((p) => [String(p.id), p])), rm = Object.fromEntries((reels || []).map((r) => [r.tag, r]));
@@ -194,7 +194,7 @@ export function adsModule(ctx) {
       const th = post?.frame_url || reel?.poster || p.thumb_url || '';
       const label = p.kind === 'post' ? (post ? '#' + post.id + ' · ' + post.headline : '#' + p.target) : (reel?.title || p.target);
       const href = p.kind === 'reel' && reel?.url ? reel.url : '';
-      return '<tr class="st-row ' + esc(p.status) + '"><td><div class="adthumb ' + p.kind + '">' + (th ? '<img src="' + esc(th) + '" alt="" loading="lazy">' : '') + '</div></td>'
+      return '<tr class="st-row ' + esc(p.status) + '"><td><div class="adthumb ' + p.kind + '">' + (th ? '<img src="' + esc(th) + '"' + (post?.story?.image_url && post.story.image_url !== th ? ' data-fb="' + esc(post.story.image_url) + '"' : '') + ' alt="" loading="lazy">' : '<i class="nothumb"></i>') + '</div></td>'
         + '<td><span class="chip ad-kind">' + esc(p.kind === 'post' ? t('posts') : t('reels')) + '</span></td><td class="gu adlbl">' + (href ? '<a class="link" href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(label) + '</a>' : '<span data-post="' + esc(p.kind === 'post' ? (p.post_id || p.target) : '') + '">' + esc(label) + '</span>') + '</td>'
         + '<td><span class="chip ad-ps ad-' + esc(p.status) + '">' + esc(t(p.status)) + '</span>' + (p.note ? '<small class="muted"> ' + esc(p.note) + '</small>' : '') + '</td>'
         + '<td class="mono small">v' + esc(p.creative_rev) + '</td><td class="mono small">' + esc(fmt(p.placed_at)) + '</td></tr>';
@@ -296,4 +296,14 @@ export function adsModule(ctx) {
   }
 
   return { view, openForm, paintBand, ensureFonts };
+}
+
+// Ads thumbnails: a poster frame can still be queued for export (404). Fall back to the story's own photo, then to a neutral placeholder - never a broken image.
+if (typeof document !== 'undefined' && !window.__adThumbFb) {
+  window.__adThumbFb = 1;
+  document.addEventListener('error', (e) => {
+    const im = e.target; if (!im || im.tagName !== 'IMG' || !im.closest || !im.closest('.adthumb')) return;
+    if (im.dataset.fb && !im.dataset.fbDone) { im.dataset.fbDone = '1'; im.src = im.dataset.fb; return; }
+    const box = im.parentNode; im.remove(); if (box && !box.querySelector('.nothumb')) box.insertAdjacentHTML('beforeend', '<i class="nothumb"></i>');
+  }, true);
 }

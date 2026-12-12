@@ -156,7 +156,10 @@ def shared_media():
 def photo_ok(f):
     try:
         from PIL import Image
-        w, h = Image.open(f).size; return min(w, h) >= 250 and max(w, h) / min(w, h) <= 2.2   # no thin banners / thumbnails
+        w, h = Image.open(f).size
+        if not (min(w, h) >= 250 and max(w, h) / min(w, h) <= 2.2): return False   # no thin banners / thumbnails
+        import wmcheck
+        return not wmcheck.watermarked(f)   # never a watermarked / logo / overlay photo
     except Exception: return False
 
 def remote_photos(r, limit=4):

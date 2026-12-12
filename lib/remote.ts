@@ -45,6 +45,10 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
     }
     d.prepare('UPDATE posts SET status=?, headline=?, summary=?, caption=?, hashtags=?, rev=rev+?, updated_at=? WHERE id=?')
       .run(status, p.headline || row.headline, p.summary ?? row.summary, p.caption ?? row.caption, JSON.stringify(tags), visual ? 1 : 0, Date.now(), p.id);
+    // "Approve anyway" in the admin's no-news-content tab: the human override sticks, the validator never re-judges this post
+    if (p.validation && p.validation.override) {
+      try { const fl = JSON.parse((d.prepare('SELECT flags FROM posts WHERE id=?').get(p.id) as any)?.flags || '{}'); fl.validation = { ...(fl.validation || {}), ...p.validation, override: true }; d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id); } catch { /* ignore */ }
+    }
     let media = false;
     try { media = await applyMediaOverride(p.id, p.media_override); } catch (e: any) { ackPosts.pop(); log(wsId, 'warn', `Admin media for post #${p.id} not applied (retrying next run): ${String(e.message).slice(0, 120)}`); }
     if (visual || media) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
@@ -88,6 +92,7 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
   return changed;
 }
 
+const validationOf = (flags: string) => { try { return JSON.parse(flags || '{}').validation || null; } catch { return null; } };
 const mediaApplied = (flags: string) => { try { return JSON.parse(flags || '{}').media?.at || null; } catch { return null; } };
 /** Push the pipeline's current state. */
 export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) => number; postWithItem: (id: number) => any }) {
@@ -107,7 +112,7 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
     return {
       id: p.id, story_id: p.item_id, headline: p.headline, summary: p.summary, caption: p.caption, hashtags: safe(p.hashtags), keywords: safe(p.keywords),
       category: p.category, focus: p.focus, lang: p.lang, template: p.template, score: p.score, status: p.status === 'pending' ? 'draft' : p.status,
-      caption_parts: capParts(p.flags), media_applied: mediaApplied(p.flags), keyword: p.tag || '', location: p.place || p.kplace || '', frame_url: frame(p.id, p.rev, p.updated_at), reel_frame_url: frame(p.id, p.rev, p.updated_at, '-reel'),
+      caption_parts: capParts(p.flags), media_applied: mediaApplied(p.flags), validation: validationOf(p.flags), keyword: p.tag || '', location: p.place || p.kplace || '', frame_url: frame(p.id, p.rev, p.updated_at), reel_frame_url: frame(p.id, p.rev, p.updated_at, '-reel'),
       slides: slides > 1 ? [frame(p.id, p.rev, p.updated_at, '-s4')] : [], rev: p.rev, summarizer: p.summarizer, // 2-slide post: frame_url = photo poster, s4 = detail card
       created_at: ts(p.created_at), pipeline_updated_at: ts(p.updated_at),
     };
