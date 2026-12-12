@@ -276,6 +276,7 @@ State facts neutrally: leave out the article's own opinions, sarcasm and idioms 
 Never mention any newspaper, channel, website, social media page or 'reports say'.
 Never say 'આજે', 'ગઈકાલે', 'આવતીકાલે' or other relative days (the bulletin airs later); use the date from ARTICLE if one is given.
 Return JSON: {{"lines":[{{"say":"Gujarati sentence ending with '.'","quote":"exact text from ARTICLE"}}], "headline":"Gujarati, max 11 words, digits allowed", "place":"Gujarati name of the town/district the story is mainly about", "tag":"one Gujarati word topic e.g. ખેતી/ઉદ્યોગ/શહેર/હવામાન", "kicker":"first words of your headline (place + subject, max 46 characters)", "hook":"the remaining words of your headline, the punchy payoff (2-4 words, max 26 characters); kicker + hook = the headline words in the same order"}}
+DELIVERY (it is read aloud by a TV anchor): short sentences of 8-14 words; commas where an anchor takes a breath; in a sentence longer than 12 words put the symbol ‖ once at the natural breath break (it becomes a short pause, never inside a number or name); no brackets, no abbreviations, no symbols other than digits, commas, full stops and ‖.
 2-4 lines, 30-60 words total; the first line states the main news (what happened, where); the last line gives the most useful detail (date, place, who benefits).
 HEADLINE: {r['title']}
 ARTICLE:
@@ -311,6 +312,8 @@ def verify(lines, hay):
         if ok and not set(nums(say)) <= set(nums(q)): ok = False        # every number spoken must be in its quote, verbatim
         if ok and stem_overlap(say, q) < 0.45: ok = False                # the line must stay close to its quote (no invented facts)
         say = re.sub(r'^(આજે|ગઈકાલે|ગઇકાલે|આવતીકાલે)\s*,?\s*', '', say)  # the bulletin airs later: no relative days
+        say = re.sub(r'\s*‖\s*([.,!?]?)\s*$', r'\1', say); say = re.sub(r'\s*‖\s*', ' ‖ ', say).strip()   # pause marker only inside a line
+        say = re.sub(r',\s*$', '.', say)
         out.append({'say': say, 'quote': q, 'match': ok})
     return out
 
@@ -327,7 +330,7 @@ def story_segment(r, kal, work):
     if len(good) < 2:  # extractive fallback: first complete sentences of the article body (verbatim, so self-verifying)
         src = [x for x in split_sentences(body.replace('\n', ' ')) if 30 < len(x) < 200 and not re.match(r'^(આજે|ગઈકાલે)', x) and not re.search(BOILER, x, re.I) and not re.search(SOURCES, x, re.I) and not re.search(r'(\.\.\.|…)$', x)]
         if len(src) < 2: src += [x for x in split_sentences(norm(r['description'])) if 30 < len(x) < 200 and not re.search(r'(\.\.\.|…)', x)]
-        src = [x for x in src if not re.search(IDIOMS, x)]
+        src = [x for x in src if not re.search(IDIOMS, x) and not re.search(PRIVATE, x)]
         lines = good = [{'say': spoken_clean(x), 'quote': x, 'match': True} for x in src[:3]]; o = {}
     place = norm(o.get('place')) or place_for(r, kal)
     if 'કાલાવડ' in place and not kal: place = 'જામનગર'  # Kalavad pill only for Kalavad-primary stories
@@ -357,6 +360,7 @@ def story_segment(r, kal, work):
             'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': [[l['say'], l['quote']] for l in good], 'checked': lines, 'kalavad_primary': kal,
             'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
 
+PRIVATE = r'(\(\d{1,3}\)|રહે\.|ઉ\.વ\.|\S+ભાઈ\s+\S+ભાઈ|\S+બેન\s+\S+ભાઈ)'   # extractive lines must not name private persons (age / address / full names)
 IDIOMS = r'(ફીફા|સૂરસૂરિયું|સુરસુરિયું|ઢાંકપીછોડો|ઘોર નિદ્રા|ભીનું સંકેલ|આંખ આડા કાન|\?\!|\!\?)'
 def spoken_clean(x):
     """Extractive lines are read aloud: drop a print dateline ('જામનગર: '), a leading connective and '..!' style punctuation."""
@@ -416,15 +420,55 @@ def speakable(line):
     t = re.sub(r'(\d+)\s*-\s*(\d+)', r'\1 \2', t)          # 2025-26 -> 2025 26 (spoken as two numbers)
     return re.sub(r'\d+(?:,\d+)*(?:\.\d+)?', one, t)
 
+PAUSE = {'sentence': 0.34, 'after_first': 0.45, 'marker': 0.24}   # explicit anchor pauses (s); story boundary = build(gap)
+TRANSITIONS = ['હવે વાત કરીએ {p}ની.', 'હવે જઈએ {p}.', 'હવે નજર કરીએ {p}ના સમાચાર પર.', 'હવે વધુ એક અગત્યના સમાચાર, {p}થી.']
+
+def transition(k, place):
+    """Spoken bridge before story k (0-based), like a TV anchor: 'સૌથી પહેલા ...', 'હવે વાત કરીએ ...'. Not a fact line."""
+    p = (place or '').strip() or 'કાલાવડ'
+    if k == 0: return f'સૌથી પહેલા, {p}ના સમાચાર.'
+    return TRANSITIONS[(k - 1) % len(TRANSITIONS)].format(p=p)
+
+def line_kind(name, i, line):
+    if name == 'greet': return 'greet'
+    if name == 'outro': return 'outro'
+    if line.startswith('§'): return 'transition'
+    if i <= 1: return 'headline'
+    return 'fact' if re.search(r'\d', line) else 'body'
+
+def silence(path, sec):
+    sh(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', f'{sec:.2f}', path]); return path
+
 def seg_audio(name, lines, work, provider):
-    lines = [speakable(l) for l in lines]
-    out = os.path.join(work, f'{name}.wav'); text = '\n'.join(lines)
-    if provider == 'gemini': return out, 'gemini:' + tts.gemini(text, out)
+    """One bulletin part. Lines may carry '§' (transition, no fact) and '‖' (explicit pause marker from the script writer).
+    edge-tts: each sentence is voiced separately with its own rate/pitch (energetic open, measured facts with numbers,
+    steady close) and joined with explicit pauses. Gemini TTS: one call with role direction ('read as a Gujarati TV news
+    anchor ...'); the markers become paragraph breaks, which it reads as pauses."""
+    kinds = [line_kind(name, i, l) for i, l in enumerate(lines)]
+    spoken = [speakable(l.lstrip('§').strip()) for l in lines]
+    out = os.path.join(work, f'{name}.wav')
+    role = 'greet' if name == 'greet' else 'outro' if name == 'outro' else 'story'
+    if provider == 'gemini':
+        text = '\n\n'.join(x.replace('‖', '\n\n') for x in spoken)
+        return out, 'gemini:' + tts.gemini(text, out, role=role)
     if provider == 'elevenlabs':
-        mp3 = os.path.join(work, f'{name}.mp3'); tts.elevenlabs(' '.join(lines), mp3)
+        mp3 = os.path.join(work, f'{name}.mp3'); tts.elevenlabs(' '.join(x.replace('‖', ' ... ') for x in spoken), mp3)
         sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-ar', '24000', '-ac', '1', out]); return out, 'elevenlabs'
-    mp3 = os.path.join(work, f'{name}.mp3'); tts.edge(' '.join(lines), mp3)
-    sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-ar', '24000', '-ac', '1', out]); return out, 'edge'
+    parts = []
+    for i, (x, kind) in enumerate(zip(spoken, kinds)):
+        rate, pitch = tts.EDGE_PROSODY[kind]
+        for j, chunk in enumerate([c.strip() for c in x.split('‖') if c.strip()]):
+            if j: parts.append(silence(os.path.join(work, f'{name}-m{i}-{j}.wav'), PAUSE['marker']))
+            mp3 = os.path.join(work, f'{name}-l{i}-{j}.mp3'); tts.edge(chunk, mp3, rate=rate, pitch=pitch)
+            wav = mp3[:-4] + '.wav'
+            # trim the engine's own leading/trailing silence so our pauses are the real ones
+            sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-af', 'silenceremove=start_periods=1:start_threshold=-45dB,areverse,'
+                'silenceremove=start_periods=1:start_threshold=-45dB,areverse', '-ar', '24000', '-ac', '1', wav]); parts.append(wav)
+        if i < len(spoken) - 1:
+            parts.append(silence(os.path.join(work, f'{name}-p{i}.wav'), PAUSE['after_first'] if i == 0 else PAUSE['sentence']))
+    lst = os.path.join(work, f'{name}-parts.txt'); open(lst, 'w').write(''.join(f"file '{os.path.abspath(x)}'\n" for x in parts))
+    sh(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-ar', '24000', '-ac', '1', out])
+    return out, 'edge'
 
 def voice_segments(segs, work):
     """One voice for the whole bulletin: Gemini for every segment, or (if any segment fails) edge-tts for all."""
@@ -456,15 +500,18 @@ def sentence_times(path, lines):
     starts = [0.0] + cuts; ends = cuts + [dur]
     return [{'t': a, 'd': b - a, 'text': l} for a, b, l in zip(starts, ends, lines)], dur, found
 
-def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.5, bumper=3.6):
+def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.75, bumper=3.6):
     t0 = time.time(); work = work or os.path.dirname(os.path.abspath(out)); os.makedirs(work, exist_ok=True)
     meta = json.load(open(os.path.splitext(anchor_png)[0] + '.json'))
     kal = all(s.get('kalavad_primary') for s in job_stories)
-    segs = [('greet', GREET_K if kal else GREET)] + [(f"s{k + 1}", [l[0] for l in s['lines']]) for k, s in enumerate(job_stories)] + [('outro', OUTRO_K if kal else OUTRO)]
+    flow = os.environ.get('ANCHOR_FLOW', '1') != '0'   # news-anchor cadence: spoken transitions + per-line prosody + explicit pauses
+    segs = ([('greet', GREET_K if kal else GREET)] +
+            [(f"s{k + 1}", ([('§' + transition(k, s.get('location')))] if flow and len(job_stories) > 1 else []) + [l[0] for l in s['lines']])
+             for k, s in enumerate(job_stories)] + [('outro', OUTRO_K if kal else OUTRO)])
     timeline = []; t = 0.0; parts = []; prov = set()
     for (name, lines), (p, pv) in zip(segs, voice_segments(segs, work)):
         prov.add(pv)
-        sents, d, found = sentence_times(p, lines)
+        sents, d, found = sentence_times(p, [l.lstrip('§').replace('‖', ' ').replace('  ', ' ') for l in lines])
         timeline.append({'name': name, 'start': t, 'dur': d, 'breaks_found': found, 'sentences': [{**s, 't': s['t'] + t} for s in sents]})
         parts.append(p); t += d + gap
     sil = os.path.join(work, 'gap.wav'); sh(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'anullsrc=r=24000:cl=mono', '-t', str(gap), sil])
@@ -474,11 +521,13 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.5, b
     t1 = time.time()
     talk = os.path.join(work, 'anchor_talk.mp4')
     pdir = os.environ.get('PRESENTER_DIR', os.path.join(HERE, 'assets', 'presenter-v2'))
-    live = os.environ.get('REPORTER', 'v2') == 'v2' and os.path.exists(os.path.join(pdir, 'meta.json'))
+    rep = os.environ.get('REPORTER', 'v2')   # v3 = desk studio anchor (assets/presenter-v3), v2 = cut-out presenter, v1 = still portrait
+    if rep == 'v3' and not os.environ.get('PRESENTER_DIR'): pdir = os.path.join(HERE, 'assets', 'presenter-v3')
+    live = rep in ('v2', 'v3') and os.path.exists(os.path.join(pdir, 'meta.json'))
     if live:   # reporter v2: filmed presenter loop, Wav2Lip mouth region only + GFPGAN, per-frame alpha
         sh([sys.executable, os.path.join(HERE, 'lipsync_v2.py'), v16, pdir, talk])
         pm = json.load(open(os.path.join(pdir, 'meta.json')))
-        meta = {k: pm[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot')}; meta['eyes'] = []
+        meta = {k: pm[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot')}; meta['eyes'] = []; meta['framing'] = pm.get('framing')
         t2 = t3 = time.time()
     else:      # reporter v1: still portrait + procedural blinks / head motion
         w2l = os.environ.get('WAV2LIP_DIR', os.path.join(HERE, 'Wav2Lip')); lips = os.path.join(work, 'lipsync.mp4')
@@ -504,7 +553,7 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.5, b
            'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent')} for s in job_stories],
            'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
            'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **({'matte_video': os.path.splitext(talk)[0] + '-matte.mp4'} if live else {}),
-                      **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}},
+                      **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}, **({'framing': meta['framing']} if meta.get('framing') else {})},
            'anchor_top_y': meta.get('anchor_top_y', 880), 'out': out, 'stills': sorted(set(list(stills) + auto)),
            'stills_prefix': os.path.splitext(out)[0] + '-still-'}
     if os.environ.get('REEL_FOOTER_IMAGE'):   # Ads hook: footer band stamped over the bottom of every frame (see bulletin_compose.py)

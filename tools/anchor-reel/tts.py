@@ -30,10 +30,10 @@ def _proportional(text, total):
     return out
 
 # ---------------- Edge (free) ----------------
-def edge(text, out, voice=EDGE_VOICE, rate='+12%'):
+def edge(text, out, voice=EDGE_VOICE, rate='+12%', pitch='+0Hz'):
     import edge_tts
     async def go():
-        c = edge_tts.Communicate(text, voice, rate=rate, boundary='SentenceBoundary'); subs = []
+        c = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, boundary='SentenceBoundary'); subs = []
         with open(out, 'wb') as f:
             async for ch in c.stream():
                 if ch['type'] == 'audio': f.write(ch['data'])
@@ -52,14 +52,27 @@ GEMINI_TTS_MODEL = os.environ.get('GEMINI_TTS_MODEL', 'gemini-2.5-flash-preview-
 GEMINI_VOICE = os.environ.get('GEMINI_VOICE', 'Kore')
 GEMINI_STYLE = ('You are a professional Gujarati TV news anchor. Read the following Gujarati news text exactly as written, '
                 'in a clear, confident, warm newsreader voice with a brisk broadcast pace and short natural pauses between sentences:\n')
+# Anchor cadence per bulletin part (Gemini TTS follows natural-language direction; edge-tts gets the rate/pitch below).
+GEMINI_ROLE = {
+    'greet': 'Energetic, bright, welcoming opening of a TV news bulletin; smile in the voice; lift on the channel name; brief pause after the greeting.',
+    'story': ('Clear, authoritative TV news delivery with a steady rhythm; slow down slightly and stress every number, date, amount, '
+              'place name and office title; a short breath pause at every comma and a clear pause at every full stop; '
+              'the first sentence is a crisp headline read, the transition phrase at the start is light and conversational.'),
+    'outro': 'Steady, warm, unhurried close of the bulletin; slightly lower pitch; falling intonation on the last sentence.',
+}
+EDGE_PROSODY = {   # (rate, pitch) per role / line kind; tuned on gu-IN-DhwaniNeural
+    'greet': ('+14%', '+3Hz'), 'transition': ('+12%', '+2Hz'), 'headline': ('+10%', '+1Hz'),
+    'fact': ('+4%', '+0Hz'), 'body': ('+9%', '+0Hz'), 'outro': ('+4%', '-2Hz'),
+}
 
-def gemini(text, out_wav, voice=GEMINI_VOICE, tries=2):
+def gemini(text, out_wav, voice=GEMINI_VOICE, tries=2, role=None):
     """Writes 24 kHz mono 16-bit WAV. Tries GEMINI_TTS_MODEL, then newer free TTS models (a 429 daily quota is per
     model). Raises on failure (the caller falls back to edge)."""
     import wave, time
     key = os.environ.get('GEMINI_API_KEY')
     if not key: raise RuntimeError('no GEMINI_API_KEY')
-    body = {'contents': [{'parts': [{'text': GEMINI_STYLE + text}]}],
+    style = GEMINI_STYLE if not role else GEMINI_STYLE.replace(':\n', '. ' + GEMINI_ROLE.get(role, '') + '\n')
+    body = {'contents': [{'parts': [{'text': style + text}]}],
             'generationConfig': {'responseModalities': ['AUDIO'], 'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': voice}}}}}
     last = None
     for model in dict.fromkeys([GEMINI_TTS_MODEL, 'gemini-3.1-flash-tts-preview', 'gemini-3.8-flash-tts']):
