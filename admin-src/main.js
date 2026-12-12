@@ -114,7 +114,7 @@ let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, c
 let VAL = null; const val = () => (VAL ||= validationModule({ sb, esc, ic, toast, L: () => lang }));   // news validation analyzer (no-content tab)
 let AD = null; let PROMO = null; const promo = () => (PROMO ||= promoModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Include promotion (per-post ad)
 const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
-let LV = null; const lv = () => (LV ||= liveModule({ sb, $, $, esc, ic, L: () => lang, timers: S.timers, onRefetch: () => refetchView() }));   // live-data bar: Refetch, last updated, no-news / scraper-down popup
+let LV = null; const lv = () => (LV ||= liveModule({ sb, $, $$, esc, ic, L: () => lang, timers: S.timers, onRefetch: () => refetchView() }));   // live-data bar: Refetch, last updated, no-news / scraper-down popup
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
 
 // ---------- auth ----------
@@ -224,7 +224,7 @@ async function renderView(o = {}) {
   updateNavState(); if (!o.silent) { v.className = 'view'; v.innerHTML = skeleton(S.route); } S.list = [];
   const my = ++S.rv;
   try { await VIEWS[S.route](v, () => my === S.rv); } catch (e) { if (my === S.rv) v.innerHTML = `<div class="panel empty">${esc(e.message || e)}</div>`; }
-  if (my === S.rv) { if (!o.silent) { void v.offsetWidth; v.classList.add('enter'); } $('[data-count]', v).forEach(countUp); if (!o.silent) window.scrollTo(0, 0); }
+  if (my === S.rv) { if (!o.silent) { void v.offsetWidth; v.classList.add('enter'); } $$('[data-count]', v).forEach(countUp); if (!o.silent) window.scrollTo(0, 0); }
 }
 S.rv = 0;
 function skeleton(r) {
@@ -395,7 +395,7 @@ const VIEWS = {
           <p class="muted small" style="margin:14px 0 0">${lang === 'gu' ? 'GitHub Actions લગભગ દર 5–10 મિનિટે સિંક કરે છે; એ જ પ્રવૃત્તિથી ફ્રી Supabase ચાલુ રહે છે.' : 'GitHub Actions syncs roughly every 5–10 minutes; that activity also keeps the free Supabase project awake.'}</p></div>
         <div class="panel"><div class="ph"><h3><small>03</small>${esc(t('watching'))}</h3><a href="#/keywords" class="link">${esc(t('open'))} →</a></div><div class="mini-stats" style="grid-template-columns:1fr 1fr"><div class="ms"><span class="lbl">${esc(t('villages'))}</span><b>${vc ?? 0}</b></div><div class="ms"><span class="lbl">${esc(t('watchKw'))}</span><b>${wc ?? 0}</b></div></div></div></div></div>`;
     lv().discoveryPanel(v, live);   // one row per discovery run + real cadence
-    $('[data-src]', v).forEach((c) => c.addEventListener('change', async () => { const { error } = await sb.from('sources').update({ enabled: c.checked }).eq('id', c.dataset.src); if (error) { toast(error.message, 'err'); c.checked = !c.checked; } else toast('✓ ' + t('queued')); }));
+    $$('[data-src]', v).forEach((c) => c.addEventListener('change', async () => { const { error } = await sb.from('sources').update({ enabled: c.checked }).eq('id', c.dataset.src); if (error) { toast(error.message, 'err'); c.checked = !c.checked; } else toast('✓ ' + t('queued')); }));
   },
 
   async keywords(v, live) {
