@@ -441,6 +441,7 @@ if V3:
     dn.rounded_rectangle((PX + 14, 4, PX + 14 + wn, 74), 14, fill=RED, outline=WHITE, width=3)
     dn.text((PX + 38, 10), nt, font=nf, fill=WHITE); dn.text((PX + 38, 50), st, font=sf, fill=YELLOW)
     NAME = np.asarray(ns, np.float32)
+    if J.get('lift_cards'): NAME = cv2.resize(NAME, (int(NAME.shape[1] * 0.62), int(NAME.shape[0] * 0.62)), interpolation=cv2.INTER_AREA)   # v4: small name strip
     FX3 = np.asarray(fx, np.float32)
     def paste_mat(dst, img, mat, ax, ay):
         h, w = img.shape[:2]; x0, y0 = max(0, ax), max(0, ay); x1, y1 = min(dst.shape[1], ax + w), min(dst.shape[0], ay + h)
@@ -483,7 +484,7 @@ if V3:
             sh_ = cv2.GaussianBlur(mat[..., 0], (0, 0), 9)[..., None] * 0.45   # soft shadow so the cut-out sits on the photo
             paste_mat(fr[:FB], np.zeros_like(img), sh_, AX - (aw2 - aw) // 2 + 10, FB - ah2 + 6)
             paste_mat(fr[:FB], img, mat, AX - (aw2 - aw) // 2, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
-        over(fr, NAME, 0, FB - 80 + 6)
+        over(fr, NAME, 0, FB - NAME.shape[0] + 6 if J.get('lift_cards') else FB - 80 + 6)
         over(fr, HDR[state], 0, HY0)
         if tsec < BUMP: w_ = (tsec - (BUMP - 0.45)) / 0.45; fr = bumper3(i) * (1 - w_) + fr * w_
         return fr
