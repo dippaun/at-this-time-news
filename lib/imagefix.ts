@@ -214,7 +214,7 @@ export async function runImageJobs(wsId: number, backfill: (ws: number, cap: num
     r = await guaranteeImages(wsId);
     // News validation of existing drafts (verdicts are versioned: each draft is judged once; budgeted per run)
     const vr = validateDrafts(wsId, { cap: Number(process.env.VALIDATE_PER_RUN || 400), budgetMs: Number(process.env.VALIDATE_BUDGET_MS || 240000) });
-    if (vr.checked) { log(wsId, 'info', `News validator: ${vr.checked} drafts checked, ${vr.rejected} moved to "no news content" ${JSON.stringify(vr.byReason)}, ${vr.left} left for the next run`); fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now())); }
+    if (vr.checked) { log(wsId, 'info', `News validator: ${vr.checked} drafts checked, ${vr.rejected} moved to "no news content" ${JSON.stringify(vr.byReason)}, ${vr.left} left for the next run`); if (vr.rejected || vr.restored) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now())); }
     if (r.fixedFast || r.ai || r.cards) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now())); // new images => redeploy
   } finally { g.__gnsImgBusy = false; }
   await backfill(wsId, Math.max(0, Number(process.env.IMAGE_BACKFILL_PER_RUN || 12) - (r?.ai || 0)));

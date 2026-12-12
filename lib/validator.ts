@@ -15,7 +15,7 @@ import { MEDIA_DIR } from './media';
 import { photoGate, gateKindForSrc } from './photogate';
 import { cleanContext, aiRelevant, isGenericPrompt } from './imagegen';
 
-export const VALIDATOR_VERSION = 1;
+export const VALIDATOR_VERSION = 2;
 export type Validation = { v: number; ok: boolean; reasons: string[]; detail: Record<string, string>; at: number; auto: true; override?: boolean; words?: number };
 export const REASONS = ['no_photo', 'no_body', 'promo', 'no_photo_basis', 'watermark'] as const;
 
@@ -76,6 +76,7 @@ export function validateStory(it: StoryIn, p: PostIn): Validation {
 
   // ---- (a) photo, (d) basis, (e) watermark
   const src = String(it.image_src || '');
+  let realPhoto = false;
   const img = String(it.image_url || '');
   const file = img.startsWith('/api/media/') ? path.join(MEDIA_DIR, path.basename(img)) : '';
   if (!file || src === 'card' || src === '') add('no_photo', src === 'card' ? 'branded text card only' : 'no image');
@@ -87,10 +88,18 @@ export function validateStory(it: StoryIn, p: PostIn): Validation {
       if (isGenericPrompt(prompt) || !aiRelevant(storyText, false)) add('no_photo_basis', 'AI picture without a depictable subject in the story');
     } else if (src === 'publisher' || src === 'commons' || src.startsWith('admin') === false) {
       const same = (db().prepare("SELECT COUNT(*) n FROM items WHERE image_url=? AND id<>? AND published_at > ?").get(img, it.id || 0, Date.now() - 7 * 86400e3) as any)?.n || 0;
+      if (same < 3) realPhoto = true;
       if (same >= 3) add('no_photo_basis', `same photo already used on ${same} other stories`);
     }
     const gk = gateKindForSrc(src);
     if (gk) { const g = photoGate(file, gk, { defer: true }); if (!g.ok && g.reason.startsWith('watermark')) add('watermark', g.reason.replace(/^watermark:?/, '')); }
+  }
+  // A short brief is still news when the headline itself is a complete factual sentence (who/what/where/when) and the photo is a real, relevant one.
+  // Social captions, hashtag titles and promotions never get this pass; a card / AI picture never does either (those fail on the photo).
+  if (reasons.includes('no_body') && !social && !reasons.includes('promo') && !reasons.includes('no_photo_basis') && realPhoto) {
+    const full = titleProse + ' ' + text;
+    const sg = [WHERE.test(full) || !!(it.place || it.kplace || it.tag), WHEN.test(full), WHAT.test(full), WHO.test(full)].filter(Boolean).length;
+    if (wordsOf(titleProse).length >= 6 && sg >= 3) { reasons.splice(reasons.indexOf('no_body'), 1); delete detail.no_body; }
   }
   return { v: VALIDATOR_VERSION, ok: reasons.length === 0, reasons, detail, at: Date.now(), auto: true, words };
 }
@@ -106,23 +115,31 @@ export function applyValidation(postId: number, v: Validation, opts: { keepStatu
   fl.validation = v;
   let status = row.status;
   if (!v.ok && !opts.keepStatus && (row.status === 'pending' || row.status === 'approved')) status = 'rejected';
+  // an automatic reject that passes on re-check (a real photo arrived, the rules improved) goes back to the drafts queue and gets re-rendered
+  const restore = v.ok && row.status === 'rejected' && prev && prev.ok === false && prev.auto && !opts.keepStatus;
+  if (restore) { status = 'pending'; d.prepare('UPDATE posts SET rev=rev+1, image_path=NULL WHERE id=?').run(postId); }
   d.prepare('UPDATE posts SET flags=?, status=?, updated_at=? WHERE id=?').run(JSON.stringify(fl), status, Date.now(), postId);
   return status;
 }
 
 /** Validate every still-pending post that has no verdict of this version yet (existing drafts), within a time budget. */
-export function validateDrafts(wsId: number, opts: { cap?: number; budgetMs?: number } = {}): { checked: number; rejected: number; byReason: Record<string, number>; left: number } {
+export function validateDrafts(wsId: number, opts: { cap?: number; budgetMs?: number } = {}): { checked: number; rejected: number; byReason: Record<string, number>; left: number; restored: number } {
   const d = db(); const deadline = Date.now() + (opts.budgetMs ?? 120000); const cap = opts.cap ?? 400;
-  const rows = d.prepare(`SELECT p.id post_id, p.headline, p.summary, p.caption, p.flags, p.status, i.* FROM posts p JOIN items i ON i.id=p.item_id WHERE p.ws_id=? AND p.status IN ('pending') ORDER BY p.id DESC`).all(wsId) as any[];
-  const res = { checked: 0, rejected: 0, byReason: {} as Record<string, number>, left: 0 };
+  const rows = d.prepare(`SELECT p.id post_id, p.headline, p.summary, p.caption, p.flags, p.status, i.* FROM posts p JOIN items i ON i.id=p.item_id WHERE p.ws_id=? AND (p.status='pending' OR (p.status='rejected' AND p.flags LIKE '%"validation"%')) ORDER BY p.id DESC`).all(wsId) as any[];
+  const res = { checked: 0, rejected: 0, restored: 0, byReason: {} as Record<string, number>, left: 0 };
   for (const r of rows) {
     const fl = (() => { try { return JSON.parse(r.flags || '{}'); } catch { return {}; } })();
-    if (fl.validation && fl.validation.v >= VALIDATOR_VERSION) continue;
+    if (fl.validation?.override) continue;
+    // pending posts: one verdict per rules version; auto-rejected posts are re-checked every run (cheap) so a new real photo or better rules can release them
+    if (r.status === 'pending' && fl.validation && fl.validation.v >= VALIDATOR_VERSION) continue;
+    if (r.status === 'rejected' && !(fl.validation && fl.validation.ok === false && fl.validation.auto)) continue;
     if (res.checked >= cap || Date.now() > deadline) { res.left++; continue; }
     const v = validateStory(r, r);
+    const was = r.status;
     const st = applyValidation(r.post_id, v);
     res.checked++;
-    if (!v.ok && st === 'rejected') { res.rejected++; for (const x of v.reasons) res.byReason[x] = (res.byReason[x] || 0) + 1; }
+    if (was === 'rejected' && st === 'pending') res.restored++;
+    if (!v.ok && st === 'rejected' && was === 'pending') { res.rejected++; for (const x of v.reasons) res.byReason[x] = (res.byReason[x] || 0) + 1; }
   }
   return res;
 }
