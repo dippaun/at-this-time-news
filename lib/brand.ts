@@ -23,3 +23,14 @@ export const JASDAN_PORTAL = {
   location: 'જસદણ',
   appLine: 'વિગતવાર સમાચાર મેળવવા માટે AT THIS TIME NEWS એપ ડાઉનલોડ કરો',
 } as const;
+
+/**
+ * Frame brand per portal. The main portal (/) shows frames with the original Jasdan badge ("AT THIS / TIME");
+ * the Kalavad portal (/kalavad/) and the admin panel show the AT THIS TIME KALAVAD badge.
+ * Only the badge + handle drawn on the image differ; the location pill stays the story's place.
+ */
+export type FrameBrand = 'kalavad' | 'jasdan';
+export const normBrand = (b?: string | null): FrameBrand => (b === 'jasdan' ? 'jasdan' : 'kalavad');
+export function brandForFrame<T extends { brandTag: string; handle: string }>(s: T, brand: FrameBrand): T {
+  return brand === 'jasdan' ? { ...s, brandTag: JASDAN_PORTAL.brandTag, handle: JASDAN_PORTAL.handle } : s;
+}

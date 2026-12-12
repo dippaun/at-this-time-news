@@ -15,6 +15,7 @@ import { runWatch, classifyKeyword, enrichItem } from './watch';
 import { fullPass } from './watch-sources';
 import { syncReels, maybeTriggerReel } from './reels';
 import { loadKeywords } from './keywords';
+import { brandForFrame, type FrameBrand } from './brand';
 import { remotePull, remotePush } from './remote';
 import { syncAds, adBandDataUri, AD_BAND } from './ads';
 /** v2 templates show the ad band through the sponsor strip slot (same 1080x170 band as v3). */
@@ -27,8 +28,8 @@ const noEmoji = (s: string) => (s || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\
 
 /** Bump when the frame design changes: busts server-side and static (Pages) frame caches. */
 export const DESIGN = DEFAULT_DESIGN;
-export function framePath(postId: number, rev: number, slide = 0, design: Design = DESIGN) {
-  return path.join(DATA_DIR, 'frames', `${postId}-${rev}-${design}${slide ? `-s${slide}` : ''}.png`);
+export function framePath(postId: number, rev: number, slide = 0, design: Design = DESIGN, brand: FrameBrand = 'kalavad') {
+  return path.join(DATA_DIR, 'frames', `${postId}-${rev}-${design}${slide ? `-s${slide}` : ''}${brand === 'jasdan' ? '-jasdan' : ''}.png`);
 }
 /** Design for a post: ?design override > workspace setting > env > v3. */
 export const designOfPost = (p: any, override?: string | null): Design => designFor(getWorkspace(p.ws_id)?.settings, override);
@@ -102,16 +103,16 @@ export function settingsForPost(p: any, s: WorkspaceSettings): WorkspaceSettings
 }
 export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.image_src, i.publisher, i.published_at, i.title, i.link, i.tag, i.via, i.place FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
 
-export async function renderPost(postId: number, designOverride?: string | null): Promise<string> {
+export async function renderPost(postId: number, designOverride?: string | null, brand: FrameBrand = 'kalavad'): Promise<string> {
   const p = postWithItem(postId);
   if (!p) throw new Error('post not found');
   const ws = getWorkspace(p.ws_id)!;
-  const fd = await frameDataForPost(p), st = settingsForPost(p, ws.settings), design = designOfPost(p, designOverride);
+  const fd = await frameDataForPost(p), st = brandForFrame(settingsForPost(p, ws.settings), brand), design = designOfPost(p, designOverride);
   const ad = await adBandDataUri(p); // advertiser footer band (Ads), null = none
   const png = design === 'v3' && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { ad }) : await renderFrame(normTpl(p.template), withAd(st, ad), fd);
-  const out = framePath(p.id, p.rev, 0, design);
+  const out = framePath(p.id, p.rev, 0, design, brand);
   fs.writeFileSync(out, png);
-  if (!designOverride) db().prepare('UPDATE posts SET image_path=? WHERE id=?').run(out, p.id);
+  if (!designOverride && brand !== 'jasdan') db().prepare('UPDATE posts SET image_path=? WHERE id=?').run(out, p.id);
   return out;
 }
 
@@ -122,15 +123,15 @@ export function slidesForPost(_p: any): number {
   return 2;
 }
 /** Carousel slide n as PNG (cached on disk per revision). */
-export async function renderSlidePng(postId: number, n: number, designOverride?: string | null): Promise<Buffer> {
+export async function renderSlidePng(postId: number, n: number, designOverride?: string | null, brand: FrameBrand = 'kalavad'): Promise<Buffer> {
   const p = postWithItem(postId);
   if (!p) throw new Error('post not found');
   const design = designOfPost(p, designOverride);
   const detail = n === 2 || n === DETAIL_SLIDE; // slide 2 of the 2-slide post = the detail card (s2 kept for old links)
-  const f = framePath(p.id, p.rev, detail ? DETAIL_SLIDE : n, design);
+  const f = framePath(p.id, p.rev, detail ? DETAIL_SLIDE : n, design, brand);
   if (fs.existsSync(f)) return fs.readFileSync(f);
   const ws = getWorkspace(p.ws_id)!;
-  const fd = await frameDataForPost(p), st = settingsForPost(p, ws.settings);
+  const fd = await frameDataForPost(p), st = brandForFrame(settingsForPost(p, ws.settings), brand);
   // v3: the cover slide (1) is the v3 poster with a swipe hint; slides 2-3 (summary, rates) stay v2 so they match the carousel text layout
   const png = detail ? (design === 'v3' ? await renderDetailV3(st, fd).catch(() => renderSlide(2, st, fd)) : await renderSlide(2, st, fd))
     : design === 'v3' && n === 1 && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { swipe: true, ad: await adBandDataUri(p) }) : await renderSlide(n, n === 1 ? withAd(st, await adBandDataUri(p)) : st, fd);
@@ -139,10 +140,10 @@ export async function renderSlidePng(postId: number, n: number, designOverride?:
   return png;
 }
 
-export async function renderReelPng(postId: number, transparentBand = false, designOverride?: string | null) {
+export async function renderReelPng(postId: number, transparentBand = false, designOverride?: string | null, brand: FrameBrand = 'kalavad') {
   const p = postWithItem(postId);
   const ws = getWorkspace(p.ws_id)!;
-  const fd = await frameDataForPost(p), st = settingsForPost(p, ws.settings);
+  const fd = await frameDataForPost(p), st = brandForFrame(settingsForPost(p, ws.settings), brand);
   if (!transparentBand && designOfPost(p, designOverride) === 'v3' && hasRealImage(fd)) return renderReelV3(st, fd);
   return renderReelFrame(st, fd, transparentBand);
 }

@@ -41,7 +41,7 @@ export default async function TagPage({ params }: P) {
           <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
             {stories.map((s) => (
               <article key={s.id} className="flex flex-col overflow-hidden rounded-2xl border bg-card shadow-soft">
-                {s.post_id ? <Link href={`/story/${s.id}`}><img src={frameUrl(s.post_id, s.rev, 'post', s.updated_at)} alt={s.title} className="w-full border-b" loading="lazy" /></Link>
+                {s.post_id ? <Link href={`/story/${s.id}`}><img src={frameUrl(s.post_id, s.rev, 'post', s.updated_at, 'jasdan')} alt={s.title} className="w-full border-b" loading="lazy" /></Link>
                   : <SmartImage src={imgSrc(s.image_url)} focus={s.focus} label={k.gu || k.label} className="aspect-[16/10] w-full" />}
                 <div className="flex flex-1 flex-col gap-2 p-4">
                   <div className="flex flex-wrap items-center gap-2">

@@ -73,14 +73,18 @@ async function doAsset(u) {
       const f = path.join(DATA, 'media', path.basename(u));
       if (fs.existsSync(f)) { write(u, fs.readFileSync(f)); ok++; } else miss++;
     } else if (u.startsWith('/frames/')) {
-      const m = u.match(/\/frames\/(\d+)-(\d+)-[a-z0-9]+-v\d+(-reel|-s\d)?\.jpg$/);
+      const m = u.match(/\/frames\/(?:(kalavad|jasdan)\/)?(\d+)-(\d+)-[a-z0-9]+-v\d+(-reel|-s\d)?\.jpg$/);
       if (!m) return;
-      const cached = path.join(FRAME_CACHE, path.basename(u));
-      keepFrames.add(path.basename(u));
+      { m.brand = m[1] === 'jasdan' ? 'jasdan' : 'kalavad'; m[1] = m[2]; m[2] = m[3]; m[3] = m[4]; } // folder = portal brand }
+
+      const rel = (m.brand === 'jasdan' ? 'jasdan/' : 'kalavad/') + path.basename(u); // one cached render per brand: the portals never share a branded frame
+      const cached = path.join(FRAME_CACHE, rel);
+      fs.mkdirSync(path.dirname(cached), { recursive: true });
+      keepFrames.add(rel);
       if (!fs.existsSync(cached)) {
         if (Date.now() > deadline) { deferred.add(u); return; }
         const dz = (u.match(/-(v\d+)(?:-reel|-s\d)?\.jpg$/) || [])[1] || 'v3'; // design is part of the file name
-        const r = await get(`${BASE}/api/frame/${m[1]}${m[3] === '-reel' ? '?format=reel&' : m[3] ? `?slide=${m[3].slice(2)}&` : `?v=${m[2]}&`}design=${dz}`);
+        const r = await get(`${BASE}/api/frame/${m[1]}${m[3] === '-reel' ? '?format=reel&' : m[3] ? `?slide=${m[3].slice(2)}&` : `?v=${m[2]}&`}design=${dz}${m.brand === 'jasdan' ? '&brand=jasdan' : ''}`);
         if (!r.ok) { if (/-s\d\.jpg$/.test(u)) deferred.add(u); else miss++; return; } // a failed carousel slide retries next run instead of blocking the deploy
         toJpg(Buffer.from(await r.arrayBuffer()), cached);
       }
@@ -96,7 +100,11 @@ const DEFER_MARK = path.join(FRAME_CACHE, '.deferred');
 if (deferred.size) { fs.writeFileSync(DEFER_MARK, String(deferred.size)); keepFrames.add('.deferred'); console.warn(`export budget reached: ${deferred.size} frames deferred to the next run`); } else fs.rmSync(DEFER_MARK, { force: true });
 console.log(`assets: ${ok} written, ${miss} missing`);
 // Only keep frame renders still in use (persisted between runs via the Actions cache)
-for (const f of fs.readdirSync(FRAME_CACHE)) if (!keepFrames.has(f)) fs.rmSync(path.join(FRAME_CACHE, f));
+for (const f of fs.readdirSync(FRAME_CACHE)) {
+  const fp = path.join(FRAME_CACHE, f);
+  if (f === 'kalavad' || f === 'jasdan') { for (const g of fs.readdirSync(fp)) if (!keepFrames.has(`${f}/${g}`)) fs.rmSync(path.join(fp, g)); continue; }
+  if (!keepFrames.has(f)) fs.rmSync(fp); // also drops the old shared (pre brand-split) renders
+}
 
 // 404 page, Next static assets, public files (fonts are only needed server-side for Satori)
 const nf = await get(`${BASE}/__not_found__/`);

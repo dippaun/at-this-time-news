@@ -32,10 +32,10 @@ export async function GET(req: Request) {
   const media = [...new Set(c.items.map((i) => i.image_url).filter((u: string) => u?.startsWith('/api/media/')).map((u: string) => '/media/' + path.basename(u)))];
   const frames: string[] = [];
   c.posts.forEach((p, idx) => {
-    frames.push(frameUrl(p.id, p.rev, 'post', p.updated_at));
+    for (const b of ['kalavad', 'jasdan'] as const) frames.push(frameUrl(p.id, p.rev, 'post', p.updated_at, b));
     { // 2-slide post: s4 = detail card for EVERY post (admin carousel slide 2); s1 = poster with swipe hint (public story page, newest only)
       let n = 1; try { n = slidesForPost(postWithItem(p.id)); } catch { /* single image */ }
-      if (n > 1 && p.id < 5000000000) { frames.push(frameUrl(p.id, p.rev, 's4', p.updated_at)); if (idx < 120) frames.push(frameUrl(p.id, p.rev, 's1', p.updated_at)); }
+      if (n > 1 && p.id < 5000000000) { for (const b of ['kalavad', 'jasdan'] as const) { frames.push(frameUrl(p.id, p.rev, 's4', p.updated_at, b)); if (idx < 120) frames.push(frameUrl(p.id, p.rev, 's1', p.updated_at, b)); } }
     }
   });
   const base = process.env.NEXT_PUBLIC_BASE_PATH || '';

@@ -17,7 +17,7 @@ export const remoteEnabled = () => (process.env.KALAVAD_SYNC_SECRET || '').lengt
 export const REMOTE_CFG = () => path.join(DATA_DIR, 'remote-config.json');
 const ts = (ms: number | null | undefined) => (ms ? new Date(Number(ms)).toISOString() : null);
 const pub = (u?: string | null) => (!u ? null : u.startsWith('/api/media/') ? `${SITE}/media/${u.slice('/api/media/'.length)}` : u);
-const frame = (id: number, rev: number, upd: number, sfx = '') => `${SITE}/frames/${id}-${rev || 1}-${Number(upd || 0).toString(36)}-${DESIGN_V}${sfx}.jpg`;
+const frame = (id: number, rev: number, upd: number, sfx = '') => `${SITE}/frames/kalavad/${id}-${rev || 1}-${Number(upd || 0).toString(36)}-${DESIGN_V}${sfx}.jpg`;
 
 async function call(body: any): Promise<any> {
   const r = await fetch(URL_, { method: 'POST', headers: { 'content-type': 'application/json', 'x-sync-secret': process.env.KALAVAD_SYNC_SECRET || '' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
