@@ -9,7 +9,7 @@ article text, real photos only: no AI covers, no site banners), 4-6 of them, fro
 Layout = design v3 (`DESIGN-V3.md`): crimson shard background, yellow kicker + white hook header per story, the story's photos with Ken Burns
 and crossfades in the rounded white frame, `n/N` chip, and the AI reporter (Wav2Lip + GFPGAN, matte cut-out) as a picture-in-picture presenter
 in the bottom-left, standing on the frame's bottom edge with an "AI રિપોર્ટર" name strip. The bottom 360 px stay empty for the Instagram UI.
-Opener / closer: "કાલાવડ ના આજના સમાચાર" + date, CTA to follow @at_this_time_jasdan. `BULLETIN_STYLE=v2` and `BULLETIN_MODE=top` restore the old look and the old mixed story pick.
+Opener / closer: "કાલાવડ ના આજના સમાચાર" + date, CTA to follow @at_this_time_kalavad. `BULLETIN_STYLE=v2` and `BULLETIN_MODE=top` restore the old look and the old mixed story pick.
 
 ```bash
 # auto-pick today's top 5 (last 36 h, real publisher photos, Rajkot/agri first, one Kalavad-primary story if any)

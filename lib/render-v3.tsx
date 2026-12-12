@@ -143,6 +143,14 @@ export function LogoBadge({ s, size }: { s: WorkspaceSettings; size: number }) {
   const words = String(s.brandName || 'AT THIS TIME').toUpperCase().split(/\s+/).filter(Boolean); const mid = Math.ceil(words.length / 2);
   const l1 = words.slice(0, mid).join(' '), l2 = words.slice(mid).join(' ');
   const fs1 = Math.round(size * (l1.length > 8 ? 0.135 : 0.16));
+  const tag = String(s.brandTag || '').toUpperCase(); const kal = !!tag && tag !== 'MEDIA';   // Kalavad edition: megaphone / AT THIS TIME / KALAVAD (yellow)
+  if (kal && !s.logoUrl) return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: size, height: size, borderRadius: Math.round(size * 0.2), background: s.primary || '#E31E24', border: `${Math.max(4, Math.round(size * 0.05))}px solid #FFFFFF`, boxShadow: '0 8px 22px rgba(0,0,0,0.38)' }}>
+      <Megaphone size={Math.round(size * 0.32)} />
+      <div style={{ display: 'flex', marginTop: Math.round(size * 0.04), fontFamily: LATIN, fontWeight: 900, fontSize: Math.round(size * 0.098), color: '#fff', letterSpacing: 0.3, lineHeight: 1.05 }}>{words.join(' ')}</div>
+      <div style={{ display: 'flex', marginTop: Math.round(size * 0.015), fontFamily: LATIN, fontWeight: 900, fontSize: Math.round(size * (tag.length > 7 ? 0.15 : 0.17)), color: '#FFD84D', letterSpacing: 0.6, lineHeight: 1.05 }}>{tag}</div>
+    </div>
+  );
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: size, height: size, borderRadius: Math.round(size * 0.2), background: s.primary || '#E31E24', border: `${Math.max(4, Math.round(size * 0.05))}px solid #FFFFFF`, boxShadow: '0 8px 22px rgba(0,0,0,0.38)' }}>
       {s.logoUrl ? <img src={s.logoUrl} width={Math.round(size * 0.8)} height={Math.round(size * 0.8)} style={{ objectFit: 'contain' }} />
@@ -178,7 +186,7 @@ function FrameFx({ g, s, d, swipe }: { g: Geo; s: WorkspaceSettings; d: FrameDat
       <div style={{ display: 'flex', position: 'absolute', left: 0, bottom: 0, width: iw, height: 190, background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.62) 100%)' }} />
       <div style={{ display: 'flex', position: 'absolute', right: 20, top: 20 }}><LogoBadge s={s} size={badge} /></div>
       <div style={{ display: 'flex', position: 'absolute', left: 26, bottom: 20, width: iw - 52, justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', fontFamily: LATIN, fontWeight: 700, fontSize: 28, color: '#fff', letterSpacing: 0.4 }}>{s.handle || '@at_this_time_jasdan'}</div>
+        <div style={{ display: 'flex', fontFamily: LATIN, fontWeight: 700, fontSize: 28, color: '#fff', letterSpacing: 0.4 }}>{s.handle || '@at_this_time_kalavad'}</div>
         {swipe ? <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: 48, borderRadius: 48, padding: '0 22px', background: V3.YELLOW, fontFamily: HV, fontWeight: 700, fontSize: 28, color: '#5C070C', lineHeight: 1.3 }}>સ્વાઇપ કરો ›</div>
           : <div style={{ display: 'flex', fontFamily: HV, fontWeight: 600, fontSize: 28, color: 'rgba(255,255,255,0.92)', lineHeight: 1.3 }}>{dateLine(d.publishedAt)}</div>}
       </div>
@@ -312,7 +320,7 @@ export async function renderDetailV3(s: WorkspaceSettings, d: FrameData & { poin
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14, paddingTop: 14, borderTop: '2px dashed rgba(184,17,26,0.25)', fontFamily: HV, fontWeight: 700, fontSize: 28, color: '#B8111A', lineHeight: 1.3 }}>સંપૂર્ણ વિગત કૅપ્શનમાં વાંચો</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 22 }}>
-          <div style={{ display: 'flex', fontFamily: LATIN, fontWeight: 700, fontSize: 28, color: '#fff', letterSpacing: 0.4 }}>{s.handle || '@at_this_time_jasdan'}</div>
+          <div style={{ display: 'flex', fontFamily: LATIN, fontWeight: 700, fontSize: 28, color: '#fff', letterSpacing: 0.4 }}>{s.handle || '@at_this_time_kalavad'}</div>
           <div style={{ display: 'flex', alignItems: 'center', height: 46, borderRadius: 46, padding: '0 20px', background: V3.YELLOW, fontFamily: LATIN, fontWeight: 900, fontSize: 26, color: '#5C070C' }}>2/2</div>
         </div>
       </div>

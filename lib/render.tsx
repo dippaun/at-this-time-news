@@ -6,7 +6,7 @@ import path from 'path';
 import type { WorkspaceSettings, RateSet } from './db';
 
 /**
- * AT THIS TIME MEDIA brand system (from the client's Instagram @at_this_time_jasdan).
+ * AT THIS TIME MEDIA brand system ((Kalavad edition: AT THIS TIME | KALAVAD, @at_this_time_kalavad)).
  * Posts 1080x1350 (4:5), reels 1080x1920 (9:16). NEVER render the news source anywhere.
  */
 export const W = 1080, H = 1350, RH = 1920;

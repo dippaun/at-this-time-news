@@ -68,7 +68,7 @@ Deno.serve(async (req) => {
       where yard like '%કાલાવડ%' and date = (select max(date) from public.mandi_rates where yard like '%કાલાવડ%') order by max_price desc`;
     const inp: C.CapInput = {
       title: p.title || p.headline, text, focus: p.focus || '', place: p.place || p.location || 'કાલાવડ', publisher: p.publisher || '',
-      handle: brand?.value?.handle || '@at_this_time_jasdan', location: '📍 કાલાવડ, જામનગર', yard: 'કાલાવડ યાર્ડ', seed: postId,
+      handle: brand?.value?.handle || '@at_this_time_kalavad', location: '📍 કાલાવડ, જામનગર', yard: 'કાલાવડ યાર્ડ', seed: postId,
       rates: mode === 'shorter' ? [] : rows.map((r: any) => ({ commodity: r.commodity, min: Number(r.min), max: Number(r.max) })), ratesDate: rows[0]?.date,
     };
     const audit = (extra: Record<string, unknown> = {}) => sql`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details)

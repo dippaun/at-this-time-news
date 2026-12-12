@@ -17,11 +17,11 @@ sys.path.insert(0, HERE)
 import tts
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-GREET = ['નમસ્કાર, એટ ધીસ ટાઈમ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ આજના મુખ્ય સમાચાર.']
-OUTRO = ['આ હતા આજના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ, જસદણ.']
+GREET = ['નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ આજના મુખ્ય સમાચાર.']
+OUTRO = ['આ હતા આજના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ કાલાવડ.']
 # Kalavad daily bulletin (all stories Kalavad-primary): its own intro / outro and on-screen title
-GREET_K = ['નમસ્કાર, એટ ધીસ ટાઈમ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ કાલાવડના મુખ્ય સમાચાર.']
-OUTRO_K = ['આ હતા કાલાવડના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ જસદણ.']
+GREET_K = ['નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ કાલાવડના મુખ્ય સમાચાર.']
+OUTRO_K = ['આ હતા કાલાવડના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ કાલાવડ.']
 TITLE_K = 'કાલાવડ ના આજના સમાચાર'
 SOURCES = (r'(divya ?bhaskar|sandesh|gujarat ?samachar|gujarati ?jagran|jagran|etv|akila|abp|asmita|tv9|news18|zee|times of india|\btoi\b|'
            r'dd news|gstv|vtv|bhaskar|morbi ?update|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|અકિલા|જાગરણ|ઈટીવી|ભાસ્કર)')
@@ -266,7 +266,7 @@ def gemini_lines(r, body, kal):
     return claude_lines(prompt, r['id'])
 
 def script_prompt(r, body):
-    return f"""You are the script writer of AT THIS TIME, a Gujarati TV news channel (Jasdan/Rajkot). Write what our AI reporter SAYS for one story.
+    return f"""You are the script writer of AT THIS TIME, a Gujarati TV news channel (Kalavad/Jamnagar). Write what our AI reporter SAYS for one story.
 Sound like a real Gujarati TV anchor talking to viewers: natural spoken Gujarati, short clear sentences (8-16 words), active voice, no bureaucratic chains, no bullet style.
 FACTS: use ONLY facts stated in ARTICLE. Every spoken line must be backed by a VERBATIM quote copied character-for-character from ARTICLE (headline or body); the line must say the same thing as its quote, only phrased for speaking.
 Keep every number, date, amount and count EXACTLY as written in ARTICLE, in digits (e.g. 2025-26, 400, 3.5) - never round, convert or invent numbers.
@@ -499,7 +499,7 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.5, b
     seg_starts = [bumper + s['start'] for s in timeline]
     auto = [1.6, seg_starts[0] + 2.5] + [s + 4.0 for s in seg_starts[1:-1]] + [seg_starts[-1] + 2.5]
     job = {'style': os.environ.get('BULLETIN_STYLE', 'v3'),   # v3 = crimson poster (default), v2 = navy studio
-           'date_gu': date_gu(), 'handle': '@at_this_time_jasdan', 'bumper_sec': bumper, 'timeline': timeline,
+           'date_gu': date_gu(), 'handle': '@at_this_time_kalavad', 'bumper_sec': bumper, 'timeline': timeline,
            'title': TITLE_K if kal else 'આજના મુખ્ય સમાચાર',
            'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent')} for s in job_stories],
            'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,

@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { frameUrl } from '@/lib/site';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'AT THIS TIME – કાલાવડ', description: 'કાલાવડ શહેર અને તાલુકાના ગામડાંના સમાચાર: કૃષિ/યાર્ડ, નગરપાલિકા, ક્રાઇમ, ઉત્સવ, વીડિયો અને રીલ્સ. દર ૫ મિનિટે અપડેટ.' };
+export const metadata: Metadata = { title: { absolute: 'AT THIS TIME KALAVAD' }, description: 'કાલાવડ શહેર અને તાલુકાના ગામડાંના સમાચાર: કૃષિ/યાર્ડ, નગરપાલિકા, ક્રાઇમ, ઉત્સવ, વીડિયો અને રીલ્સ. દર ૫ મિનિટે અપડેટ.' };
 const fmt = (n: number) => Math.round(n).toLocaleString('en-IN');
 
 function Grid({ items, empty }: { items: KStory[]; empty: string }) {

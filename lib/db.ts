@@ -4,6 +4,7 @@ import path from 'path';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { DEFAULT_SOURCES } from './sources';
+import { KALAVAD_BRAND as KB } from './brand';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
 fs.mkdirSync(path.join(DATA_DIR, 'frames'), { recursive: true });
@@ -20,8 +21,8 @@ export type WorkspaceSettings = {
   accent: string; // navy
   logoUrl: string; // data: URI or https URL; empty => megaphone mark
   whatsapp: string;
-  location: string; // city pill, e.g. જસદણ / રાજકોટ
-  cityTag: string; // extra hashtag, e.g. #Jasdan
+  location: string; // city pill, e.g. કાલાવડ / રાજકોટ
+  cityTag: string; // extra hashtag, e.g. #Kalavad
   sponsorUrl: string; // sponsor banner image (data URI / URL); empty => placeholder
   sponsorH?: number; // sponsor/ad band height (default 110; Ads footer band = 170)
   appLine: string;
@@ -39,21 +40,21 @@ export type WorkspaceSettings = {
 };
 
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
-  settingsVersion: 2,
-  brandName: 'AT THIS TIME',
-  brandTag: 'MEDIA',
-  handle: '@at_this_time_jasdan',
-  tagline: 'જસદણ · રાજકોટ · ગુજરાત',
+  settingsVersion: 3,
+  brandName: KB.brandName,
+  brandTag: KB.brandTag,
+  handle: KB.handle,
+  tagline: KB.tagline,
   primary: '#E31E24',
   accent: '#1B2A5C',
   logoUrl: '',
   whatsapp: '72038 88088',
-  location: 'જસદણ',
-  cityTag: '#Jasdan',
+  location: KB.location,
+  cityTag: KB.cityTag,
   sponsorUrl: '',
-  appLine: 'વિગતવાર સમાચાર મેળવવા માટે AT THIS TIME NEWS એપ ડાઉનલોડ કરો',
-  newspaperName: 'એટ ધીસ ટાઈમ',
-  newspaperTagline: 'AT THIS TIME (DAILY)',
+  appLine: KB.appLine,
+  newspaperName: KB.newspaperName,
+  newspaperTagline: KB.newspaperTagline,
   reporterDefault: '',
   language: 'gu',
   template: 'auto',
@@ -67,6 +68,9 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
 
 // Brand keys reset when upgrading settings from v1 (old demo brand) to v2 (AT THIS TIME brand system)
 const V2_KEYS: (keyof WorkspaceSettings)[] = ['brandName', 'brandTag', 'handle', 'tagline', 'primary', 'accent', 'whatsapp', 'location', 'cityTag', 'appLine', 'newspaperName', 'newspaperTagline', 'template', 'language', 'settingsVersion'];
+
+// v3: the whole pipeline is the AT THIS TIME KALAVAD edition - reset the brand keys saved by older (Jasdan) versions
+const V3_KEYS: (keyof WorkspaceSettings)[] = ['brandName', 'brandTag', 'handle', 'tagline', 'location', 'cityTag', 'appLine', 'newspaperName', 'newspaperTagline', 'settingsVersion'];
 
 const g = globalThis as any;
 
@@ -164,6 +168,7 @@ export function getWorkspace(id: number): Workspace | null {
 function rowToWs(r: any): Workspace {
   const saved = JSON.parse(r.settings || '{}');
   if ((saved.settingsVersion || 1) < 2) for (const k of V2_KEYS) delete saved[k];
+  if ((saved.settingsVersion || 1) < 3) for (const k of V3_KEYS) delete saved[k];
   return { id: r.id, name: r.name, slug: r.slug, settings: { ...DEFAULT_SETTINGS, ...saved } };
 }
 export function saveSettings(id: number, s: Partial<WorkspaceSettings>) {

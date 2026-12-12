@@ -93,12 +93,14 @@ def card(title, sub, sub2=''):
     d.rectangle((0, PH - 16, PW, PH), fill=RED)
     d.rounded_rectangle((PW // 2 - 60, 150, PW // 2 + 60, 270), 30, fill=RED)
     d.polygon([(PW // 2 - 32, 190), (PW // 2 - 6, 190), (PW // 2 + 22, 170), (PW // 2 + 22, 250), (PW // 2 - 6, 230), (PW // 2 - 32, 230)], fill=WHITE)
-    f1 = GU('Bold', 74); tw = d.textlength(title, font=f1); d.text(((PW - tw) / 2, 320), title, font=f1, fill=WHITE)
+    f1 = GU('Bold', 74)
+    while d.textlength(title, font=f1) > PW - 80 and f1.size > 40: f1 = GU('Bold', f1.size - 4)   # long brand title (AT THIS TIME KALAVAD) must fit
+    tw = d.textlength(title, font=f1); d.text(((PW - tw) / 2, 320), title, font=f1, fill=WHITE)
     f2 = GU('SemiBold', 38); tw = d.textlength(sub, font=f2); d.text(((PW - tw) / 2, 430), sub, font=f2, fill=(255, 255, 255, 220))
     if sub2: f3 = LAT(40, 'Bold'); tw = d.textlength(sub2, font=f3); d.text(((PW - tw) / 2, 500), sub2, font=f3, fill=(255, 200, 200))
     return np.asarray(im, np.float32)
 CARD_G = card('આજના મુખ્ય સમાચાર', J['date_gu'], f'{NS} TOP STORIES')
-CARD_O = card('AT THIS TIME', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_jasdan'))
+CARD_O = card('AT THIS TIME KALAVAD', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_kalavad'))
 
 # ---------------- anchor ----------------
 A = J['anchor']; cap = cv2.VideoCapture(A['video']); AF = cap.get(5); AW = int(cap.get(3)); AH = int(cap.get(4))
@@ -184,7 +186,7 @@ for y in range(170): d.line([(0, y), (W, y)], fill=(0, 0, 0, int(140 * (1 - y / 
 d.rounded_rectangle((44, 52, 120, 128), 20, fill=RED)
 d.polygon([(64, 80), (84, 80), (102, 66), (102, 116), (84, 102), (64, 102)], fill=WHITE)
 d.text((136, 54), 'AT THIS TIME', font=LAT(36), fill=WHITE)
-d.rounded_rectangle((136, 106, 168, 111), 3, fill=RED); d.text((178, 99), 'M E D I A', font=LAT(18, 'Bold'), fill=(255, 255, 255, 200))
+d.rounded_rectangle((136, 106, 168, 111), 3, fill=RED); d.text((178, 99), 'K A L A V A D', font=LAT(18, 'Bold'), fill=(255, 235, 140, 230))
 d.rounded_rectangle((PX - 2, PY - 2, PX + PW + 1, PY + PH + 1), 32, outline=(255, 255, 255, 70), width=2)
 TOP = np.asarray(top, np.float32)
 # per-story overlays: counter chip, location pill, tab + lower third
@@ -272,7 +274,7 @@ def bumper(i):
     # wordmark
     a = ease(e(0.75, 1.25)); f = LAT(96); t1 = 'AT THIS TIME'; tw = d.textlength(t1, font=f)
     d.text(((W - tw) / 2 + (1 - a) * 80, 600), t1, font=f, fill=WHITE)
-    f2 = LAT(34, 'Bold'); t2 = 'M  E  D  I  A'; tw2 = d.textlength(t2, font=f2)
+    f2 = LAT(34, 'Bold'); t2 = 'K  A  L  A  V  A  D'; tw2 = d.textlength(t2, font=f2)
     if a > 0: d.text(((W - tw2) / 2, 722), t2, font=f2, fill=(255, 210, 210))
     # title on red slab
     b = ease(e(1.05, 1.6)); f3 = GU('Bold', 92); t3 = 'આજના મુખ્ય સમાચાર'; tw3 = d.textlength(t3, font=f3)
@@ -406,12 +408,13 @@ def shards_bg():
 def tile(d, cx, cy, T, bw):
     d.rounded_rectangle((cx - T // 2, cy - T // 2, cx + T // 2, cy + T // 2), int(T * .2), fill=RED, outline=WHITE, width=bw)
     k = T / 170
-    d.polygon([(cx + px_ * k, cy + py_ * k - 12 * k) for px_, py_ in [(-45, -22), (-5, -22), (40, -55), (40, 55), (-5, 22), (-45, 22)]], fill=WHITE)
-    f = LAT(max(12, int(T * .13)), 'Black'); d.text((cx, cy + 50 * k), 'AT THIS', font=f, fill=WHITE, anchor='mm'); d.text((cx, cy + 50 * k + f.size * 1.05), 'TIME', font=f, fill=WHITE, anchor='mm')
+    d.polygon([(cx + px_ * k * .72, cy + py_ * k * .72 - 36 * k) for px_, py_ in [(-45, -22), (-5, -22), (40, -55), (40, 55), (-5, 22), (-45, 22)]], fill=WHITE)
+    f = LAT(max(10, int(T * .092)), 'Black'); d.text((cx, cy + 24 * k), 'AT THIS TIME', font=f, fill=WHITE, anchor='mm')
+    f = LAT(max(12, int(T * .15)), 'Black'); d.text((cx, cy + 24 * k + f.size * 1.35), 'KALAVAD', font=f, fill=(255, 216, 77), anchor='mm')
 if V3:
     BG3C, BG3 = shards_bg()
     TITLE = J.get('title') or 'આજના મુખ્ય સમાચાર'
-    HDR = {'g': header_layer(J['date_gu'], TITLE), 'o': header_layer('વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_jasdan'))}
+    HDR = {'g': header_layer(J['date_gu'], TITLE), 'o': header_layer('વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_kalavad'))}
     for k_, s_ in enumerate(stories):
         kk, hh = (s_.get('kicker') or '', s_.get('hook') or '') if s_.get('hook') else split_headline(s_['headline'])
         HDR[k_] = header_layer(kk, hh, s_.get('location') if s_.get('tag') == 'કાલાવડ' or s_.get('pill') else '', f'{k_ + 1}/{NS}')
@@ -423,13 +426,13 @@ if V3:
         d.text((cx, 395), title, font=tf, fill=WHITE, anchor='ma'); d.text((cx, 500), sub, font=GU('SemiBold', 38), fill=(255, 235, 235), anchor='ma')
         if sub2: d.text((cx, 556), sub2, font=LAT(38, 'Bold'), fill=YELLOW, anchor='ma')
         return np.asarray(im, np.float32)
-    CARD3_G = card3(TITLE, J['date_gu'], f'{NS} TOP STORIES'); CARD3_O = card3('AT THIS TIME', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_jasdan'))
+    CARD3_G = card3(TITLE, J['date_gu'], f'{NS} TOP STORIES'); CARD3_O = card3('AT THIS TIME KALAVAD', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_kalavad'))
     fx = Image.new('RGBA', (PW, PH), (0, 0, 0, 0)); d = ImageDraw.Draw(fx)
     for y_ in range(210): d.line([(0, y_), (PW, y_)], fill=(0, 0, 0, int(120 * (1 - y_ / 210) ** 1.5)))
     for y_ in range(150): d.line([(0, PH - 1 - y_), (PW, PH - 1 - y_)], fill=(0, 0, 0, int(120 * (1 - y_ / 150))))
-    tile(d, PW - 20 - 69, 20 + 69, 138, 7); d.text((PW - 26, PH - 40), J.get('handle', '@at_this_time_jasdan'), font=LAT(28, 'Bold'), fill=WHITE, stroke_width=3, stroke_fill=(0, 0, 0, 200), anchor='rm')
+    tile(d, PW - 20 - 69, 20 + 69, 138, 7); d.text((PW - 26, PH - 40), J.get('handle', '@at_this_time_kalavad'), font=LAT(28, 'Bold'), fill=WHITE, stroke_width=3, stroke_fill=(0, 0, 0, 200), anchor='rm')
     # name strip under the AI reporter (canvas coordinates, sits on the frame's bottom edge)
-    ns = Image.new('RGBA', (W, 80), (0, 0, 0, 0)); dn = ImageDraw.Draw(ns); nf = BAL(30); nt = 'AI રિપોર્ટર'; sf = LAT(20, 'Black'); st = 'AT THIS TIME'
+    ns = Image.new('RGBA', (W, 80), (0, 0, 0, 0)); dn = ImageDraw.Draw(ns); nf = BAL(30); nt = 'AI રિપોર્ટર'; sf = LAT(20, 'Black'); st = 'AT THIS TIME KALAVAD'
     wn = max(dn.textlength(nt, font=nf), dn.textlength(st, font=sf)) + 48
     dn.rounded_rectangle((PX + 14, 4, PX + 14 + wn, 74), 14, fill=RED, outline=WHITE, width=3)
     dn.text((PX + 38, 10), nt, font=nf, fill=WHITE); dn.text((PX + 38, 50), st, font=sf, fill=YELLOW)
@@ -443,7 +446,7 @@ if V3:
         tb = i / FPS; e = lambda a, b: min(1, max(0, (tb - a) / (b - a))); ease = lambda x: 1 - (1 - x) ** 3
         im = Image.fromarray(BG3C.astype(np.uint8)).convert('RGBA'); T = int(250 * ease(e(.15, .75)))
         if T > 8: d = ImageDraw.Draw(im); tile(d, W // 2, 640, T, max(2, int(9 * T / 250)))
-        for (a0, a1, y_, txt, f, col) in ((.7, 1.2, 800, 'AT THIS TIME', LAT(104), WHITE), (.9, 1.4, 930, 'M  E  D  I  A', LAT(36, 'Bold'), (255, 220, 220)),
+        for (a0, a1, y_, txt, f, col) in ((.7, 1.2, 800, 'AT THIS TIME', LAT(104), WHITE), (.9, 1.4, 930, 'K  A  L  A  V  A  D', LAT(40, 'Black'), (255, 216, 77)),
                                           (1.1, 1.7, 1010, TITLE, BAL(104 if len(TITLE) < 18 else 92), YELLOW), (1.5, 2.1, 1190, J['date_gu'], GU('SemiBold', 46), WHITE)):
             a = ease(e(a0, a1))
             if a > 0:
@@ -540,7 +543,7 @@ for i in range(N):
             over(fr, strip, 0, LY - 48)
             if not hasattr(sys, '_gl'):
                 gi = Image.new('RGBA', (W, 94), (0, 0, 0, 0)); gd = ImageDraw.Draw(gi)
-                gd.text((44, 12), 'AT THIS TIME · આજના મુખ્ય સમાચાર', font=GU('Bold', 46), fill=WHITE); sys._gl = np.asarray(gi, np.float32)
+                gd.text((44, 12), 'AT THIS TIME KALAVAD · સમાચાર', font=GU('Bold', 46), fill=WHITE); sys._gl = np.asarray(gi, np.float32)
             over(fr, sys._gl, 0, LY)
         off = int((tsec - BUMP) * 120) % tkw
         over(fr, TS[:, off:off + W], 0, ty); over(fr, LAB, 0, ty)

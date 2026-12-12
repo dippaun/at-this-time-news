@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { KNAV } from './nav';
 
 
-/** "AT THIS TIME – કાલાવડ" header with section anchors and a live ticker of the newest Kalavad headlines. */
+/** "AT THIS TIME | KALAVAD" header with section anchors and a live ticker of the newest Kalavad headlines. */
 export function KalavadHeader({ brand, ticker }: { brand: any; ticker: { id: number; title: string }[] }) {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -20,10 +20,8 @@ export function KalavadHeader({ brand, ticker }: { brand: any; ticker: { id: num
     <header className={cn('sticky top-0 z-40 transition-all', scrolled ? 'glass border-b shadow-soft' : 'bg-background')}>
       <div className="h-1 bg-gradient-to-r from-brand-red via-brand-red to-brand-navy" />
       <div className="container flex h-16 items-center gap-3">
-        <Link href="/kalavad/" className="flex shrink-0 items-center gap-2.5" aria-label="AT THIS TIME – કાલાવડ">
-          <BrandMark s={brand} compact />
-          <span className="gu hidden text-[22px] font-extrabold tracking-tight sm:inline"><span className="text-muted-foreground">–</span> કાલાવડ</span>
-          <span className="gu text-[18px] font-extrabold sm:hidden">કાલાવડ</span>
+        <Link href="/kalavad/" className="flex shrink-0 items-center gap-2.5" aria-label="AT THIS TIME KALAVAD">
+          <BrandMark s={{ ...brand, brandTag: brand.brandTag || 'KALAVAD' }} />
         </Link>
         <nav className="ml-3 hidden items-center gap-0.5 xl:flex">
           {KNAV.map((n) => <Link key={n.id} href={`/kalavad/#${n.id}`} className="gu rounded-lg px-3 py-2 text-[15px] font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground">{n.gu}</Link>)}

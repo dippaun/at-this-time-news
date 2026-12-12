@@ -129,7 +129,7 @@ def synth(text, out):
 if __name__ == '__main__':
     # Audition: python tts.py audition  -> renders one Gujarati news line with every shortlisted ElevenLabs voice
     import sys
-    line = 'નમસ્કાર, આ છે એટ ધીસ ટાઈમ ન્યૂઝ. કાલાવડ માર્કેટિંગ યાર્ડમાં આજે મગફળીની ભારે આવક જોવા મળી.'
+    line = 'નમસ્કાર, આ છે એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝ. કાલાવડ માર્કેટિંગ યાર્ડમાં આજે મગફળીની ભારે આવક જોવા મળી.'
     if sys.argv[1:2] == ['audition']:
         os.makedirs('audition', exist_ok=True)
         mine = {v['voice_id'] for v in el_list_voices()}

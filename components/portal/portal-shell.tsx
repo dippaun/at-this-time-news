@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { listWorkspaces } from '@/lib/db';
+import { JASDAN_PORTAL } from '@/lib/brand';
 import { latestStories } from '@/lib/queries';
 import { loadKeywords } from '@/lib/keywords';
 import { SiteHeader } from './site-header';
@@ -10,7 +11,8 @@ export function portalWorkspace() { return listWorkspaces()[0]; }
 export function PortalShell({ children }: { children: React.ReactNode }) {
   const ws = portalWorkspace();
   const s = ws.settings;
-  const brand = { brandName: s.brandName, brandTag: s.brandTag, logoUrl: s.logoUrl, whatsapp: s.whatsapp, location: s.location, handle: s.handle, appLine: s.appLine };
+  // The main portal keeps its Jasdan brand (the pipeline/workspace settings are the Kalavad edition).
+  const brand = { brandName: s.brandName, brandTag: JASDAN_PORTAL.brandTag, logoUrl: s.logoUrl, whatsapp: s.whatsapp, location: JASDAN_PORTAL.location, handle: JASDAN_PORTAL.handle, appLine: JASDAN_PORTAL.appLine };
   const ticker = latestStories(ws.id, 14).map((x) => ({ id: x.id, title: x.title }));
   const tags = loadKeywords().map((k) => ({ key: k.key, label: k.gu || k.label }));
   return (

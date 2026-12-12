@@ -18,8 +18,8 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
 import tts
 
-INTRO = 'નમસ્કાર, આ છે એટ ધીસ ટાઈમ ન્યૂઝ.'
-OUTRO = 'વધુ સમાચાર માટે જોતા રહો, એટ ધીસ ટાઈમ.'
+INTRO = 'નમસ્કાર, આ છે એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝ.'
+OUTRO = 'વધુ સમાચાર માટે જોતા રહો, એટ ધીસ ટાઈમ કાલાવડ.'
 SOURCES = r'(divya ?bhaskar|sandesh|gujarat ?samachar|abp|asmita|tv9|news18|zee|times of india|toi|dd news|gstv|vtv|bhaskar|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર)'
 
 def sh(cmd, **kw):
@@ -58,7 +58,7 @@ def gemini_script(facts):
     key = os.environ.get('GEMINI_API_KEY')
     if not key: return None
     model = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash')
-    prompt = f"""You write Gujarati TV news anchor scripts for AT THIS TIME (Jasdan/Rajkot).
+    prompt = f"""You write Gujarati TV news anchor scripts for AT THIS TIME KALAVAD (Kalavad/Jamnagar).
 Use ONLY the facts below. Do not add facts, names of accused/private persons, guesses or opinions.
 Never mention any newspaper, channel, website or 'reports say'.
 Return JSON: {{"script": "...", "headline": "...", "ticker": ["...", "...", "..."]}}

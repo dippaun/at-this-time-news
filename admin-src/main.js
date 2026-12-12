@@ -105,8 +105,8 @@ function countUp(el) {
 const S = { session: null, me: null, route: 'dashboard', drafts: { status: 'draft', kalavad: true, q: '' }, list: [], sel: null, cache: {}, timers: [] };
 const can = { edit: () => ['admin', 'editor'].includes(S.me?.role), admin: () => S.me?.role === 'admin' };
 // "Share mandi rates" panel: its own lazy bundle (satori + fonts are ~2 MB, loaded only on the Mandi page)
-const MS_URL = new URL('mandi-share.js?v=ms2', import.meta.url).href;
-async function mandiShare(el, o) { if (!el) return; try { const m = await import(/* @vite-ignore */ MS_URL); m.mountMandiShare(el, { sb, esc, toast, can, lang: () => lang, brand: { handle: '@at_this_time_jasdan' }, ...o }); } catch (e) { console.error('mandi share', e); el.innerHTML = ''; } }
+const MS_URL = new URL('mandi-share.js?v=ms3', import.meta.url).href;
+async function mandiShare(el, o) { if (!el) return; try { const m = await import(/* @vite-ignore */ MS_URL); m.mountMandiShare(el, { sb, esc, toast, can, lang: () => lang, brand: { handle: '@at_this_time_kalavad' }, ...o }); } catch (e) { console.error('mandi share', e); el.innerHTML = ''; } }
 let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago }));   // select posts -> reel request
 let AD = null; const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
@@ -132,7 +132,7 @@ const langSwitch = (c = '') => `<div class="lang-switch ${c}"><button type="butt
 function bindLang(root = document) { $$('[data-lang]', root).forEach((b) => b.addEventListener('click', () => { lang = b.dataset.lang; localStorage.setItem('att-lang', lang); document.documentElement.lang = lang; S.cache = {}; mountShell(); })); }
 function loginView() {
   document.body.innerHTML = `<div id="toasts"></div><div class="login"><div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <section class="login-art"><div class="logo"><span class="mark">AT</span><div><b>AT THIS TIME</b><small>${esc(t('brandSub'))}</small></div></div>
+    <section class="login-art"><div class="logo"><span class="mark">AT</span><div><b>AT THIS TIME KALAVAD</b><small>${esc(t('brandSub'))}</small></div></div>
       <div><span class="tally"><i class="dot-live"></i>${esc(t('standby'))}</span><h1 class="sig">${t('loginSig')}</h1><p>${esc(t('loginLead'))}</p></div>
       <div class="lbl">dippaun.github.io / at-this-time-news / kalavad</div></section>
     <section class="login-form"><form id="lf" autocomplete="on">${langSwitch()}
@@ -165,7 +165,7 @@ function mountShell() {
   const acc = [[true, 'aRead'], [can.edit(), 'aApprove'], [can.admin(), 'aManage']].map(([on, k]) => `<li class="${on ? '' : 'no'}"><i></i>${esc(t(k))}</li>`).join('');
   document.body.innerHTML = `<div id="toasts"></div><div id="modal"></div><div id="pal"></div><div class="scrim" id="scrim"></div>
   <div class="app"><aside class="side" id="side">
-      <div class="logo"><span class="mark">AT</span><div><b>AT THIS TIME</b><small>${esc(t('brandSub'))}</small></div></div>
+      <div class="logo"><span class="mark">AT</span><div><b>AT THIS TIME KALAVAD</b><small>${esc(t('brandSub'))}</small></div></div>
       <nav>${['gNews', 'gData', 'gAdmin'].map(grp).join('')}</nav>
       <div class="access"><div class="lbl">${esc(t('yourAccess'))}</div><ul>${acc}</ul></div>
       <div class="side-foot">${langSwitch()}

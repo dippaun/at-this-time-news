@@ -15,7 +15,7 @@ export type CapInput = {
 export type Mode = 'generate' | 'expand' | 'shorter' | 'formal' | 'hashtags' | 'translate';
 
 export const MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
-const DEFAULT_HANDLE = '@at_this_time_jasdan';
+const DEFAULT_HANDLE = '@at_this_time_kalavad';
 const DEFAULT_LOC = '📍 કાલાવડ, જામનગર';
 
 // ---------- text helpers ----------

@@ -30,7 +30,7 @@ export async function richCaption(wsId: number, it: any, s: { headline: string; 
   const ws = getWorkspace(wsId);
   const text = sourceText(it);
   const { rates, date } = kalavadRates(wsId);
-  const inp: C.CapInput = { title: it.title, text, focus: it.focus, place: it.place || it.kplace || 'કાલાવડ', handle: ws?.settings.handle || '@at_this_time_jasdan', location: locationFor(it), rates, ratesDate: date, yard: 'કાલાવડ યાર્ડ', seed: postId || it.id, publisher: it.publisher };
+  const inp: C.CapInput = { title: it.title, text, focus: it.focus, place: it.place || it.kplace || 'કાલાવડ', handle: ws?.settings.handle || '@at_this_time_kalavad', location: locationFor(it), rates, ratesDate: date, yard: 'કાલાવડ યાર્ડ', seed: postId || it.id, publisher: it.publisher };
   const thin = () => { const b = C.thinCaption(inp, s.headline, s.summary); return { caption: b.caption, parts: b.parts, flag: { ...b.parts, mode: 'thin' as const, srcLen: text.length, at: Date.now() } }; };
   const key = process.env.GEMINI_API_KEY;
   if (!key || text.length < MIN_AI_TEXT || Date.now() < Number(kvGet('caption_down_until') || 0)) return thin();
