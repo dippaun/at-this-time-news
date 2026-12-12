@@ -64,6 +64,23 @@ let ok = 0, miss = 0;
 // Frames render on the app in parallel (4 workers) and within a time budget: whatever does not fit is deferred to the next run
 // (renders are cached in data/static-frames, and a .deferred marker makes the next 5-minute run export + deploy again).
 const BUDGET_MS = Number(process.env.EXPORT_BUDGET_MS || 9 * 60e3);
+// Render servers: APP_POOL = comma-separated app URLs (the workflow starts extra read-only servers: satori renders are single-threaded per server).
+const POOL = [];
+for (const u of (process.env.APP_POOL || APP).split(',').map((x) => x.trim()).filter(Boolean)) {
+  const h = await fetch(u + BASE + '/api/health/', { signal: AbortSignal.timeout(5000) }).catch(() => null);
+  if (h?.ok) POOL.push(u); else console.warn('render server not available, skipped:', u);
+}
+if (!POOL.length) POOL.push(APP);
+let rr = 0;
+async function getFrame(url, tries = 2) {
+  for (let i = 0; i < tries; i++) {
+    const app = POOL[rr++ % POOL.length];
+    try { const r = await fetch(app + url, { signal: AbortSignal.timeout(120000) }); if (r.ok || i === tries - 1) return r; } catch (e) { if (i === tries - 1) throw e; }
+  }
+}
+const PRIORITY = new Set(manifest?.priority || []); // frames the admin panel / portals link: never leave them as a 404
+const PENDING = fs.existsSync(new URL('./frame-pending.jpg', import.meta.url)) ? fs.readFileSync(new URL('./frame-pending.jpg', import.meta.url)) : null;
+const placeholders = new Set();
 const deadline = Date.now() + BUDGET_MS;
 const deferred = new Set();
 const list = [...assets];
@@ -84,7 +101,7 @@ async function doAsset(u) {
       if (!fs.existsSync(cached)) {
         if (Date.now() > deadline) { deferred.add(u); return; }
         const dz = (u.match(/-(v\d+)(?:-reel|-s\d)?\.jpg$/) || [])[1] || 'v3'; // design is part of the file name
-        const r = await get(`${BASE}/api/frame/${m[1]}${m[3] === '-reel' ? '?format=reel&' : m[3] ? `?slide=${m[3].slice(2)}&` : `?v=${m[2]}&`}design=${dz}${m.brand === 'jasdan' ? '&brand=jasdan' : ''}`);
+        const r = await getFrame(`${BASE}/api/frame/${m[1]}${m[3] === '-reel' ? '?format=reel&' : m[3] ? `?slide=${m[3].slice(2)}&` : `?v=${m[2]}&`}design=${dz}${m.brand === 'jasdan' ? '&brand=jasdan' : ''}`);
         if (!r.ok) { if (/-s\d\.jpg$/.test(u)) deferred.add(u); else miss++; return; } // a failed carousel slide retries next run instead of blocking the deploy
         toJpg(Buffer.from(await r.arrayBuffer()), cached);
       }
@@ -95,7 +112,10 @@ async function doAsset(u) {
     }
   } catch (e) { if (/\/frames\/.*-s\d\.jpg$/.test(u)) deferred.add(u); else miss++; console.warn('asset', u, e.message); }
 }
-await Promise.all(Array.from({ length: 4 }, async () => { for (let u; (u = list.shift()); ) await doAsset(u); }));
+await Promise.all(Array.from({ length: Number(process.env.EXPORT_WORKERS || 4) }, async () => { for (let u; (u = list.shift()); ) await doAsset(u); }));
+// Deferred frames the admin / portals link get a small 'being prepared' picture at their real URL (200, not 404); the next run replaces it.
+if (PENDING) for (const u of deferred) if (PRIORITY.has(u) && !fs.existsSync(path.join(OUT, u))) { write(u, PENDING); placeholders.add(u); }
+if (placeholders.size) console.warn(`${placeholders.size} priority frames served as placeholders until rendered`);
 const DEFER_MARK = path.join(FRAME_CACHE, '.deferred');
 if (deferred.size) { fs.writeFileSync(DEFER_MARK, String(deferred.size)); keepFrames.add('.deferred'); console.warn(`export budget reached: ${deferred.size} frames deferred to the next run`); } else fs.rmSync(DEFER_MARK, { force: true });
 console.log(`assets: ${ok} written, ${miss} missing`);

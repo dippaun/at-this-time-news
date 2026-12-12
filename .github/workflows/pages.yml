@@ -114,7 +114,11 @@ jobs:
           if { [ "${{ github.event_name }}" != "schedule" ] && [ "${{ github.event.inputs.light }}" != "1" ]; } || [ -f data/changed.flag ] || [ -f data/static-frames/.deferred ] || [ "$(date -u +%M)" -lt 5 ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "go=0" >> "$GITHUB_OUTPUT"; echo "No new Kalavad/portal content - skipping export and deploy"; fi
       - name: Export static site
         if: steps.decide.outputs.go == '1'
-        run: node scripts/export-static.mjs
+        run: |
+          # Frame renders are single-threaded per server (satori): run 2 extra read-only servers on the same DB so the export renders ~3x faster.
+          for p in 3001 3002; do PORT=$p nohup npx next start -p $p > app$p.log 2>&1 & done
+          for p in 3001 3002; do for i in $(seq 1 30); do curl -sf -o /dev/null localhost:$p/at-this-time-news/api/health/ && break; sleep 2; done; done
+          APP_POOL=http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:3002 EXPORT_WORKERS=9 EXPORT_BUDGET_MS=720000 node scripts/export-static.mjs
       - name: Stop app, compact + save DB to data branch
         if: always()
         run: |

@@ -187,7 +187,7 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   const s = await summarize(it, lang, { provider: ws.settings.aiProvider, geminiModel: ws.settings.geminiModel, claudeModel: ws.settings.model }, wsId);
   const now = Date.now();
   // Image everywhere: publisher photo (cached locally) else AI-generated from the story.
-  const img = await ensureItemImage(it, s.imagePrompt || fallbackScene(it.focus, s.category, `${s.headline} ${it.title}`));
+  const img = await ensureItemImage(it, s.imagePrompt || fallbackScene(it.focus, s.category, `${s.headline} ${it.title}`), !!s.imagePrompt);
   if (img && img.via !== 'publisher' && img.via !== 'local') log(wsId, 'info', `Generated image (${img.via}) for "${s.headline.slice(0, 50)}"`);
   const hasImage = !!(await loadImageDataUri(it.image_url));
   const tpl = pickTemplate({ ...it, title: `${it.title} ${s.headline}` }, s, hasImage, ws.settings.template);

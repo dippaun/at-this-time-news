@@ -30,14 +30,27 @@ export async function GET(req: Request) {
     repaired = c.missing.length; c = collect();
   }
   const media = [...new Set(c.items.map((i) => i.image_url).filter((u: string) => u?.startsWith('/api/media/')).map((u: string) => '/media/' + path.basename(u)))];
-  const frames: string[] = [];
+  // Priority tiers (the export renders in this order, so a time-boxed run always finishes what people actually open first):
+  //   1. Kalavad frames of the newest ADMIN_PRIORITY_POSTS posts  = everything the admin panel lists (post + detail slide) and the Kalavad portal links
+  //   2. main-portal (jasdan) frames of the newest MAIN_PRIORITY_POSTS posts, incl. the 9:16 reel frame the story pages link
+  //   3. Kalavad frames of all older posts. Old posts get NO jasdan frames: the main portal only links the newest stories (the crawl adds any it does link).
+  const ADMIN_N = Number(process.env.ADMIN_PRIORITY_POSTS || 700), MAIN_N = Number(process.env.MAIN_PRIORITY_POSTS || 220);
+  const admin: string[] = [], main: string[] = [], rest: string[] = [];
   c.posts.forEach((p, idx) => {
-    for (const b of ['kalavad', 'jasdan'] as const) frames.push(frameUrl(p.id, p.rev, 'post', p.updated_at, b));
-    { // 2-slide post: s4 = detail card for EVERY post (admin carousel slide 2); s1 = poster with swipe hint (public story page, newest only)
-      let n = 1; try { n = slidesForPost(postWithItem(p.id)); } catch { /* single image */ }
-      if (n > 1 && p.id < 5000000000) { for (const b of ['kalavad', 'jasdan'] as const) { frames.push(frameUrl(p.id, p.rev, 's4', p.updated_at, b)); if (idx < 120) frames.push(frameUrl(p.id, p.rev, 's1', p.updated_at, b)); } }
+    let n = 1; try { n = slidesForPost(postWithItem(p.id)); } catch { /* single image */ }
+    const multi = n > 1 && p.id < 5000000000;
+    const k = idx < ADMIN_N ? admin : rest;
+    k.push(frameUrl(p.id, p.rev, 'post', p.updated_at, 'kalavad'));
+    if (multi) { k.push(frameUrl(p.id, p.rev, 's4', p.updated_at, 'kalavad')); if (idx < 120) k.push(frameUrl(p.id, p.rev, 's1', p.updated_at, 'kalavad')); }
+    if (idx < MAIN_N) {
+      main.push(frameUrl(p.id, p.rev, 'post', p.updated_at, 'jasdan'));
+      if (multi) { main.push(frameUrl(p.id, p.rev, 's4', p.updated_at, 'jasdan')); if (idx < 120) main.push(frameUrl(p.id, p.rev, 's1', p.updated_at, 'jasdan')); }
+      main.push(frameUrl(p.id, p.rev, 'reel', p.updated_at, 'jasdan')); // story pages link the reel frame (posts 3183/3184/3205 returned 404 without it)
     }
   });
+  const frames = [...admin, ...main, ...rest];
+  const priority = [...admin, ...main];
   const base = process.env.NEXT_PUBLIC_BASE_PATH || '';
-  return Response.json({ media, frames: frames.map((f) => (base && f.startsWith(base) ? f.slice(base.length) : f)), posts: c.posts.length, stories: c.items.length, repaired, stillMissing: c.missing.length });
+  const rel = (f: string) => (base && f.startsWith(base) ? f.slice(base.length) : f);
+  return Response.json({ media, frames: frames.map(rel), priority: priority.map(rel), posts: c.posts.length, stories: c.items.length, repaired, stillMissing: c.missing.length });
 }

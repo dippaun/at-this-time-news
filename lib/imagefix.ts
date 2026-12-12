@@ -15,7 +15,8 @@ import { db, kvGet, kvSet, log, getWorkspace, DATA_DIR } from './db';
 import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, writeJpeg, imageUsable, isYtThumb } from './media';
 import { fetchWithTimeout, sha, resolveGoogleNews } from './fetcher';
 import { readArticle } from './article';
-import { generateImage, batchPrompts, isGenericPrompt } from './imagegen';
+import { generateImage, batchPrompts, isGenericPrompt, cleanContext } from './imagegen';
+import { photoGate, gateKindForSrc, gateCounters } from './photogate';
 import { renderImageCard } from './render';
 
 const g = globalThis as any;
@@ -36,12 +37,12 @@ async function ownPhoto(it: any): Promise<{ url: string; src: string } | null> {
   const tryUrl = async (u?: string | null, ref = '') => {
     if (!u || !/^https?:/.test(u) || /news\.google\./.test(u) || isYtThumb(u)) return null;
     const f = await ensureMedia(u, ref);
-    return f ? LOCAL_PREFIX + path.basename(f) : null;
+    return f && photoGate(f, 'real').ok ? LOCAL_PREFIX + path.basename(f) : null;
   };
   let link: string = it.link || '';
   const first = (await tryUrl(it.image_url, link)) || (await tryUrl(it.image_orig, link));
   if (first) return { url: first, src: 'publisher' };
-  try { const m = it.media ? JSON.parse(it.media) : null; for (const u of m?.images || []) if (localOk(u)) return { url: u, src: 'publisher' }; } catch { /* none */ }
+  try { const m = it.media ? JSON.parse(it.media) : null; for (const u of m?.images || []) if (localOk(u) && photoGate(path.join(MEDIA_DIR, path.basename(u)), 'real').ok) return { url: u, src: 'publisher' }; } catch { /* none */ }
   if (link.includes('news.google.com')) { const real = await resolveGoogleNews(link); if (real) { link = real; db().prepare('UPDATE items SET link=? WHERE id=?').run(real, it.id); } }
   if (!link || link.includes('news.google.com')) return null;
   const a = await readArticle(link);
@@ -84,7 +85,7 @@ async function commonsPhoto(it: any, text: string): Promise<{ url: string; credi
     for (let k = 0; k < Math.min(3, ok.length); k++) {
       const p = ok[(it.id + k) % ok.length]; const ii = p.imageinfo[0];
       const f = await ensureMedia(ii.thumburl || ii.url, '');
-      if (f) {
+      if (f && photoGate(f, 'real').ok) {
         const lic = String(ii.extmetadata?.LicenseShortName?.value || ''); const by = String(ii.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').trim().slice(0, 60);
         return { url: LOCAL_PREFIX + path.basename(f), credit: `commons: ${p.title}${by ? ` | ${by}` : ''} | ${lic}` };
       }
@@ -110,11 +111,13 @@ async function headlineCard(it: any, wsId: number): Promise<boolean> {
 /** English photo prompt from the story itself — never a stock category scene. */
 function storyPrompt(it: any, extra = ''): string {
   const head = noEmoji(it.headline || it.title);
-  const body = String(it.body || it.description || extra || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const body = cleanContext(it.body || it.description || extra).slice(0, 240);
   return `Documentary news photograph of this exact Gujarat story: "${head}".${body ? ` Context: ${body}` : ''} Show the specific subject named in the headline (the crop, product, vehicle, building, place or event), authentic Saurashtra / Gujarat setting, natural daylight, people only from behind or far away. No text, signs, logos or generic street/field scene.`;
 }
 
-export type GuaranteeResult = { total: number; ok: number; fixedFast: number; ai: number; cards: number; generic: number; missingAfter: number };
+export type GuaranteeResult = { total: number; ok: number; fixedFast: number; ai: number; cards: number; generic: number; missingAfter: number; gateChecked?: number; gateRejected?: number; gateSwaps?: Record<string, number> };
+/** Existing Kalavad images are re-checked against the quality gate for this many days after publishing. */
+const GATE_SWEEP_DAYS = Number(process.env.GATE_SWEEP_DAYS || 14);
 const retryGate = (key: string, hours: number) => {
   // Repair mode waives only the AI cool-down. The source-page / Commons gate (imgfast) stays so the
   // budget is spent generating story-specific images, not re-fetching publishers we already tried.
@@ -128,7 +131,9 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
   const deadline = Date.now() + (opts.budgetMs ?? Number(process.env.IMAGE_BUDGET_MS || 300000));
   const rows = d.prepare(`SELECT i.*, p.id post_id, p.headline, p.category pcat, p.flags FROM items i LEFT JOIN posts p ON p.item_id=i.id AND p.status != 'rejected'
     WHERE i.ws_id=? AND i.processed != 3 AND (p.id IS NOT NULL OR (i.tag='kalavad' AND i.kprimary=1)) ORDER BY (p.id IS NOT NULL) DESC, i.published_at DESC`).all(wsId) as any[];
-  const res: GuaranteeResult = { total: rows.length, ok: 0, fixedFast: 0, ai: 0, cards: 0, generic: 0, missingAfter: 0 };
+  const res: GuaranteeResult = { total: rows.length, ok: 0, fixedFast: 0, ai: 0, cards: 0, generic: 0, missingAfter: 0, gateSwaps: {} };
+  const gate0 = { c: gateCounters.checked, r: gateCounters.rejected };
+  const badRows: any[] = [];
   const todoAi: any[] = [];
   const ytRows: any[] = [];
   for (const it of rows) {
@@ -139,7 +144,12 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     // YouTube thumbnails are no longer allowed as story images: replace them (publisher photo -> Commons -> AI -> card)
     const yt = have && (it.image_src === 'youtube' || (it.image_src === 'publisher' && isYtThumb(it.image_orig)));
     if (yt) ytRows.push(it);
-    if (have && !generic && !isCard && !yt) { res.ok++; continue; }
+    // quality gate (size + sharpness) for stored Kalavad images of the last GATE_SWEEP_DAYS; admin-chosen images and cards are exempt
+    const gk = have ? gateKindForSrc(it.image_src) : null;
+    const gateBad = have && !yt && !isCard && !!gk && it.tag === 'kalavad' && Date.now() - Number(it.published_at || 0) < GATE_SWEEP_DAYS * 86400e3
+      && !photoGate(path.join(MEDIA_DIR, path.basename(it.image_url)), gk).ok;
+    if (gateBad) badRows.push(it);
+    if (have && !generic && !isCard && !yt && !gateBad) { res.ok++; continue; }
     if (generic) res.generic++;
     // fast stages (a, b, c): cheap, retried at most every 12h for items that already have something
     if (Date.now() < deadline && (!have || retryGate(`imgfast:${it.id}`, 12))) {
@@ -148,18 +158,19 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
       const cm = await commonsPhoto(it, text).catch(() => null);
       if (cm) { setImage(it, cm.url, 'commons', cm.credit); res.fixedFast++; res.ok++; log(wsId, 'info', `Image (commons) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); continue; }
     }
-    if (!have || generic || isCard || yt) todoAi.push({ it, have, generic, isCard, yt });
+    if (!have || generic || isCard || yt || gateBad) todoAi.push({ it, have, generic, isCard, yt, gateBad });
   }
   // (d) story-specific AI images: missing first, then generic ones, then cards (upgrade), capped + throttled
-  const rank = (x: any) => (!x.have ? 0 : x.isCard ? 1 : (x as any).yt ? 1 : 2); // missing, then headline cards, then generic stock-scene images
+  const rank = (x: any) => (!x.have ? 0 : x.isCard ? 1 : x.yt || x.gateBad ? 1 : 2); // missing, then headline cards, then generic stock-scene images
   todoAi.sort((a, b) => rank(a) - rank(b));
   const batch = todoAi.filter((x) => !x.have || retryGate(`imgai:${x.it.id}`, 6)).slice(0, aiCap);
   if (batch.length && Date.now() < deadline) {
-    const prompts = await batchPrompts(batch.map(({ it }) => ({ id: it.id, title: noEmoji(it.headline || it.title), focus: it.focus, category: it.category, text: String(it.body || it.description || '').slice(0, 500) }))).catch(() => ({} as Record<number, string>));
+    const prompts = await batchPrompts(batch.map(({ it }) => ({ id: it.id, title: noEmoji(it.headline || it.title), focus: it.focus, category: it.category, text: cleanContext(it.body || it.description).slice(0, 500) }))).catch(() => ({} as Record<number, string>));
     for (const { it, have } of batch) {
       if (Date.now() > deadline) break;
       const prompt = (prompts[it.id] && !isGenericPrompt(prompts[it.id]) && prompts[it.id]) || storyPrompt(it);
-      const gen = await generateImage(it.id, prompt, it.title, `|${sha(prompt).slice(0, 6)}`).catch(() => null);
+      const specific = !!(prompts[it.id] && !isGenericPrompt(prompts[it.id]));
+      const gen = await generateImage(it.id, prompt, it.title, `|${sha(prompt).slice(0, 6)}`, { text: `${it.headline || ''} ${it.title} ${cleanContext(it.body || it.description)}`, specific }).catch(() => null);
       if (gen) {
         const via = gen.via === 'cache' ? 'pollinations' : gen.via;
         setImage(it, gen.url, via, prompt); res.ai++;
@@ -173,6 +184,13 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     const fresh = d.prepare('SELECT image_src, image_orig FROM items WHERE id=?').get(it.id) as any;
     if (fresh && (fresh.image_src === 'youtube' || (fresh.image_src === 'publisher' && isYtThumb(fresh.image_orig)))) { if (await headlineCard(it, wsId).catch(() => false)) res.cards++; }
   }
+  // Images that failed the quality gate and found no better photo / AI image this run become the clean branded card right away
+  for (const it of badRows) {
+    const fresh = d.prepare('SELECT image_url, image_src FROM items WHERE id=?').get(it.id) as any;
+    if (fresh && fresh.image_url === it.image_url) { if (await headlineCard(it, wsId).catch(() => false)) { res.cards++; res.gateSwaps!.card = (res.gateSwaps!.card || 0) + 1; } }
+    else if (fresh) res.gateSwaps![fresh.image_src] = (res.gateSwaps![fresh.image_src] || 0) + 1;
+  }
+  res.gateChecked = gateCounters.checked - gate0.c; res.gateRejected = gateCounters.rejected - gate0.r;
   // (e) guarantee: nothing may stay imageless
   for (const it of rows) {
     if (localOk(it.image_url)) continue;
@@ -180,6 +198,7 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     if (localOk(fresh?.image_url)) continue;
     if (await headlineCard(it, wsId).catch(() => false)) { res.cards++; res.ok++; } else res.missingAfter++;
   }
+  if (badRows.length) log(wsId, 'info', `Photo quality gate: ${res.gateChecked} images measured, ${badRows.length} stored Kalavad images rejected, replaced by ${JSON.stringify(res.gateSwaps)}`);
   if (res.fixedFast || res.ai || res.cards) log(wsId, 'success', `Image guarantee: ${res.total} posts/stories checked, ${res.fixedFast} real photos found, ${res.ai} story-specific AI images, ${res.cards} headline cards, ${res.missingAfter} still missing`);
   return res;
 }

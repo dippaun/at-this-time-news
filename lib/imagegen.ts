@@ -10,6 +10,7 @@ import fs from 'fs';
 import path from 'path';
 import { db, kvGet, kvSet, log } from './db';
 import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, isLocal, writeJpeg } from './media';
+import { photoGate } from './photogate';
 import { fetchWithTimeout, sha } from './fetcher';
 import { throttleGemini, GEMINI_DEFAULT } from './summarize';
 
@@ -66,6 +67,12 @@ const KEYWORD_SCENES: [RegExp, string][] = [
 const GENERIC_SET = new Set<string>([...Object.values(FALLBACK_SCENES), ...KEYWORD_SCENES.map((k) => k[1])]);
 /** True for the stock "category scene" prompts (and vague street/field scenes): such images look the same for many stories. */
 export const isGenericPrompt = (p?: string | null) => !!p && (GENERIC_SET.has(p.trim()) || /\b(street scene|everyday life|dusty street|small town in saurashtra)\b/i.test(p));
+/** Boilerplate that feed readers / YouTube put in descriptions. It says nothing about the story and derails the image prompt (post 3096). */
+const BOILERPLATE = /youtube|યુટ્યુબ|ઑરિજિનલ કન્ટેન્ટ|enjoy the videos|subscribe|સબસ્ક્રાઇબ|comprehensive, up-to-date news|google news|all rights reserved|cookie|javascript/i;
+export const cleanContext = (s?: string | null) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return !t || BOILERPLATE.test(t) ? '' : t; };
+/** Cheap relevance check (no model call): an AI image is only allowed when the story has a depictable subject — either the prompt writer
+ *  produced a story-specific prompt, or the headline/body names something concrete (crop, market, court, road, school ...). */
+export const aiRelevant = (storyText: string, specificPrompt: boolean) => specificPrompt || KEYWORD_SCENES.some(([re]) => re.test(cleanContext(storyText) || storyText));
 export const fallbackScene = (focus?: string, category?: string, text = '') =>
   KEYWORD_SCENES.find(([re]) => re.test(text))?.[1] || FALLBACK_SCENES[category || ''] || FALLBACK_SCENES[focus || ''] || FALLBACK_SCENES.Gujarat;
 
@@ -98,7 +105,7 @@ async function geminiImage(prompt: string): Promise<Buffer | null> {
 }
 
 async function pollinations(prompt: string, seed: number): Promise<Buffer | null> {
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(`${prompt.slice(0, 260)}. ${STYLE_SHORT}`)}?width=1280&height=880&nologo=true&model=flux&seed=${seed}`;
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(`${prompt.slice(0, 260)}. ${STYLE_SHORT}`)}?width=1152&height=1024&nologo=true&model=flux&seed=${seed}`;
   for (let attempt = 0; attempt < 3; attempt++) {
     await gap(attempt ? 12000 : 5000, 'poll');
     try {
@@ -114,33 +121,42 @@ async function pollinations(prompt: string, seed: number): Promise<Buffer | null
   return null;
 }
 
-/** Generate (once) an illustrative image for a story. Returns the local URL or null. */
-export async function generateImage(itemId: number, prompt: string, title = '', salt = ''): Promise<{ url: string; via: string } | null> {
-  // Name includes a hash of the story title so a reset DB (reused ids) can never pick up another story's image.
-  const file = `gen-${itemId}-${sha((title || prompt) + salt).slice(0, 10)}.jpg`;
+/** Generate (once) an illustrative image for a story. Returns the local URL or null.
+ *  Free images (Gemini / Pollinations Flux) must pass the photo quality gate (size + sharpness); a failing one is thrown away and one more seed is tried.
+ *  opts.text + opts.specific switch on the relevance check (no depictable subject => no AI image, the branded card is used instead). */
+export async function generateImage(itemId: number, prompt: string, title = '', salt = '', opts: { text?: string; specific?: boolean } = {}): Promise<{ url: string; via: string } | null> {
+  if (opts.text !== undefined && !aiRelevant(opts.text, !!opts.specific)) return null;
+  // Name includes a hash of the story title so a reset DB (reused ids) can never pick up another story's image; 'q2' = gate-checked generation.
+  const file = `gen-${itemId}-${sha((title || prompt) + salt + 'q2').slice(0, 10)}.jpg`;
   const out = path.join(MEDIA_DIR, file);
-  if (fs.existsSync(out) && fs.statSync(out).size > 2000) return { url: LOCAL_PREFIX + file, via: 'cache' };
+  if (fs.existsSync(out) && fs.statSync(out).size > 2000 && photoGate(out, 'ai').ok) return { url: LOCAL_PREFIX + file, via: 'cache' };
+  fs.rmSync(out, { force: true });
   const gem = await geminiImage(prompt);
-  if (gem && (await writeJpeg(gem, out))) return { url: LOCAL_PREFIX + file, via: 'gemini' };
-  const pol = await pollinations(prompt, itemId);
-  if (pol && (await writeJpeg(pol, out, 0.075))) return { url: LOCAL_PREFIX + file, via: 'pollinations' };
+  if (gem && (await writeJpeg(gem, out))) { if (photoGate(out, 'ai').ok) return { url: LOCAL_PREFIX + file, via: 'gemini' }; fs.rmSync(out, { force: true }); }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const pol = await pollinations(prompt, itemId + attempt * 7919);
+    if (pol && (await writeJpeg(pol, out, 0.075))) {
+      if (photoGate(out, 'ai').ok) return { url: LOCAL_PREFIX + file, via: 'pollinations' };
+      fs.rmSync(out, { force: true }); // blurry / too small: try another seed, else the caller falls through to the branded card
+    } else break;
+  }
   return null;
 }
 
 /** Ensure the item has a verified local image (publisher first, else generated). Updates items.image_url. */
-export async function ensureItemImage(it: { id: number; image_url?: string; ws_id?: number; title?: string }, prompt: string): Promise<{ url: string; via: string } | null> {
+export async function ensureItemImage(it: { id: number; image_url?: string; ws_id?: number; title?: string; headline?: string }, prompt: string, specific = false): Promise<{ url: string; via: string } | null> {
   const d = db();
-  if (isLocal(it.image_url) && (await ensureMedia(it.image_url!))) return { url: it.image_url!, via: 'local' };
+  if (isLocal(it.image_url)) { const lf = await ensureMedia(it.image_url!); if (lf && photoGate(lf, 'real').ok) return { url: it.image_url!, via: 'local' }; }
   if (it.image_url && !/news\.google\./.test(it.image_url)) {
     const f = await ensureMedia(it.image_url);
-    if (f) {
+    if (f && photoGate(f, 'real').ok) {
       const url = LOCAL_PREFIX + path.basename(f);
       d.prepare('UPDATE items SET image_orig=COALESCE(NULLIF(image_orig,\'\'), image_url), image_url=?, image_src=? WHERE id=?').run(url, 'publisher', it.id);
       it.image_url = url;
       return { url, via: 'publisher' };
     }
   }
-  const gen = await generateImage(it.id, prompt, it.title || '');
+  const gen = await generateImage(it.id, prompt, it.title || '', '', { text: `${it.headline || ''} ${it.title || ''}`, specific });
   if (!gen) return null;
   d.prepare('UPDATE items SET image_orig=COALESCE(NULLIF(image_orig,\'\'), image_url), image_url=?, image_src=?, image_prompt=? WHERE id=?')
     .run(gen.url, gen.via === 'cache' ? (d.prepare('SELECT image_src FROM items WHERE id=?').get(it.id) as any)?.image_src || 'generated' : gen.via, prompt, it.id);
@@ -188,7 +204,7 @@ export async function backfillImages(wsId: number, cap = Number(process.env.IMAG
     const prompts = await batchPrompts(need.map((r) => ({ id: r.id, title: r.headline || r.title, focus: r.focus, category: r.category })));
     for (const r of rows) {
       const prompt = JSON.parse(r.flags || '{}').imagePrompt || prompts[r.id] || fallbackScene(r.focus, r.category, `${r.headline || ''} ${r.title}`);
-      const res = await ensureItemImage(r, prompt);
+      const res = await ensureItemImage(r, prompt, !!(JSON.parse(r.flags || '{}').imagePrompt || prompts[r.id]));
       if (res) { done++; if (res.via === 'publisher') pub++; else gen++; if (r.post_id) d.prepare('UPDATE posts SET rev=rev+1, image_path=NULL WHERE id=?').run(r.post_id); }
       else { failed++; d.prepare('UPDATE items SET image_fail=COALESCE(image_fail,0)+1 WHERE id=?').run(r.id); }
     }
