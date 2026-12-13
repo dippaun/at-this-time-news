@@ -2,14 +2,14 @@
 // Data: local_leads / local_radar_runs (Supabase, RLS: members read, editors change status). Written daily by .github/workflows/local-radar.yml.
 // Map: Leaflet + OpenStreetMap tiles (no Google key in the browser). Source links stay internal to the admin; nothing here publishes.
 // "Create draft" queues a lead_draft job: the pipeline writes the post through its normal path (validator, image chain, photo gate) as a draft only.
-const TYPES = ['place_new', 'place_closed', 'place_reopened', 'place_trending', 'news', 'video', 'alert'];
+const TYPES = ['news', 'official', 'alert', 'video', 'place_new', 'place_closed', 'place_reopened', 'place_trending'];
 const TX = {
   gu: { title: 'Google Location Traffic', sub: 'Google લોકેશન ટ્રાફિક — કાલાવડ શહેર અને તાલુકાના ગામોના સ્થળ ફેરફાર અને સ્થાનિક સમાચાર લીડ', type: 'પ્રકાર', village: 'ગામ', status: 'સ્થિતિ', from: 'થી', to: 'સુધી', all: 'બધા',
-    place_new: 'નવું સ્થળ', place_closed: 'બંધ સ્થળ', place_reopened: 'ફરી શરૂ', place_trending: 'અચાનક વધુ રિવ્યૂ', news: 'સમાચાર', video: 'વીડિયો', alert: 'સત્તાવાર ચેતવણી',
+    place_new: 'નવું સ્થળ', place_closed: 'બંધ સ્થળ', place_reopened: 'ફરી શરૂ', place_trending: 'અચાનક વધુ રિવ્યૂ', news: 'સમાચાર', video: 'વીડિયો', alert: 'સત્તાવાર ચેતવણી', official: 'સરકારી સ્રોત',
     new: 'નવી', approved: 'મંજૂર', dismissed: 'રદ', converted: 'ડ્રાફ્ટ બન્યો', approve: 'મંજૂર', dismiss: 'રદ કરો', draft: 'ડ્રાફ્ટ બનાવો', source: 'સ્રોત', map: 'નકશો', score: 'સ્કોર',
     lastRun: 'છેલ્લો સ્કેન', calls: 'Google API કૉલ', none: 'કોઈ લીડ નથી', drafted: 'ડ્રાફ્ટ કતારમાં મોકલ્યું — પાઇપલાઇન આગલા રનમાં ડ્રાફ્ટ બનાવશે', more: 'વધુ', reviews: 'તાજા રિવ્યૂ', noPublish: 'અહીંથી કંઈ પ્રકાશિત થતું નથી; ડ્રાફ્ટ નિયમો લાગુ રહે છે.', baseline: 'બેઝલાઇન બતાવો', baselineChip: 'બેઝલાઇન (પહેલા સ્કેનમાં જ બંધ, તારીખ અજાણ)', shown: 'લીડ' },
   en: { title: 'Google Location Traffic', sub: 'Find by Google location traffic — place changes and local news leads from Kalavad town and taluka villages', type: 'Type', village: 'Village', status: 'Status', from: 'From', to: 'To', all: 'All',
-    place_new: 'New place', place_closed: 'Closed place', place_reopened: 'Reopened', place_trending: 'Review spike', news: 'News', video: 'Video', alert: 'Official alert',
+    place_new: 'New place', place_closed: 'Closed place', place_reopened: 'Reopened', place_trending: 'Review spike', news: 'News', video: 'Video', alert: 'Official alert', official: 'Official (government)',
     new: 'New', approved: 'Approved', dismissed: 'Dismissed', converted: 'Draft created', approve: 'Approve', dismiss: 'Dismiss', draft: 'Create draft', source: 'Source', map: 'Map', score: 'Score',
     lastRun: 'Last scan', calls: 'Google API calls', none: 'No leads', drafted: 'Sent to the draft pipeline — the next pipeline run writes the draft', more: 'Load more', reviews: 'Latest reviews', noPublish: 'Nothing is published from here; the normal draft rules apply.', baseline: 'Show baseline', baselineChip: 'Baseline (already closed at first scan, date unknown)', shown: 'leads' },
 };
@@ -21,13 +21,13 @@ function loadLeaflet() {
     const s = document.createElement('script'); s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; s.onload = () => res(window.L); s.onerror = rej; document.head.appendChild(s);
   }));
 }
-const COLORS = { place_new: '#16a34a', place_closed: '#dc2626', place_reopened: '#0ea5e9', place_trending: '#f59e0b', news: '#7c3aed', video: '#db2777', alert: '#b91c1c' };
+const COLORS = { place_new: '#16a34a', place_closed: '#dc2626', place_reopened: '#0ea5e9', place_trending: '#f59e0b', news: '#7c3aed', video: '#db2777', alert: '#b91c1c', official: '#0369a1' };
 
 export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
   const tx = () => TX[L()] || TX.en;
   const f = { type: '', village: '', status: 'new', from: '', to: '', baseline: false, limit: 60 };
   // news first, then alerts / videos / place changes; within that by score, then newest
-  const RANK = { news: 0, alert: 1, video: 2 };
+  const RANK = { news: 0, official: 1, alert: 2, video: 3 };
   const ts = (l) => new Date(l.published_at || l.detected_at).getTime() || 0;
   const sortRows = (rows) => rows.sort((a, b) => (RANK[a.type] ?? 3) - (RANK[b.type] ?? 3) || b.score - a.score || ts(b) - ts(a));
   let map = null, layer = null;

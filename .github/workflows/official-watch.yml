@@ -1,0 +1,22 @@
+# Government sources watch for Kalavad town + taluka villages -> 'official' leads in the admin tab "Google Location Traffic".
+# High-confidence items are auto-queued into the normal draft pipeline (drafts only, never published).
+# Runs every 3 hours. Secret: KALAVAD_SYNC_SECRET (never printed).
+name: official-watch
+on:
+  schedule:
+    - cron: '15 */3 * * *'   # every 3 h (05:45, 08:45, ... IST)
+  workflow_dispatch:
+concurrency: { group: official-watch, cancel-in-progress: false }
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: "scripts\nconfig", sparse-checkout-cone-mode: true }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Watch government sources
+        env:
+          KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
+        run: node scripts/official-watch.mjs

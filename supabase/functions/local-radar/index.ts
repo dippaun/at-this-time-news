@@ -113,6 +113,20 @@ Deno.serve(async (req) => {
           source_url: s(a.url, 1000) || null, source_name: s(a.source_name, 120) || null, place_id: null, published_at: a.published_at || null,
           dedupe_key: 'alert:' + (await sha256(s(a.id || title + (a.published_at || ''), 400))).slice(0, 40), score: 60 + (a.severe ? 20 : 0), meta: { severity: a.severity || null, expires: a.expires || null } });
       }
+      const official = arr(body.official).slice(0, 300);
+      for (const o of official) {
+        const title = s(o.title, 300).trim(); const url = s(o.url, 1000);
+        if (!title || !url) continue;
+        const pub = o.published_at ? new Date(o.published_at) : null;
+        const ageD = pub && !isNaN(pub.getTime()) ? (Date.now() - pub.getTime()) / 864e5 : 999;
+        const inTitle = !!o.in_title;
+        leads.push({ type: 'official', title, summary: s(o.summary, 800), place_name: null, village: s(o.village, 80) || 'Kalavad', category: s(o.category, 60) || 'government',
+          lat: num(o.lat), lng: num(o.lng), maps_url: o.lat ? 'https://www.google.com/maps/search/?api=1&query=' + o.lat + ',' + o.lng : null,
+          source_url: url, source_name: s(o.source_name, 120) || null, place_id: null, published_at: pub && !isNaN(pub.getTime()) ? pub.toISOString() : null,
+          dedupe_key: 'official:' + (await sha256(url)).slice(0, 40),
+          score: Math.min(100, 55 + (inTitle ? 20 : 0) + (ageD <= 3 ? 15 : ageD <= 14 ? 8 : 0) + (o.village && o.village !== 'Kalavad' ? 5 : 0)),
+          meta: { official: true, in_title: inTitle, auto_draft: inTitle && ageD <= 14, matched: s(o.matched, 80) } });
+      }
       // bulk statements (one round trip each) - a row-by-row loop over ~800 places exceeds the Edge Function compute limit
       const uniq = [...new Map(places.map((p) => [s(p.place_id, 200), p])).values()];
       const prow = uniq.map((p) => ({ place_id: s(p.place_id, 200), area: s(p.area, 60), name: s(p.name, 200), primary_type: s(p.primary_type, 60) || null, types: arr(p.types).slice(0, 15),
@@ -141,7 +155,15 @@ Deno.serve(async (req) => {
         }
         await tx`update public.local_radar_runs set finished_at = now(), counts = ${tx.json({ places: uniq.length, news_in: news.length, alerts_in: alerts.length, candidates: leads.length, created, by_type: byType, baseline_areas: areas.filter((a) => !baselineDone.has(a)).length })} where id = ${runId}`;
       });
-      return json({ ok: true, run: runId, created, by_type: byType, trending: trendingLeads.slice(0, 5) });
+      // auto-queue high-confidence official leads into the draft pipeline (same lead_draft job as the admin "Create draft" button; drafts only)
+      const autoQueued: any[] = [];
+      const cand = await sql`select id from public.local_leads where type = 'official' and status = 'new' and (meta->>'auto_draft')::boolean is true and not exists (select 1 from public.jobs j where j.lead_id = local_leads.id and j.kind = 'lead_draft') order by id limit 10`;
+      for (const c of cand) {
+        const [j] = await sql`insert into public.jobs (kind, post_id, lead_id, status, requested_by, auto) values ('lead_draft', null, ${c.id}, 'queued', null, true) returning id`;
+        await sql`update public.local_leads set status = 'converted', meta = meta || ${sql.json({ draft_job: j.id, auto_drafted: true })} where id = ${c.id}`;
+        autoQueued.push({ lead_id: c.id, job: j.id });
+      }
+      return json({ ok: true, auto_queued: autoQueued, run: runId, created, by_type: byType, trending: trendingLeads.slice(0, 5) });
     }
 
     if (body.action === 'enrich') { // latest public review snippets for a trending place (text only, with author attribution kept in meta)
