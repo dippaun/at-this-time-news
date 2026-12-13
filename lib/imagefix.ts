@@ -165,7 +165,8 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
   // (d) story-specific AI images: missing first, then generic ones, then cards (upgrade), capped + throttled
   const rank = (x: any) => (!x.have ? 0 : x.isCard ? 1 : x.yt || x.gateBad || x.basisBad ? 1 : 2); // missing, then headline cards, then generic stock-scene images
   todoAi.sort((a, b) => rank(a) - rank(b));
-  const batch = todoAi.filter((x) => !x.have || retryGate(`imgai:${x.it.id}`, 6)).slice(0, aiCap);
+  // photos rejected for relevance (and cards left after them) skip the 6 h AI cool-down: otherwise the branded card replaced them before AI was retried
+  const batch = todoAi.filter((x) => !x.have || x.basisBad || (x.isCard && /^commons:/i.test(String(x.it.image_prompt || ''))) || retryGate(`imgai:${x.it.id}`, 6)).slice(0, aiCap);
   if (batch.length && Date.now() < deadline) {
     const prompts = await batchPrompts(batch.map(({ it }) => ({ id: it.id, title: noEmoji(it.headline || it.title), focus: it.focus, category: it.category, text: cleanContext(it.body || it.description).slice(0, 500) }))).catch(() => ({} as Record<number, string>));
     for (const { it, have } of batch) {
