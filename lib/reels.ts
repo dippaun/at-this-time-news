@@ -16,9 +16,20 @@ const gh = (path: string, init: RequestInit = {}) => fetchWithTimeout(`https://a
 export async function syncReels(wsId: number): Promise<number> {
   const d = db(); let n = 0;
   try {
-    const r = await gh('/releases?per_page=30');
+    const r = await gh('/releases?per_page=100');
     if (!r.ok) return 0;
-    for (const rel of (await r.json()) as any[]) {
+    const rels = (await r.json()) as any[];
+    // The releases are the source of truth: a reel whose release was deleted (admin "remove all reels", manual clean-up) leaves the portal too,
+    // and its stories become eligible for a new reel. Only when the listing is complete (< 100 releases) so a partial page never wipes reels.
+    if (Array.isArray(rels) && rels.length < 100) {
+      const live = new Set(rels.filter((x: any) => !x.draft && (x.assets || []).some((a: any) => /\.mp4$/i.test(a.name))).map((x: any) => String(x.tag_name)));
+      const gone = (d.prepare("SELECT tag, story_ids FROM reels WHERE tag LIKE 'kalavad-reel-%'").all() as any[]).filter((x) => !live.has(x.tag));
+      for (const g of gone) d.prepare('DELETE FROM reels WHERE tag=?').run(g.tag);
+      const kept = new Set<number>(); for (const x of d.prepare('SELECT story_ids FROM reels').all() as any[]) for (const id of JSON.parse(x.story_ids || '[]')) kept.add(Number(id));
+      for (const g of gone) for (const id of JSON.parse(g.story_ids || '[]')) if (!kept.has(Number(id))) d.prepare("UPDATE items SET reel_state='', reel_at=0 WHERE id=? AND ws_id=? AND reel_state='done'").run(Number(id), wsId);
+      if (gone.length) log(wsId, 'info', `Removed ${gone.length} reel(s) whose release no longer exists`);
+    }
+    for (const rel of rels) {
       if (!String(rel.tag_name || '').startsWith('kalavad-reel-') || rel.draft) continue;
       const mp4 = (rel.assets || []).find((a: any) => /\.mp4$/i.test(a.name)); if (!mp4) continue;
       const jpg = (rel.assets || []).find((a: any) => /\.(jpe?g|png)$/i.test(a.name));

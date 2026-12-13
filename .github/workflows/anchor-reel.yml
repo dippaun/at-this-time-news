@@ -14,7 +14,7 @@ on:
       count: { description: 'Daily auto bulletin: number of top stories', required: false, default: '5' }
       tag: { description: 'Release tag to publish the MP4 under (kalavad-reel-<ts>)', required: false, default: '' }
       voice: { description: 'ElevenLabs voice id (optional, default Kanika)', required: false, default: '' }
-      edge_voice: { description: 'Free voice when no ElevenLabs key', required: false, default: 'gu-IN-DhwaniNeural' }
+      edge_voice: { description: 'Anchor voice (edge-tts)', required: false, default: 'gu-IN-DhwaniNeural' }
       request_id: { description: 'Admin reel request id (public.reel_requests): exact stories in the chosen order; status is reported back', required: false, default: '' }
       title: { description: 'Release title (admin reel requests)', required: false, default: '' }
       mandi_endcard: { description: "'1' = append the animated mandi (APMC) rates end card (real rates only; skipped when none)", required: false, default: '1' }
@@ -35,7 +35,11 @@ jobs:
       ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'y2H4TwIU5I2L0JXOdBeX' }}
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
-      REPORTER: ${{ vars.REEL_REPORTER || 'v2' }}   # setting: repo variable REEL_REPORTER=v3 -> desk studio anchor (presenter-v3); v2 = cut-out presenter
+      REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
+      # Voice = the very first reel: edge-tts gu-IN-DhwaniNeural, +12% rate, one call per part (v5: +8Hz brighter, squeezed pauses). Never ElevenLabs/Gemini unless a repo variable asks for it.
+      TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'edge' }}
+      EDGE_RATE: '+12%'
+      EDGE_PITCH: '+8Hz'
       ANCHOR_FLOW: ${{ vars.REEL_ANCHOR_FLOW || '1' }}   # news-anchor cadence (transitions, per-line prosody, pauses); 0 = old flat read
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # optional script fallback (unset = Gemini, then extractive)
       BULLETIN_EXACT: ${{ inputs.request_id != '' && '1' || '' }}   # admin selection: exactly these stories, in this order, no backfill

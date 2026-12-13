@@ -540,7 +540,7 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.35, 
     t1 = time.time()
     talk = os.path.join(work, 'anchor_talk.mp4')
     pdir = os.environ.get('PRESENTER_DIR', os.path.join(HERE, 'assets', 'presenter-v2'))
-    rep = os.environ.get('REPORTER', 'v2')   # v3 = desk studio anchor (assets/presenter-v3), v2 = cut-out presenter, v1 = still portrait
+    rep = os.environ.get('REPORTER', 'v3')   # v3 (default) = seated desk anchor with the KALAVAD laptop (assets/presenter-v3), v2 = cut-out presenter, v1 = still portrait
     if rep == 'v3' and not os.environ.get('PRESENTER_DIR'): pdir = os.path.join(HERE, 'assets', 'presenter-v3')
     live = rep in ('v2', 'v3') and os.path.exists(os.path.join(pdir, 'meta.json'))
     if live:   # reporter v2: filmed presenter loop, Wav2Lip mouth region only + GFPGAN, per-frame alpha
