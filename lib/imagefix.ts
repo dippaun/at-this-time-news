@@ -76,9 +76,11 @@ async function commonsForSubject(it: any, text: string, subj: (typeof SUBJECTS)[
       return GOOD_LIC.test(lic) && subj[2].test(title) && !BAD_TITLE.test(title) && !commonsRelevance(text, title) && !used.has(`commons: ${title}`);
     });
     if (!ok.length) return null;
-    for (let k = 0; k < Math.min(6, ok.length); k++) {
+    for (let k = 0; k < Math.min(8, ok.length); k++) {
       const p = ok[(it.id + k) % ok.length]; const ii = p.imageinfo[0];
-      const f = await ensureMedia(ii.thumburl || ii.url, '');
+      let f = await ensureMedia(ii.thumburl || ii.url, '');
+      if (!f && ii.url && ii.thumburl && ii.url !== ii.thumburl) f = await ensureMedia(ii.url, ''); // thumbnail host hiccup: the original file
+      if (!f && ii.thumburl) { await new Promise((r) => setTimeout(r, 1500)); f = await ensureMedia(ii.thumburl, ''); }
       if (f && photoGate(f, 'real').ok && !(!storyIsHistorical(text) && colourTone(f)?.gray)) {
         const lic = String(ii.extmetadata?.LicenseShortName?.value || ''); const by = String(ii.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').trim().slice(0, 60);
         return { url: LOCAL_PREFIX + path.basename(f), credit: `commons: ${p.title}${by ? ` | ${by}` : ''} | ${lic}` };
@@ -150,7 +152,9 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     if (have && !generic && !isCard && !yt && !gateBad && !basisBad) { res.ok++; continue; }
     if (generic) res.generic++;
     // fast stages (a, b, c): cheap, retried at most every 12h for items that already have something
-    if (Date.now() < deadline && (!have || retryGate(`imgfast:${it.id}`, 12))) {
+    // a branded card left behind by an irrelevant / archival photo gets the Commons / publisher stages again every run (cheap), not once per 12 h
+    const cardAfterCommons = isCard && /^commons:/i.test(String(it.image_prompt || ''));
+    if (Date.now() < deadline && (!have || cardAfterCommons || retryGate(`imgfast:${it.id}`, 12))) {
       const own = await ownPhoto(it).catch(() => null);
       if (own) { setImage(it, own.url, own.src); res.fixedFast++; res.ok++; log(wsId, 'info', `Image (${own.src}) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); continue; }
       const cm = await commonsPhoto(it, text).catch(() => null);
