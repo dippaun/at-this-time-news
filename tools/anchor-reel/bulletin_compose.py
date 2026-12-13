@@ -484,7 +484,7 @@ if V3:
             sh_ = cv2.GaussianBlur(mat[..., 0], (0, 0), 9)[..., None] * 0.45   # soft shadow so the cut-out sits on the photo
             paste_mat(fr[:FB], np.zeros_like(img), sh_, AX - (aw2 - aw) // 2 + 10, FB - ah2 + 6)
             paste_mat(fr[:FB], img, mat, AX - (aw2 - aw) // 2, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
-        over(fr, NAME, 0, FB - NAME.shape[0] + 6 if J.get('lift_cards') else FB - 80 + 6)
+        if not J.get('lift_cards'): over(fr, NAME, 0, FB - 80 + 6)   # v4/v5 cut-out reporter: no name strip, only the KALAVAD laptop logo
         over(fr, HDR[state], 0, HY0)
         if tsec < BUMP: w_ = (tsec - (BUMP - 0.45)) / 0.45; fr = bumper3(i) * (1 - w_) + fr * w_
         return fr

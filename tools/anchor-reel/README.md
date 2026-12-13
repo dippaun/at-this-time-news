@@ -113,3 +113,9 @@ On 8 CPU cores, a 37-second reel takes about 1-2 min for lip-sync, 9-13 min for 
   cards are lifted above her (`lift_cards`). v2 and the box variant are still available (`REEL_REPORTER=v2`).
 - Voice: edge-tts gu-IN-DhwaniNeural, one voice, `EDGE_RATE` (default +12%), every sentence voiced on its own, 0.30 s between sentences, 0.6 s between stories, no pitch tricks.
   `TTS_PROVIDER=gemini` opts into the free Gemini TTS (role-directed). Latin acronyms (SOG, PSI ...) are spoken as Gujarati letters (`ACRONYMS`).
+
+### v5 (first-reel voice flow, no name strip)
+- Voice = the very first anchor reel's recipe (edge-tts gu-IN-DhwaniNeural, +12%, ONE call per bulletin part so sentences flow), plus a small thinning/brightening: `EDGE_PITCH` (+8Hz) and a light treble shelf.
+  The engine pads sentences with up to 4-5 s of dead air; every silence > 0.4 s is squeezed to 0.28 s (`seg_audio`) and edge's own sentence marks are remapped for caption timing. Gap between stories 0.35 s.
+- Fused Gujarati acronyms (એસઓજી ...) are spelled out (`GU_ACRONYMS`) - the voice goes silent on them otherwise.
+- Script lines: <= 17 words, no named individuals, first line = the main news. The AI રિપોર્ટર name strip is removed for the cut-out reporter (the KALAVAD laptop logo stays).

@@ -279,7 +279,7 @@ State facts neutrally: leave out the article's own opinions, sarcasm and idioms 
 Never mention any newspaper, channel, website, social media page or 'reports say'.
 Never say 'આજે', 'ગઈકાલે', 'આવતીકાલે' or other relative days (the bulletin airs later); use the date from ARTICLE if one is given.
 Return JSON: {{"lines":[{{"say":"Gujarati sentence ending with '.'","quote":"exact text from ARTICLE"}}], "headline":"Gujarati, max 11 words, digits allowed", "place":"Gujarati name of the town/district the story is mainly about", "tag":"one Gujarati word topic e.g. ખેતી/ઉદ્યોગ/શહેર/હવામાન", "kicker":"first words of your headline (place + subject, max 46 characters)", "hook":"the remaining words of your headline, the punchy payoff (2-4 words, max 26 characters); kicker + hook = the headline words in the same order"}}
-DELIVERY (it is read aloud by a TV anchor): short, simple spoken sentences of 8-12 words, one idea each (split a long fact into two lines); plain everyday Gujarati, no long compound words, no English words except names and acronyms; commas where an anchor takes a breath; in a sentence longer than 12 words put the symbol ‖ once at the natural breath break (it becomes a short pause, never inside a number or name); no brackets, no abbreviations, no symbols other than digits, commas, full stops and ‖.
+The FIRST line must state the main news itself (who did what), never a description of the venue, event or who chaired it. DELIVERY (it is read aloud by a TV anchor): short, simple spoken sentences of 8-12 words, one idea each (split a long fact into two lines); plain everyday Gujarati, no long compound words, no English words except names and acronyms; commas where an anchor takes a breath; in a sentence longer than 12 words put the symbol ‖ once at the natural breath break (it becomes a short pause, never inside a number or name); no brackets, no abbreviations, no symbols other than digits, commas, full stops and ‖.
 2-4 lines, 30-60 words total; the first line states the main news (what happened, where); the last line gives the most useful detail (date, place, who benefits).
 HEADLINE: {r['title']}
 ARTICLE:
@@ -313,7 +313,8 @@ def verify(lines, hay):
         ok = bool(parts) and all(p in H for p in parts)
         if re.search(SOURCES, say, re.I): ok = False
         if ok and not set(nums(say)) <= set(nums(q)): ok = False        # every number spoken must be in its quote, verbatim
-        if ok and stem_overlap(say, q) < 0.45: ok = False                # the line must stay close to its quote (no invented facts)
+        if ok and stem_overlap(say, q) < 0.45: ok = False
+        if ok and (len(say.split()) > 17 or re.search(r'ડૉ\.|ડો\.|\S+ભાઈ\b|\bશ્રી\s+\S+\s+\S+', say)): ok = False   # spoken lines stay short; no named individuals                # the line must stay close to its quote (no invented facts)
         say = re.sub(r'^(આજે|ગઈકાલે|ગઇકાલે|આવતીકાલે)\s*,?\s*', '', say)  # the bulletin airs later: no relative days
         say = re.sub(r'\s*‖\s*([.,!?]?)\s*$', r'\1', say); say = re.sub(r'\s*‖\s*', ' ‖ ', say).strip()   # pause marker only inside a line
         say = re.sub(r',\s*$', '.', say)
@@ -415,12 +416,14 @@ ACRONYMS = {'SOG': 'એસ ઓ જી', 'LCB': 'એલ સી બી', 'PSI': '�
             'RTO': 'આર ટી ઓ', 'GEB': 'જી ઈ બી', 'PGVCL': 'પી જી વી સી એલ', 'MLA': 'ધારાસભ્ય', 'MP': 'સાંસદ', 'APMC': 'એ પી એમ સી', 'FIR': 'એફ આઈ આર',
             'AAP': 'આપ', 'BJP': 'ભાજપ', 'NDRF': 'એન ડી આર એફ', 'SDRF': 'એસ ડી આર એફ', 'CCTV': 'સી સી ટી વી', 'GST': 'જી એસ ટી', 'NH': 'એન એચ',
             'km': 'કિલોમીટર', 'kg': 'કિલો'}
+GU_ACRONYMS = {'એસઓજી': 'એસ ઓ જી', 'એલસીબી': 'એલ સી બી', 'પીએસઆઈ': 'પી એસ આઈ', 'પીઆઈ': 'પી આઈ', 'ડીવાયએસપી': 'ડી વાય એસ પી', 'આરટીઓ': 'આર ટી ઓ', 'પીજીવીસીએલ': 'પી જી વી સી એલ', 'એફઆઈઆર': 'એફ આઈ આર', 'સીસીટીવી': 'સી સી ટી વી'}
 def speakable(line):
     """What the reporter says: digits (kept verbatim on screen and in the fact-check) become Gujarati words for the voice."""
     t = (line or '').translate(GU_D).replace('₹', 'રૂપિયા ')
     # Latin acronyms / units read as Gujarati letters, so the Gujarati voice does not spell them in English or skip them
     for a, g in ACRONYMS.items(): t = re.sub(r'\b' + a + r'(?=[\u0A80-\u0AFF\W]|$)', g + ' ', t)
     t = re.sub(r'(?<=[\u0A80-\u0AFF])\s{2,}', ' ', t)
+    for a, g in GU_ACRONYMS.items(): t = re.sub(a + r'(?=એ|ની|ના|નો|નું|માં|ને|થી|ને)', g + ' ', t).replace(a, g)   # acronyms the script writer already spelled in Gujarati, fused (એસઓજી): the voice goes silent on them
     def one(m):
         x = m.group(0).replace(',', '')
         if '.' in x: a, b = x.split('.', 1); return f"{gu_words(int(a))} પોઇન્ટ {' '.join(GU_0_99[int(c)] for c in b)}"
@@ -464,17 +467,18 @@ def seg_audio(name, lines, work, provider):
     if provider == 'elevenlabs':
         mp3 = os.path.join(work, f'{name}.mp3'); tts.elevenlabs(' '.join(x.replace('‖', ' ... ') for x in spoken), mp3)
         sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-ar', '24000', '-ac', '1', out]); return out, 'elevenlabs'
-    # edge-tts: ONE consistent anchor voice (moderate, brisk rate, no per-line pitch tricks); every sentence is voiced on its own so it is
-    # clear and never rushed, edges trimmed, joined with short natural pauses.
-    rate = os.environ.get('EDGE_RATE', '+12%'); parts = []
-    for i, x in enumerate(spoken):
-        mp3 = os.path.join(work, f'{name}-l{i}.mp3'); tts.edge(re.sub(r'\s*‖\s*', ', ', x), mp3, rate=rate)
-        wav = mp3[:-4] + '.wav'
-        sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-af', 'silenceremove=start_periods=1:start_threshold=-45dB,areverse,'
-            'silenceremove=start_periods=1:start_threshold=-45dB,areverse', '-ar', '24000', '-ac', '1', wav]); parts.append(wav)
-        if i < len(spoken) - 1: parts.append(silence(os.path.join(work, f'{name}-p{i}.wav'), PAUSE['sentence']))
-    lst = os.path.join(work, f'{name}-parts.txt'); open(lst, 'w').write(''.join(f"file '{os.path.abspath(x)}'\n" for x in parts))
-    sh(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-ar', '24000', '-ac', '1', out])
+    # edge-tts, the way the very first anchor reel (Dec 4) was voiced: ONE call for the whole bulletin part, gu-IN-DhwaniNeural at +12%, so the
+    # sentences flow with the engine's own natural punctuation pauses (no chopped per-sentence takes). A small pitch lift + a light treble shelf
+    # makes the voice a little thinner / brighter (EDGE_PITCH, default +8Hz; 0 = original timbre).
+    rate = os.environ.get('EDGE_RATE', '+12%'); pitch = os.environ.get('EDGE_PITCH', '+8Hz')
+    mp3 = os.path.join(work, f'{name}.mp3')
+    subs = tts.edge(' '.join(re.sub(r'\s*‖\s*', ', ', x) for x in spoken), mp3, rate=rate, pitch=pitch)
+    # the engine pads its sentences with multi-second dead air: squeeze every silence longer than 0.6 s to 0.3 s, and move its sentence marks accordingly
+    lg = sh(['ffmpeg', '-hide_banner', '-i', mp3, '-af', 'silencedetect=noise=-38dB:d=0.4', '-f', 'null', '-'])
+    ivs = list(zip([float(x) for x in re.findall(r'silence_start: ([\d.]+)', lg)], [float(x) for x in re.findall(r'silence_end: ([\d.]+)', lg)]))
+    def squeezed(t): return t - sum(min(max(0.0, e - s - 0.28), max(0.0, t - s - 0.28)) for s, e in ivs if t > s + 0.28)
+    json.dump([{**x, 't': squeezed(x['t'])} for x in subs], open(os.path.join(work, f'{name}.subs.json'), 'w'), ensure_ascii=False)
+    sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-af', 'silenceremove=stop_periods=-1:stop_duration=0.4:stop_threshold=-38dB:stop_silence=0.28,highpass=f=110,equalizer=f=3200:t=h:w=1800:g=2.5,alimiter=limit=0.95', '-ar', '24000', '-ac', '1', out])
     return out, 'edge'
 
 def voice_segments(segs, work):
@@ -495,6 +499,14 @@ def voice_segments(segs, work):
 def sentence_times(path, lines):
     """Sentence starts from the longest pauses (silencedetect); proportional to text length when pauses are missing."""
     dur = wav_dur(path); n = len(lines)
+    sp = os.path.splitext(path)[0] + '.subs.json'
+    if os.path.exists(sp):   # edge-tts reported its own sentence boundaries: exact caption timing
+        try:
+            sb = json.load(open(sp))
+            if len(sb) == n and all(x['t'] < dur for x in sb):
+                st = [x['t'] for x in sb]; en = st[1:] + [dur]
+                return [{'t': a, 'd': b - a, 'text': l} for a, b, l in zip(st, en, lines)], dur, True
+        except Exception: pass
     log = sh(['ffmpeg', '-hide_banner', '-i', path, '-af', 'silencedetect=noise=-35dB:d=0.22', '-f', 'null', '-'])
     st = [float(x) for x in re.findall(r'silence_start: ([\d.]+)', log)]; en = [float(x) for x in re.findall(r'silence_end: ([\d.]+)', log)]
     gaps = [(e - s, s, e) for s, e in zip(st, en) if 0.3 < s and e < dur - 0.2]
@@ -507,7 +519,7 @@ def sentence_times(path, lines):
     starts = [0.0] + cuts; ends = cuts + [dur]
     return [{'t': a, 'd': b - a, 'text': l} for a, b, l in zip(starts, ends, lines)], dur, found
 
-def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.6, bumper=3.6):
+def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.35, bumper=3.6):
     t0 = time.time(); work = work or os.path.dirname(os.path.abspath(out)); os.makedirs(work, exist_ok=True)
     meta = json.load(open(os.path.splitext(anchor_png)[0] + '.json'))
     kal = all(s.get('kalavad_primary') for s in job_stories)
