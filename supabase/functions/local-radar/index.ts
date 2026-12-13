@@ -117,7 +117,7 @@ Deno.serve(async (req) => {
       const uniq = [...new Map(places.map((p) => [s(p.place_id, 200), p])).values()];
       const prow = uniq.map((p) => ({ place_id: s(p.place_id, 200), area: s(p.area, 60), name: s(p.name, 200), primary_type: s(p.primary_type, 60) || null, types: arr(p.types).slice(0, 15),
         business_status: s(p.business_status, 40) || null, rating: num(p.rating), user_rating_count: num(p.user_rating_count), lat: num(p.lat), lng: num(p.lng), address: s(p.address, 300), maps_uri: s(p.maps_uri, 500) }));
-      const lrow = leads.map((l) => ({ ...l, score: Math.max(0, Math.min(100, Math.round(l.score))), published_at: l.published_at || null, meta: l.meta || {} }));
+      const lrow = leads.map((l) => ({ ...l, baseline: !!(l.meta && l.meta.at_baseline), score: Math.max(0, Math.min(100, Math.round(l.score))), published_at: l.published_at || null, meta: l.meta || {} }));
       let created = 0; const byType: Record<string, number> = {}; const trendingLeads: any[] = [];
       await sql.begin(async (tx: any) => {
         if (prow.length) {
@@ -132,9 +132,9 @@ Deno.serve(async (req) => {
         }
         if (areas.length) await tx`insert into public.local_area_scans (area) select unnest(${areas}::text[]) on conflict (area) do update set last_scan_at = now(), scans = public.local_area_scans.scans + 1`;
         if (lrow.length) {
-          const ins = await tx`insert into public.local_leads (type, title, summary, place_name, village, category, lat, lng, maps_url, source_url, source_name, place_id, published_at, score, dedupe_key, meta, run_id)
-            select type, title, summary, place_name, village, category, lat, lng, maps_url, source_url, source_name, place_id, published_at, score, dedupe_key, coalesce(meta,'{}'), ${runId}
-            from jsonb_to_recordset(${tx.json(lrow)}::jsonb) as x(type text, title text, summary text, place_name text, village text, category text, lat double precision, lng double precision, maps_url text, source_url text, source_name text, place_id text, published_at timestamptz, score int, dedupe_key text, meta jsonb)
+          const ins = await tx`insert into public.local_leads (type, title, summary, place_name, village, category, lat, lng, maps_url, source_url, source_name, place_id, published_at, score, dedupe_key, baseline, meta, run_id)
+            select type, title, summary, place_name, village, category, lat, lng, maps_url, source_url, source_name, place_id, published_at, score, dedupe_key, coalesce(baseline,false), coalesce(meta,'{}'), ${runId}
+            from jsonb_to_recordset(${tx.json(lrow)}::jsonb) as x(type text, title text, summary text, place_name text, village text, category text, lat double precision, lng double precision, maps_url text, source_url text, source_name text, place_id text, published_at timestamptz, score int, dedupe_key text, baseline boolean, meta jsonb)
             on conflict (dedupe_key) do nothing returning id, type, place_id`;
           created = ins.length;
           for (const r of ins) { byType[r.type] = (byType[r.type] || 0) + 1; if (r.type === 'place_trending') trendingLeads.push({ lead_id: r.id, place_id: r.place_id }); }

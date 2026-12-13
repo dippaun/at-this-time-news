@@ -7,11 +7,11 @@ const TX = {
   gu: { title: 'Google Location Traffic', sub: 'Google લોકેશન ટ્રાફિક — કાલાવડ શહેર અને તાલુકાના ગામોના સ્થળ ફેરફાર અને સ્થાનિક સમાચાર લીડ', type: 'પ્રકાર', village: 'ગામ', status: 'સ્થિતિ', from: 'થી', to: 'સુધી', all: 'બધા',
     place_new: 'નવું સ્થળ', place_closed: 'બંધ સ્થળ', place_reopened: 'ફરી શરૂ', place_trending: 'અચાનક વધુ રિવ્યૂ', news: 'સમાચાર', video: 'વીડિયો', alert: 'સત્તાવાર ચેતવણી',
     new: 'નવી', approved: 'મંજૂર', dismissed: 'રદ', converted: 'ડ્રાફ્ટ બન્યો', approve: 'મંજૂર', dismiss: 'રદ કરો', draft: 'ડ્રાફ્ટ બનાવો', source: 'સ્રોત', map: 'નકશો', score: 'સ્કોર',
-    lastRun: 'છેલ્લો સ્કેન', calls: 'Google API કૉલ', none: 'કોઈ લીડ નથી', drafted: 'ડ્રાફ્ટ કતારમાં મોકલ્યું — પાઇપલાઇન આગલા રનમાં ડ્રાફ્ટ બનાવશે', more: 'વધુ', reviews: 'તાજા રિવ્યૂ', noPublish: 'અહીંથી કંઈ પ્રકાશિત થતું નથી; ડ્રાફ્ટ નિયમો લાગુ રહે છે.' },
+    lastRun: 'છેલ્લો સ્કેન', calls: 'Google API કૉલ', none: 'કોઈ લીડ નથી', drafted: 'ડ્રાફ્ટ કતારમાં મોકલ્યું — પાઇપલાઇન આગલા રનમાં ડ્રાફ્ટ બનાવશે', more: 'વધુ', reviews: 'તાજા રિવ્યૂ', noPublish: 'અહીંથી કંઈ પ્રકાશિત થતું નથી; ડ્રાફ્ટ નિયમો લાગુ રહે છે.', baseline: 'બેઝલાઇન બતાવો', baselineChip: 'બેઝલાઇન (પહેલા સ્કેનમાં જ બંધ, તારીખ અજાણ)', shown: 'લીડ' },
   en: { title: 'Google Location Traffic', sub: 'Find by Google location traffic — place changes and local news leads from Kalavad town and taluka villages', type: 'Type', village: 'Village', status: 'Status', from: 'From', to: 'To', all: 'All',
     place_new: 'New place', place_closed: 'Closed place', place_reopened: 'Reopened', place_trending: 'Review spike', news: 'News', video: 'Video', alert: 'Official alert',
     new: 'New', approved: 'Approved', dismissed: 'Dismissed', converted: 'Draft created', approve: 'Approve', dismiss: 'Dismiss', draft: 'Create draft', source: 'Source', map: 'Map', score: 'Score',
-    lastRun: 'Last scan', calls: 'Google API calls', none: 'No leads', drafted: 'Sent to the draft pipeline — the next pipeline run writes the draft', more: 'Load more', reviews: 'Latest reviews', noPublish: 'Nothing is published from here; the normal draft rules apply.' },
+    lastRun: 'Last scan', calls: 'Google API calls', none: 'No leads', drafted: 'Sent to the draft pipeline — the next pipeline run writes the draft', more: 'Load more', reviews: 'Latest reviews', noPublish: 'Nothing is published from here; the normal draft rules apply.', baseline: 'Show baseline', baselineChip: 'Baseline (already closed at first scan, date unknown)', shown: 'leads' },
 };
 let leafletP = null;
 function loadLeaflet() {
@@ -25,7 +25,11 @@ const COLORS = { place_new: '#16a34a', place_closed: '#dc2626', place_reopened: 
 
 export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
   const tx = () => TX[L()] || TX.en;
-  const f = { type: '', village: '', status: 'new', from: '', to: '', limit: 60 };
+  const f = { type: '', village: '', status: 'new', from: '', to: '', baseline: false, limit: 60 };
+  // news first, then alerts / videos / place changes; within that by score, then newest
+  const RANK = { news: 0, alert: 1, video: 2 };
+  const ts = (l) => new Date(l.published_at || l.detected_at).getTime() || 0;
+  const sortRows = (rows) => rows.sort((a, b) => (RANK[a.type] ?? 3) - (RANK[b.type] ?? 3) || b.score - a.score || ts(b) - ts(a));
   let map = null, layer = null;
   const hm = (d) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d)) + ' IST' : '—');
 
@@ -45,8 +49,10 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
       sel('rf-village', x.village, [['', x.all], ...villages.map((n) => [n, n])], f.village) +
       sel('rf-status', x.status, [['', x.all], ...['new', 'approved', 'converted', 'dismissed'].map((s) => [s, x[s]])], f.status) +
       '<label class="rf"><span>' + esc(x.from) + '</span><input type="date" id="rf-from" value="' + esc(f.from) + '"></label>' +
-      '<label class="rf"><span>' + esc(x.to) + '</span><input type="date" id="rf-to" value="' + esc(f.to) + '"></label></div>' +
+      '<label class="rf"><span>' + esc(x.to) + '</span><input type="date" id="rf-to" value="' + esc(f.to) + '"></label>' +
+      '<label class="rf rf-check"><span>' + esc(x.baseline) + '</span><input type="checkbox" id="rf-baseline"' + (f.baseline ? ' checked' : '') + '></label><span class="muted" id="rf-count"></span></div>' +
       '<div class="radar-grid"><div id="radar-list" class="radar-list"></div><div class="panel radar-mapw"><div id="radar-map" style="height:460px;border-radius:12px"></div></div></div>';
+    $('#rf-baseline', v).addEventListener('change', (e) => { f.baseline = e.target.checked; f.limit = 60; load(v); });
     [['rf-type', 'type'], ['rf-village', 'village'], ['rf-status', 'status'], ['rf-from', 'from'], ['rf-to', 'to']].forEach(([id, k]) => $('#' + id, v).addEventListener('change', (e) => { f[k] = e.target.value; f.limit = 60; load(v); }));
     map = null;
     await load(v);
@@ -55,7 +61,8 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
 
   async function load(v) {
     const x = tx();
-    let q = sb.from('local_leads').select('*').order('score', { ascending: false }).order('detected_at', { ascending: false }).limit(f.limit);
+    let q = sb.from('local_leads').select('*').order('score', { ascending: false }).order('detected_at', { ascending: false }).limit(2000);
+    if (!f.baseline) q = q.eq('baseline', false);
     if (f.type) q = q.eq('type', f.type);
     if (f.village) q = q.eq('village', f.village);
     if (f.status) q = q.eq('status', f.status);
@@ -64,8 +71,9 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
     const { data, error } = await q;
     const list = $('#radar-list', v);
     if (error) { list.innerHTML = '<p class="muted">' + esc(error.message) + '</p>'; return; }
-    const rows = data || [];
-    list.innerHTML = rows.length ? rows.map((l) => card(l, x)).join('') + (rows.length >= f.limit ? '<button class="btn" id="rf-more">' + esc(x.more) + '</button>' : '') : '<div class="panel"><p class="muted">' + esc(x.none) + '</p></div>';
+    const all = sortRows(data || []); const rows = all.slice(0, f.limit);
+    const cnt = $('#rf-count', v); if (cnt) cnt.textContent = all.length + ' ' + x.shown;
+    list.innerHTML = rows.length ? rows.map((l) => card(l, x)).join('') + (all.length > f.limit ? '<button class="btn" id="rf-more">' + esc(x.more) + '</button>' : '') : '<div class="panel"><p class="muted">' + esc(x.none) + '</p></div>';
     $('#rf-more', v)?.addEventListener('click', () => { f.limit += 60; load(v); });
     $$('[data-act]', list).forEach((b) => b.addEventListener('click', () => act(v, b.dataset.act, Number(b.dataset.id))));
     $$('[data-focus]', list).forEach((b) => b.addEventListener('click', () => { const l = rows.find((r) => r.id === Number(b.dataset.focus)); if (l?.lat && map) map.setView([l.lat, l.lng], 14); }));
@@ -75,7 +83,7 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
   function card(l, x) {
     const rv = (l.meta?.reviews || []).filter((r) => r.text).slice(0, 2);
     return '<div class="panel lead-card" data-lead="' + l.id + '"><div class="lc-top"><span class="chip" style="background:' + (COLORS[l.type] || '#555') + ';color:#fff">' + esc(x[l.type] || l.type) + '</span>' +
-      '<span class="muted">' + esc(l.village || '') + ' · ' + esc(hm(l.detected_at)) + '</span><span class="chip">' + esc(x.score) + ' ' + l.score + '</span><span class="chip st-' + esc(l.status) + '">' + esc(x[l.status] || l.status) + '</span></div>' +
+      '<span class="muted">' + esc(l.village || '') + ' · ' + esc(hm(l.detected_at)) + '</span><span class="chip">' + esc(x.score) + ' ' + l.score + '</span><span class="chip st-' + esc(l.status) + '">' + esc(x[l.status] || l.status) + '</span>' + (l.baseline ? '<span class="chip st-baseline">' + esc(x.baselineChip) + '</span>' : '') + '</div>' +
       '<h4 class="lc-title">' + esc(l.title) + '</h4>' + (l.summary ? '<p class="muted lc-sum">' + esc(l.summary.slice(0, 280)) + '</p>' : '') +
       (rv.length ? '<div class="lc-rv"><small>' + esc(x.reviews) + ' (Google)</small>' + rv.map((r) => '<blockquote>“' + esc(r.text.slice(0, 200)) + '” <small>— ' + (r.author_uri ? '<a href="' + esc(r.author_uri) + '" target="_blank" rel="noopener">' + esc(r.author) + '</a>' : esc(r.author)) + ', ' + esc(r.when) + '</small></blockquote>').join('') + '</div>' : '') +
       '<div class="lc-act">' + (l.source_url ? '<a class="btn sm" href="' + esc(l.source_url) + '" target="_blank" rel="noopener">' + esc(x.source) + (l.source_name ? ': ' + esc(l.source_name) : '') + '</a>' : '') +

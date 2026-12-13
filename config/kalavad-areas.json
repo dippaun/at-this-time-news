@@ -123,6 +123,17 @@
    "geocoded": "Bhangda, Gujarat 361160, India"
   },
   {
+   "slug": "bhayu-khakhariya",
+   "en": "Bhayu Khakhariya",
+   "gu": "ભાયુ ખાખરિયા",
+   "kind": "village",
+   "lat": 22.242458,
+   "lng": 70.405068,
+   "radius": 1500,
+   "km_from_town": 4.6,
+   "geocoded": "Google Places API (New) text search \"Bhayu Khakhariya village Kalavad\" -> Bhayu Khakhriya, Gujarat 361162"
+  },
+  {
    "slug": "bhimanugam",
    "en": "Bhimanugam",
    "gu": "ભીમાનુગામ",
@@ -376,6 +387,17 @@
    "geocoded": "Khimani Sanosara, Gujarat, India"
   },
   {
+   "slug": "kotha-bhadukiya",
+   "en": "Kotha Bhadukiya",
+   "gu": "કોઠા ભાડુકિયા",
+   "kind": "village",
+   "lat": 22.162608,
+   "lng": 70.463357,
+   "radius": 1500,
+   "km_from_town": 9.9,
+   "geocoded": "Google Places API (New) text search \"કોઠા ભાડુકિયા ગામ\" -> Kotha Bhadukia primary school, Kothabhadukia, Gujarat 361162"
+  },
+  {
    "slug": "laloi",
    "en": "Laloi",
    "gu": "લાલોઈ",
@@ -453,6 +475,17 @@
    "geocoded": "Mevasa, Gujarat 361160, India"
   },
   {
+   "slug": "moridad",
+   "en": "Moridad",
+   "gu": "મોરીદડ",
+   "kind": "village",
+   "lat": 22.005453,
+   "lng": 70.510503,
+   "radius": 1500,
+   "km_from_town": 26.2,
+   "geocoded": "Google Geocoding \"Modidar village\" -> Modidar, Gujarat 360405 (locality)"
+  },
+  {
    "slug": "morvadi",
    "en": "Morvadi",
    "gu": "મોરવાડી",
@@ -462,6 +495,17 @@
    "radius": 1500,
    "km_from_town": 13.8,
    "geocoded": "Morvadi, Gujarat 361160, India"
+  },
+  {
+   "slug": "mota-bhadukiya",
+   "en": "Mota Bhadukiya",
+   "gu": "મોટા ભાડુકિયા",
+   "kind": "village",
+   "lat": 22.150276,
+   "lng": 70.460299,
+   "radius": 1500,
+   "km_from_town": 10.4,
+   "geocoded": "Google Geocoding \"Mota Bhadukia, Kalavad\" -> Mota Bhadukia, Gujarat 361160 (locality)"
   },
   {
    "slug": "mota-panchdevda",
@@ -695,6 +739,17 @@
    "geocoded": "Pithadiya, Gujarat, India"
   },
   {
+   "slug": "prabhuji-pipaliya",
+   "en": "Prabhuji Pipaliya",
+   "gu": "પ્રભુજી પીપળિયા",
+   "kind": "village",
+   "lat": 22.17858,
+   "lng": 70.343384,
+   "radius": 1500,
+   "km_from_town": 5.1,
+   "geocoded": "Google Places API (New) text search \"Prabhuji Pipaliya village\" -> PRABHUJI PIPALIYA, Kalavad, Pipaliya, Gujarat 361160 (only Google match for the name)"
+  },
+  {
    "slug": "rajda",
    "en": "Rajda",
    "gu": "રાજડા",
@@ -728,11 +783,5 @@
    "geocoded": "Rampar, Gujarat, India"
   }
  ],
- "not_geocoded": [
-  "Bhayu Khakhariya",
-  "Kotha Bhadukiya",
-  "Moridad",
-  "Mota Bhadukiya",
-  "Prabhuji Pipaliya"
- ]
+ "not_geocoded": []
 }

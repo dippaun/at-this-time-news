@@ -352,3 +352,4 @@ input.typing-in,input.typing-in[readonly]{opacity:1;border-color:rgba(168,85,247
 .lead-card .lc-act{display:flex;flex-wrap:wrap;gap:6px}.lead-card .lc-rv blockquote{margin:4px 0;font-size:12px;opacity:.85}
 .lead-card .st-converted{background:#16a34a22}.lead-card .st-dismissed{background:#dc262622}.lead-card .st-approved{background:#0ea5e922}
 @media (max-width:900px){.radar-grid{grid-template-columns:1fr}.radar-mapw{position:static}}
+.rf-check{flex-direction:row!important;align-items:center;gap:6px}.rf-check input{width:auto}.lead-card .st-baseline{background:#64748b33}
