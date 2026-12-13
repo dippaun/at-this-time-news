@@ -96,7 +96,7 @@ function toast(msg, kind = 'ok', act) {
 }
 const statusChip = (s) => `<span class="chip st-${esc(s)}">${esc(t(s))}</span>`;
 // broken images: swap to the story photo once, then show the "NO PHOTO" slate
-document.addEventListener('error', (e) => { const im = e.target; if (im?.tagName !== 'IMG' || !im.closest('.trk,.dm')) return; if (im.dataset.alt) { const a = im.dataset.alt; im.dataset.alt = ''; im.src = a; } else im.classList.add('broken'); }, true);
+document.addEventListener('error', (e) => { const im = e.target; if (im?.tagName !== 'IMG' || !im.closest('.trk,.dm')) return; if (im.closest('.trk') && /\/frames\//.test(im.getAttribute('src') || '')) { void recoverSlide(im); return; } if (im.dataset.alt) { const a = im.dataset.alt; im.dataset.alt = ''; im.src = a; } else im.classList.add('broken'); }, true);
 // ripple micro-interaction on every button
 document.addEventListener('pointerdown', (e) => { const b = e.target.closest?.('.btn'); if (!b || b.disabled) return; const r = b.getBoundingClientRect(), s = Math.max(r.width, r.height) / 2; const d = document.createElement('span'); d.className = 'ripple'; d.style.cssText = `width:${s}px;height:${s}px;left:${e.clientX - r.left - s / 2}px;top:${e.clientY - r.top - s / 2}px`; b.appendChild(d); setTimeout(() => d.remove(), 650); });
 function countUp(el) {
@@ -242,20 +242,34 @@ const frameList = (p) => {
   const f = [first, detailSlide(p)].filter(Boolean); if (!f.length && p.story?.image_url) f.push(p.story.image_url); return f;
 };
 const trk = (p) => `<div class="trk">${frameList(p).map((u, i) => `<img src="${esc(u)}" ${i === 0 && p.story?.image_url ? `data-alt="${esc(p.story.image_url)}"` : ''}${i > 0 && u === detailSlide(p) ? ' data-detail="1"' : ''} alt="" loading="lazy" draggable="false">`).join('')}</div>`;
-/** Slide 2 (detail card) not exported yet: drop it from the carousel (image, dot, counter, arrows, legend) so no broken slide shows. */
+/** Slide not exported yet (the admin sync can point at a newer rev/updated_at than the live deploy, e.g. a post
+ *  created or re-rendered after the last export): keep the slide and show the last deployed render of that post
+ *  (frames/index.json), else the branded "being prepared" placeholder, so the preview always has poster + detail card. */
+let frameIndexP = null;
+const frameIndex = () => (frameIndexP ||= fetch(new URL('../../frames/index.json', location.href).href, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {}), () => ({})));
+const PENDING_FRAME = new URL('../../admin/frame-pending.jpg', location.href).href;
+const loads = (u) => new Promise((res) => { const t = new Image(); t.onload = () => res(t.naturalWidth > 0); t.onerror = () => res(false); t.src = u; });
+async function recoverSlide(img) {
+  if (img.dataset.recovering) return; img.dataset.recovering = '1';
+  const src = img.getAttribute('src') || '';
+  const m = src.match(/\/frames\/(kalavad|jasdan)\/(\d+)-\d+-[a-z0-9]+-v\d+(-s4)?\.jpg/);
+  if (m) {
+    try {
+      const prev = (await frameIndex())?.[m[1]]?.[m[2]]?.p;
+      if (prev && prev !== src.split('/').pop()) {
+        const u = src.replace(/\/frames\/(?:kalavad|jasdan)\/[^/?#]+/, '/frames/' + m[1] + '/' + (m[3] ? prev.replace(/\.jpg$/, '-s4.jpg') : prev));
+        if (await loads(u)) { img.dataset.alt = ''; img.classList.remove('broken'); img.src = u; img.dataset.recovered = 'prev'; return; }
+      }
+    } catch { /* fall through to the placeholder */ }
+    img.dataset.alt = ''; img.classList.remove('broken'); img.src = PENDING_FRAME; img.dataset.recovered = 'pending'; return;
+  }
+  if (img.dataset.alt) { const a = img.dataset.alt; img.dataset.alt = ''; img.src = a; } else img.classList.add('broken');
+}
 function dropMissingSlides(scope) {
-  $$('img[data-detail]', scope).forEach((img) => {
+  $$('.trk img', scope).forEach((img) => {
     if (img.dataset.watched) return; img.dataset.watched = '1';
-    const drop = () => {
-      const root = img.closest('.pimg,.carousel'); if (!root || !img.parentNode) return;
-      img.remove(); root.querySelector('.dots i:last-child')?.remove();
-      const n = root.querySelectorAll('.trk img').length, c = root.querySelector('.cnt');
-      if (n <= 1) { root.querySelectorAll('.dots, .cnav').forEach((x) => x.remove()); c?.remove(); root.closest('.sheet-l')?.querySelector('.slides-legend')?.remove(); }
-      else if (c) c.textContent = `1/${n}`;
-      const tr = root.querySelector('.trk'); if (tr) tr.style.transform = 'translateX(0)';
-      root.querySelectorAll('.dots i').forEach((d, j) => d.classList.toggle('on', j === 0));
-    };
-    if (img.complete && img.naturalWidth === 0) drop(); else img.addEventListener('error', drop, { once: true });
+    const fix = () => { if (img.naturalWidth === 0) void recoverSlide(img); };
+    if (img.complete) fix(); else img.addEventListener('error', fix, { once: true });
   });
 }
 /** Swipeable carousel: arrows, dots, pointer drag. `root` holds .trk; calls onTap if the gesture was a tap. */
