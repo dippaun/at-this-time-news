@@ -87,10 +87,11 @@ export function adsModule(ctx) {
 
   // ---------------------------------------------------------------- preview (DOM, % geometry of the real 1080-wide frames)
   const pct = (n, of) => (n / of * 100).toFixed(4) + '%';
-  function previewHtml(postBand, reelBand) {
+  function previewHtml(postBand, reelBand, postSrc, reelSrc) {
     const P = AD_BAND.post, R = AD_BAND.reel, cut = P.y - 16;   // the v3 photo frame ends 16px above the band
-    const postImg = sample.post ? '<img class="pv-src" src="' + esc(sample.post) + '" alt="" style="height:' + pct(1350, cut) + '">' : '<div class="pv-ph"></div>';
-    const reelImg = sample.reel ? '<img class="pv-src full" src="' + esc(sample.reel) + '" alt="">' : '<div class="pv-ph"></div>';
+    const ps = postSrc !== undefined ? postSrc : sample.post, rs = reelSrc !== undefined ? reelSrc : sample.reel;
+    const postImg = ps ? '<img class="pv-src" src="' + esc(ps) + '" alt="" style="height:' + pct(1350, cut) + '">' : '<div class="pv-ph"></div>';
+    const reelImg = rs ? '<img class="pv-src full" src="' + esc(rs) + '" alt="">' : '<div class="pv-ph"></div>';
     return '<div class="pvs"><figure><figcaption class="lbl">' + esc(t('pvPost')) + '</figcaption><div class="pv post">'
       + '<div class="pv-top" style="height:' + pct(cut, 1350) + '">' + postImg + '</div>'
       + '<svg class="pv-edge" viewBox="0 0 1080 1350" preserveAspectRatio="none"><path d="M20 ' + (cut - 24) + ' V' + cut + ' H44 A24 24 0 0 1 20 ' + (cut - 24) + 'Z M1060 ' + (cut - 24) + ' V' + cut + ' H1036 A24 24 0 0 0 1060 ' + (cut - 24) + 'Z" fill="#a50e15"/><path d="M22.5 ' + (cut - 60) + ' V' + (cut - 24) + ' A21.5 21.5 0 0 0 44 ' + (cut - 2.5) + ' H1036 A21.5 21.5 0 0 0 1057.5 ' + (cut - 24) + ' V' + (cut - 60) + '" fill="none" stroke="#fff" stroke-width="5"/></svg>'
@@ -109,6 +110,51 @@ export function adsModule(ctx) {
     const firstOk = async (urls) => { for (const u of urls.filter(Boolean)) { if (await loadImg(u, false).then(() => true, () => false)) return u; } return ''; };
     [sample.post, sample.reel] = await Promise.all([firstOk((p || []).flatMap((x) => [x.frame_url, x.story?.image_url])), firstOk((r || []).map((x) => x.poster))]);
   }
+
+
+  // ---------------------------------------------------------------- resilient images (ads records)
+  // A static frame URL carries the post's rev + updated_at, so right after a re-render (e.g. an ad footer was added) the URL in
+  // Supabase can point at a frame the site has not exported yet (404). Every frame that loads is remembered per post (Cache API);
+  // if the current URL 404s, the last remembered poster / reel frame of that post is shown instead. Last resort: the story photo.
+  const FRAME_CACHE = 'att-ads-frames-v1';
+  const cacheKey = (k) => location.origin + '/__att_ads_cache__/' + k;
+  async function fetchImageBlob(u) {
+    try { const r = await fetch(u, { mode: 'cors', cache: 'no-cache' }); if (!r.ok) return null; const b = await r.blob();
+      if (b.size < 1500 || !/^image\//.test(b.type || 'image/')) return null;
+      const dim = await createImageBitmap(b).then((m) => { const w = m.width; m.close(); return w; }, () => 0);
+      return dim >= 600 ? b : null; // deferred exports can serve a small "being prepared" placeholder: treat as missing
+    } catch { return null; }
+  }
+  async function remember(k, blob) { try { const c = await caches.open(FRAME_CACHE); await c.put(cacheKey(k), new Response(blob, { headers: { 'content-type': blob.type || 'image/jpeg' } })); } catch { /* no Cache API */ } }
+  async function recall(k) { try { const c = await caches.open(FRAME_CACHE); const r = await c.match(cacheKey(k)); return r ? await r.blob() : null; } catch { return null; } }
+  /** First usable image among urls, then remembered copies by key, then the story photo. Returns an object URL / URL or ''. */
+  async function resolveImage(urls, keys, photo) {
+    for (const u of urls.filter(Boolean)) { const b = await fetchImageBlob(u); if (b) { for (const k of keys) remember(k, b); return { src: URL.createObjectURL(b), poster: true }; } }
+    // the current URL is not on the site (not exported yet, or an old path): use the render this deploy does contain for the same post
+    for (const k of keys) { const d = await deployedFrame(k); if (!d) continue; const b = await fetchImageBlob(d); if (b) { remember(k, b); return { src: URL.createObjectURL(b), poster: true }; } }
+    for (const k of keys) { const b = await recall(k); if (b) return { src: URL.createObjectURL(b), poster: true }; }
+    if (photo) { const b = await fetchImageBlob(photo); if (b) return { src: URL.createObjectURL(b), poster: false }; }
+    return { src: '', poster: false };
+  }
+  // frames/index.json (written by the static export): { kalavad: { <post id>: { p: '<poster file>', r: '<reel frame file>' } }, jasdan: {...} }
+  let frameIndex = null;
+  async function deployedFrame(k) {
+    const m = /^(post|rframe)-(\d+)$/.exec(k); if (!m) return '';
+    if (!frameIndex) frameIndex = fetch(new URL('../../frames/index.json', location.href).href, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {}), () => ({}));
+    const idx = await frameIndex; const e = idx?.kalavad?.[m[2]] || idx?.jasdan?.[m[2]]; const f = e && (m[1] === 'post' ? e.p : e.r);
+    return f ? new URL('../../frames/kalavad/' + f, location.href).href : '';
+  }
+  // no reel frame of any placed post is reachable: build a 9:16 reel frame from the placed post poster (headline area + photo), the reel band is overlaid by the preview
+  async function posterAsReel(res) {
+    try {
+      if (!res?.src) return '';
+      const img = await loadImg(res.src, false); const c = document.createElement('canvas'); c.width = 1080; c.height = 1920; const g = c.getContext('2d');
+      g.fillStyle = '#a50e15'; g.fillRect(0, 0, 1080, 1920);
+      if (res.poster) { g.drawImage(img, 0, 0, 1080, 1164, 0, 285, 1080, 1164); } else { const k = Math.max(1080 / img.width, 1920 / img.height); g.drawImage(img, (1080 - img.width * k) / 2, (1920 - img.height * k) / 2, img.width * k, img.height * k); }
+      const b = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.9)); return b ? URL.createObjectURL(b) : '';
+    } catch { return ''; }
+  }
+  const reelFrameOf = (u) => (u && /\/frames\/(?:(?:kalavad|jasdan)\/)?\\d+-\\d+-[a-z0-9]+-v\\d+\\.jpg$/.test(u) ? u.replace(/\\.jpg$/, '-reel.jpg') : '');
 
   // ---------------------------------------------------------------- data
   async function fetchAll() {
@@ -184,21 +230,34 @@ export function adsModule(ctx) {
     const postIds = (pl || []).filter((p) => p.kind === 'post').map((p) => p.post_id || Number(p.target));
     const tags = (pl || []).filter((p) => p.kind === 'reel').map((p) => p.target);
     const [{ data: posts }, { data: reels }] = await Promise.all([
-      postIds.length ? sb.from('posts').select('id, headline, frame_url, status, story:stories(image_url)').in('id', postIds) : Promise.resolve({ data: [] }),
+      postIds.length ? sb.from('posts').select('id, headline, frame_url, reel_frame_url, status, story:stories(image_url)').in('id', postIds) : Promise.resolve({ data: [] }),
       tags.length ? sb.from('reels').select('tag, poster, url, title').in('tag', tags) : Promise.resolve({ data: [] }), loadSamples()]);
     if (!live()) return;
     const pm = Object.fromEntries((posts || []).map((p) => [String(p.id), p])), rm = Object.fromEntries((reels || []).map((r) => [r.tag, r]));
     const s = stateOf(c), ed = can.edit();
     const row = (p) => {
       const post = p.kind === 'post' ? pm[String(p.post_id || p.target)] : null, reel = p.kind === 'reel' ? rm[p.target] : null;
-      const th = post?.frame_url || reel?.poster || p.thumb_url || '';
       const label = p.kind === 'post' ? (post ? '#' + post.id + ' · ' + post.headline : '#' + p.target) : (reel?.title || p.target);
       const href = p.kind === 'reel' && reel?.url ? reel.url : '';
-      return '<tr class="st-row ' + esc(p.status) + '"><td><div class="adthumb ' + p.kind + '">' + (th ? '<img src="' + esc(th) + '"' + (post?.story?.image_url && post.story.image_url !== th ? ' data-fb="' + esc(post.story.image_url) + '"' : '') + ' alt="" loading="lazy">' : '<i class="nothumb"></i>') + '</div></td>'
-        + '<td><span class="chip ad-kind">' + esc(p.kind === 'post' ? t('posts') : t('reels')) + '</span></td><td class="gu adlbl">' + (href ? '<a class="link" href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(label) + '</a>' : '<span data-post="' + esc(p.kind === 'post' ? (p.post_id || p.target) : '') + '">' + esc(label) + '</span>') + '</td>'
+      const pid = p.kind === 'post' ? String(p.post_id || p.target) : '';
+      return '<tr class="st-row ' + esc(p.status) + '"><td><div class="adthumb ' + p.kind + '" data-thumb="' + esc(p.id) + '"><i class="nothumb"></i></div></td>'
+        + '<td><span class="chip ad-kind">' + esc(p.kind === 'post' ? t('posts') : t('reels')) + '</span></td><td class="gu adlbl">' + (href ? '<a class="link" href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(label) + '</a>' : '<span data-post="' + esc(pid) + '">' + esc(label) + '</span>') + '</td>'
         + '<td><span class="chip ad-ps ad-' + esc(p.status) + '">' + esc(t(p.status)) + '</span>' + (p.note ? '<small class="muted"> ' + esc(p.note) + '</small>' : '') + '</td>'
         + '<td class="mono small">v' + esc(p.creative_rev) + '</td><td class="mono small">' + esc(fmt(p.placed_at)) + '</td></tr>';
     };
+    // "How it looks": this campaign's own placed posts (editor-promoted first), not an unrelated sample.
+    const placedPosts = (pl || []).filter((p) => p.kind === 'post' && p.status !== 'released').map((p) => ({ p, post: pm[String(p.post_id || p.target)] })).filter((x) => x.post);
+    placedPosts.sort((a, b) => (/promotion included/.test(b.p.note || '') ? 1 : 0) - (/promotion included/.test(a.p.note || '') ? 1 : 0));
+    const placedReels = (pl || []).filter((p) => p.kind === 'reel' && p.status !== 'released');
+    await loadSamples();
+    const [pvPostRes, pvReelRes] = await Promise.all([
+      resolveImage(placedPosts.map((x) => x.post.frame_url), placedPosts.map((x) => 'post-' + x.post.id), placedPosts[0]?.post.story?.image_url),
+      resolveImage([...placedReels.map((p) => rm[p.target]?.poster || p.thumb_url), ...placedPosts.map((x) => x.post.reel_frame_url || reelFrameOf(x.post.frame_url))],
+        [...placedReels.map((p) => 'reel-' + p.target), ...placedPosts.map((x) => 'rframe-' + x.post.id)], ''),
+    ]);
+    const pvPost = pvPostRes.src || sample.post || '';
+    const pvReel = pvReelRes.src || (placedPosts.length ? await posterAsReel(pvPostRes) : '') || sample.reel || '';
+    if (!live()) return;
     v.innerHTML = '<div class="ads"><a class="link ad-back" href="#/ads">← ' + esc(t('back')) + '</a>'
       + '<section class="panel brk adhero"><div class="adhero-poster"><img src="' + esc(c.poster_url) + '" alt=""></div><div class="adhero-b">'
       + '<div class="adcard-chips">' + (c.is_demo ? '<span class="chip ad-demo">DEMO</span>' : '') + stChip(s) + '<span class="chip">' + esc(t('dates')) + ': ' + esc(dateRange(c)) + '</span><span class="chip">' + esc(t('creative')) + ' v' + c.creative_rev + '</span></div>'
@@ -210,7 +269,17 @@ export function adsModule(ctx) {
       + '<p class="muted small">' + esc(t('futureOnly')) + '</p></div></section>'
       + '<div class="grid2 adrec"><section class="panel"><div class="ph"><h3><small>01</small>' + esc(t('placements')) + ' <em class="mono muted">' + (pl || []).length + '</em></h3></div>'
       + ((pl || []).length ? '<div class="tblwrap"><table class="tbl adtbl"><thead><tr><th></th><th></th><th>' + esc(t('item')) + '</th><th>' + esc(t('status')) + '</th><th>' + esc(t('creative')) + '</th><th>' + esc(t('when')) + '</th></tr></thead><tbody>' + pl.map(row).join('') + '</tbody></table></div>' : '<div class="empty">' + esc(t('noPlacements')) + '</div>')
-      + '</section><section class="panel"><div class="ph"><h3><small>02</small>' + esc(L() === 'gu' ? 'આ રીતે દેખાશે' : 'How it looks') + '</h3></div>' + previewHtml(c.band_post_url, c.band_reel_url) + '</section></div></div>';
+      + '</section><section class="panel"><div class="ph"><h3><small>02</small>' + esc(L() === 'gu' ? 'આ રીતે દેખાશે' : 'How it looks') + '</h3></div>' + previewHtml(c.band_post_url, c.band_reel_url, pvPost, pvReel) + '</section></div></div>';
+    // thumbnails: current frame -> remembered copy -> story photo (posts) / stored reel poster (reels)
+    (pl || []).forEach(async (p) => {
+      const box = $('[data-thumb="' + p.id + '"]', v); if (!box) return;
+      let src = '';
+      if (p.kind === 'post') { const post = pm[String(p.post_id || p.target)]; const pid = String(p.post_id || p.target);
+        src = (await resolveImage([post?.frame_url, p.thumb_url], ['post-' + pid], post?.story?.image_url)).src;
+      } else { const reel = rm[p.target]; src = (await resolveImage([reel?.poster, p.thumb_url], ['reel-' + p.target], '')).src; }
+      if (!box.isConnected) return;
+      box.innerHTML = src ? '<img src="' + esc(src) + '" alt="">' : '<i class="nothumb"></i>';
+    });
     bindRowActions(v, cs);
     $('#ad-edit', v)?.addEventListener('click', () => openForm(c));
     $('#ad-img', v)?.addEventListener('click', () => openForm(c, true));

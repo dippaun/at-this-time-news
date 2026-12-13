@@ -134,6 +134,21 @@ for (const f of fs.readdirSync('public')) if (f !== 'fonts') fs.cpSync(path.join
 write('.nojekyll', '');
 const stories = [...pages].filter((p) => p.startsWith('/story/')).length;
 // stateAt = changed.at of the pipeline state this build was made from; deferred = frames still to render. The workflow's export job reads both from the LIVE build.json to decide whether a new deploy is needed.
+// Frame index for the admin Ads page: which poster / reel frame of each post this deploy actually contains, so the admin can
+// fall back to the deployed render when a post's current frame URL (rev + updated_at) is not exported yet or uses an old path.
+{
+  const idx = {};
+  for (const brand of ['kalavad', 'jasdan']) {
+    const dir = path.join(OUT, 'frames', brand); const m = {};
+    if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) {
+      const mm = f.match(/^(\d+)-(\d+)-[a-z0-9]+-v\d+(-reel)?\.jpg$/); if (!mm || placeholders.has(`/frames/${brand}/${f}`) || placeholders.has(`/frames/${f}`)) continue;
+      if (fs.statSync(path.join(dir, f)).size < 1500) continue;
+      (m[mm[1]] ||= {})[mm[3] ? 'r' : 'p'] = f;
+    }
+    idx[brand] = m;
+  }
+  write('frames/index.json', JSON.stringify(idx));
+}
 write('build.json', JSON.stringify({ builtAt: new Date().toISOString(), pages: pages.size, stories, assets: ok, stateAt: Number(process.env.STATE_AT || 0), deferred: deferred.size }));
 // Build-time image guard: nothing the admin panel or the portals reference may be missing from the site.
 if (manifest) {
