@@ -77,7 +77,7 @@ async function commonsForSubject(it: any, text: string, subj: (typeof SUBJECTS)[
     });
     if (!ok.length) return null;
     for (let k = 0; k < Math.min(8, ok.length); k++) {
-      const p = ok[(it.id + k) % ok.length]; const ii = p.imageinfo[0];
+      const p = ok[k % ok.length]; const ii = p.imageinfo[0]; // best search matches first (the top hits are the plain subject photos)
       let f = await ensureMedia(ii.thumburl || ii.url, '');
       if (!f && ii.url && ii.thumburl && ii.url !== ii.thumburl) f = await ensureMedia(ii.url, ''); // thumbnail host hiccup: the original file
       if (!f && ii.thumburl) { await new Promise((r) => setTimeout(r, 1500)); f = await ensureMedia(ii.thumburl, ''); }

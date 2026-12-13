@@ -36,6 +36,8 @@ export const SUBJECTS: [RegExp, string, RegExp, boolean][] = [
 ];
 
 const ARCHIVAL_TITLE = /archiv|historic|\b(1[6-9]\d\d|20[0-1]\d)\b|vintage|sepia|black[- ]and[- ]white|black & white|\bb&w\b|old photo|syedna|sayedna|saifuddin|rasme|darbar of|coronation|postcard|circa|statue|sculpture|monument|building shaped/i;
+/** Commons photos that show the subject but carry someone else's brand / product packaging as the main foreground (fertiliser sacks etc.). */
+const BRANDED_TITLE = /Nandyal District \(83638\)|Nandyal District \(46660\)|Nandyal District \(54401\)|Nandyal District \(11333\)/i;
 const HISTORY_STORY = /ઇતિહાસ|ઈતિહાસ|ઐતિહાસિક|જૂનો ફોટો|જૂની તસવીર|history|historic|heritage|archive|સ્મૃતિ|શતાબ્દી|centenary/i;
 
 export const commonsTitle = (prompt?: string | null) => { const m = String(prompt || '').match(/^commons:\s*([^|]+)/i); return m ? m[1].trim() : ''; };
@@ -51,6 +53,7 @@ export function storySubjects(text: string) {
 export function commonsRelevance(storyText: string, title: string): string {
   if (!title) return '';
   if (ARCHIVAL_TITLE.test(title) && !HISTORY_STORY.test(storyText)) return `archival photo (${title.slice(0, 60)})`;
+  if (BRANDED_TITLE.test(title)) return `photo with another brand's packaging (${title.slice(0, 60)})`;
   const subs = storySubjects(storyText);
   if (!subs.length) return '';
   if (subs.some((s) => s[2].test(title))) return '';
