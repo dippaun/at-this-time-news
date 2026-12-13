@@ -11,6 +11,7 @@ export type Rate = { commodity: string; min: number; max: number };
 export type CapInput = {
   title: string; text: string; focus?: string; place?: string; handle?: string; location?: string;
   rates?: Rate[]; ratesDate?: string; yard?: string; seed?: number; publisher?: string;
+  avoid?: string[]; variant?: number; // previous outputs the model must not repeat; click counter (fresh variant per click)
 };
 export type Mode = 'generate' | 'expand' | 'shorter' | 'formal' | 'hashtags' | 'translate';
 
@@ -137,7 +138,7 @@ const SCHEMA_TAGS = { type: 'OBJECT', required: ['hashtags'], properties: { hash
 const SCHEMA_EN = { type: 'OBJECT', required: ['english'], properties: { english: { type: 'STRING' } } };
 
 const RULES = `HARD RULES
-1. FACTS ONLY: use exclusively facts written in the SOURCE TEXT / HEADLINE below. Never invent or guess numbers, names, places, dates, causes, quotes, outcomes or "impact". If something is not in the source, leave it out. If the source is thin, write LESS (fewer, shorter paragraphs) rather than padding.
+1. FACTS ONLY: use exclusively facts written in the SOURCE TEXT / HEADLINE below. Never invent or guess numbers, names, places, dates, causes, quotes, outcomes or "impact". If something is not in the source, leave it out. Never pad with invented facts. When a task asks for a longer caption and the source is thin, add length ONLY by structure (paragraph breaks, key points, a short intro/closing line that restates the known facts in other words, neutral questions to the reader) and by rephrasing - never by new facts. Do not claim popularity, success, discussion, records, quality grades or reactions of people unless the source says so.
 2. Every number, name, place and date you write must appear in the source exactly as given (Gujarati digits may stay Gujarati or be written as normal digits). No quotation marks unless the exact words are in the source.
 3. NEVER mention, credit or hint at the news source, newspaper, channel, website, publisher, reporter agency, "via", "according to", "as reported" or any URL.
 4. Language: Gujarati (ગુજરાતી script) only, with English only for hashtags and widely used English words. Never use Hindi/Devanagari or any other Indian script.
@@ -155,16 +156,22 @@ export function buildPrompt(mode: Mode, i: CapInput, current = ''): { prompt: st
     thin: 'The source is thin. hook: ONE line starting with a fitting emoji; body: 1-2 short paragraphs restating ONLY the known facts (do not pad); points: 2-3 bullets of the known facts; hashtags: 15-18.',
   }[rich];
   const head = `You write Instagram captions for "At This Time", a local news page for Kalavad (Jamnagar, Gujarat). Audience: Kalavad people, farmers and families. Output a JSON object only.\n\n${RULES}\n${agri}\n\n${ctx}\n`;
-  if (mode === 'hashtags') return { prompt: `${head}\nTASK: Give 20-25 relevant hashtags (at least 8 in Gujarati script, the rest English, no spaces, each starting with #) for this story: place (Kalavad, Jamnagar), topic, and reach tags. Do not use the news source or any outlet name. JSON: {"hashtags": [...]}`, schema: SCHEMA_TAGS };
-  if (mode === 'translate') return { prompt: `You translate Gujarati news headlines into natural, concise English (max 16 words) without adding facts, names or numbers that are not in the Gujarati text. Do not mention any news outlet.\nGujarati heading: ${i.title}\nJSON: {"english": "..."}`, schema: SCHEMA_EN };
-  const cur = current ? `\nCURRENT CAPTION (for reference; keep it faithful to the SOURCE TEXT):\n"""\n${current.slice(0, 3500)}\n"""\n` : '';
+  const avoid = (i.avoid || []).filter(Boolean).slice(-3);
+  const v = Math.abs(Number(i.variant || 0));
+  const noRepeat = avoid.length ? `\nDO NOT REPEAT: the editor already saw the outputs below. Write a clearly DIFFERENT version: a new hook, different wording and sentence order, a different structure. Do not copy sentences from them.\n${avoid.map((a, k) => `--- previous output ${k + 1} ---\n${a.slice(0, 2500)}\n`).join('\n')}\n` : '';
+  const angles = ['open with the place and what happened', 'open with the most striking detail of the story', 'open with a question to the reader about the story (no new facts)', 'open with who it matters to (only as the source supports)', 'open with a short scene-setting line built only from the known facts'];
+  const variation = mode === 'formal' ? `\nVARIATION #${v + 1}: use a different formal headline style and paragraph order than before.\n` : `\nVARIATION #${v + 1}: ${angles[v % angles.length]}.\n`;
+  if (mode === 'hashtags') return { prompt: `${head}\nTASK: Give 20-25 relevant hashtags (at least 8 in Gujarati script, the rest English, no spaces, each starting with #) for this story: place (Kalavad, Jamnagar), topic, and reach tags. Do not use the news source or any outlet name.${current ? `\nCURRENT HASHTAGS: ${current.slice(0, 800)}\nReturn a DIFFERENT mix: keep the brand/place tags, replace at least half of the other tags with other relevant ones (topic synonyms, Gujarati-script variants, related local tags).` : ''}${avoid.length ? `\nALREADY USED SETS (make a new mix unlike these):\n${avoid.join('\n').slice(0, 2000)}` : ''}\nJSON: {"hashtags": [...]}`, schema: SCHEMA_TAGS };
+  if (mode === 'translate') return { prompt: `You translate Gujarati news headlines into natural, concise English (max 16 words) without adding facts, names or numbers that are not in the Gujarati text. Do not mention any news outlet.\nGujarati heading: ${i.title}\n${avoid.length ? `Previous translations (give a different natural wording, e.g. another headline style, without changing the meaning):\n${avoid.join('\n')}\n` : ''}JSON: {"english": "..."}`, schema: SCHEMA_EN };
+  const cur = current ? `\nCURRENT CAPTION (the text in the editor now; rewrite it as the task says, stay faithful to the SOURCE TEXT):\n"""\n${current.slice(0, 3500)}\n"""\n` : '';
+  const thinNote = rich === 'thin' ? ' The source is thin: use ONLY the known facts; get the requested length from structure and rephrasing, never from new facts.' : '';
   const task: Record<string, string> = {
-    generate: `TASK: Write the caption parts. ${shape}`,
-    expand: `TASK: EXPAND the current caption with more detail drawn ONLY from the source text (more facts, context, local impact if supported). ${rich === 'thin' ? 'The source is thin so add little or nothing new; never pad.' : 'Aim for 4-5 fuller paragraphs and 5-7 key points.'} hashtags: 18-25. hook starts with an emoji.`,
-    shorter: 'TASK: Rewrite the current caption SHORTER and punchier: hook (emoji) + max 2 short paragraphs + 3 key points + 12-15 hashtags. Keep only the most important facts.',
-    formal: `TASK: Rewrite the caption in a formal, neutral newsroom tone (no slang, minimal emojis: only the hook may have one, bullets start plainly). Keep every fact faithful to the source. ${shape}`,
+    generate: `TASK: Write a DETAILED, well-structured caption. hook: ONE scroll-stopping line starting with a fitting emoji; body: ${rich === 'rich' ? '4-5' : '3-4'} paragraphs, each with a clear role: (1) what happened, (2) where / who, (3) the details the source gives, (4) a closing line for local readers that adds no new facts; points: ${rich === 'rich' ? '4-6' : '3-5'} bullets with the key facts; hashtags: 18-25 (at least 8 in Gujarati script).${thinNote}`,
+    expand: `TASK: EXPAND: write a LONGER and more structured caption than the CURRENT CAPTION. hook: ONE line starting with a fitting emoji; body: 4-5 paragraphs organised as: what happened, where and who, the details from the source, why it matters locally (only if supported), a closing line; points: 5-7 bullets (key facts, each phrased differently from the paragraphs); hashtags: 20-25. It must be clearly longer than the current caption.${thinNote}`,
+    shorter: 'TASK: Make it SHORT. The result must be clearly shorter than the CURRENT CAPTION (aim for about half its length). hook: ONE short line (emoji allowed); body: exactly ONE short paragraph of 1-2 sentences with the single most important fact; points: none (empty array); hashtags: at most 10. Do not copy the current caption.',
+    formal: `TASK: Rewrite in a formal NEWSROOM tone: neutral, factual, third-person news-report Gujarati as a newspaper would print it; no slang, no casual phrases, no emojis anywhere (not even in the hook), no exclamation marks, no questions to the reader; hook is a plain formal headline line. Keep every fact faithful to the source. body: 2-3 paragraphs; points: 3-4 plain bullets; hashtags: 15-20. The tone must be clearly different from the current caption.`,
   };
-  return { prompt: `${head}${cur}\n${task[mode] || task.generate}\nJSON: {"hook": "...", "body": ["para1", "para2", ...], "points": ["...", ...], "hashtags": ["#...", ...]}`, schema: SCHEMA_PARTS };
+  return { prompt: `${head}${cur}${noRepeat}${variation}\n${task[mode] || task.generate}\nJSON: {"hook": "...", "body": ["para1", "para2", ...], "points": ["...", ...], "hashtags": ["#...", ...]}`, schema: SCHEMA_PARTS };
 }
 
 // ---------- Gemini ----------
@@ -219,9 +226,59 @@ export function sanitizeParts(raw: any, i: CapInput, o: { headline?: string } = 
 export function wantsMandi(i: CapInput) { return !!(i.rates && i.rates.length) && /(યાર્ડ|એપીએમસી|મંડી|બજાર ભાવ|બજારભાવ|જણસી|કપાસ|મગફળી|જીરું|ઘઉં|apmc|mandi|market yard)/i.test(`${i.title} ${(i.text || '').slice(0, 800)}`); }
 
 export function finish(parts: CaptionParts, i: CapInput): Built {
-  parts.cta = defaultCta(i.handle, i.seed || 0);
+  parts.cta = parts.cta || defaultCta(i.handle, i.variant ?? i.seed ?? 0);
   const caption = composeCaption(parts, { rates: i.rates, ratesDate: i.ratesDate, yard: i.yard, location: i.location, handle: i.handle, seed: i.seed, withMandi: wantsMandi(i) });
   return { parts, caption, notes: [] };
+}
+
+
+// ---------- source selection ----------
+const JUNK = /^\s*(તમને ગમતા વીડિયો|enjoy the videos and music you love|your description\s*$|divyabhaskar\s*$)/i;
+/** Pick the real story text: scraped bodies are sometimes platform boilerplate (a YouTube default description, the outlet name, only hashtags).
+ *  Then the story title / summary carry the facts, so they are used instead. Always include title + summary when the body is thin. */
+export function pickSource(p: { body?: string | null; excerpt?: string | null; title?: string | null; summary?: string | null; headline?: string | null }): string {
+  const clean = (x: any) => cleanSource(String(x || '').trim());
+  const useful = (x: string) => !!x && !JUNK.test(x) && x.replace(/#[^\s#]+/g, '').replace(/\.\.\./g, '').trim().length >= 25;
+  let body = clean(p.body), ex = clean(p.excerpt);
+  if (!useful(body)) body = '';
+  if (!useful(ex)) ex = '';
+  let text = body.length >= ex.length ? body : ex;
+  const extra = [clean(p.title), clean(p.summary)].filter((x) => x && !text.includes(x));
+  if (len(text) < 350) text = [text, ...extra].filter(Boolean).join('\n');
+  if (!text) text = [clean(p.headline), clean(p.summary)].filter(Boolean).join('\n');
+  return text.trim();
+}
+
+/** Word-overlap similarity of the prose part of two captions (hashtags ignored), 0..1. */
+export function similarity(a: string, b: string): number {
+  const words = (s: string) => new Set(parseCaption(s).text.replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 1));
+  const A = words(a), Bs = words(b);
+  if (!A.size || !Bs.size) return 0;
+  let n = 0; for (const w of A) if (Bs.has(w)) n++;
+  return n / Math.min(A.size, Bs.size);
+}
+const EMOJI = /[\p{Extended_Pictographic}\uFE0F\u200D]/gu;
+const FORMAL_CTAS = (h: string) => [
+  `કાલાવડના તાજા સમાચાર માટે ${h} ને ફોલો કરો.\nતમારો અભિપ્રાય કોમેન્ટ વિભાગમાં જણાવો. સમાચાર શેર કરો.`,
+  `સ્થાનિક સમાચારની નિયમિત માહિતી માટે ${h} સાથે જોડાયેલા રહો.\nઆ સમાચાર અંગેનો પ્રતિભાવ કોમેન્ટમાં આપો.`,
+];
+/** Mode-specific shaping after the fact guards: length/structure per button, tone, fresh CTA per click. */
+export function shapeForMode(parts: CaptionParts, mode: Mode, i: CapInput): CaptionParts {
+  const v = Math.abs(Number(i.variant ?? i.seed ?? 0));
+  const p: CaptionParts = { ...parts, body: [...parts.body], points: [...parts.points], hashtags: [...parts.hashtags] };
+  if (mode === 'shorter') {
+    p.body = p.body.slice(0, 1);
+    if (p.body[0] && len(p.body[0]) > 260) { const cut = [...p.body[0]].slice(0, 260).join(''); const m = cut.search(/[।.!?][^।.!?]*$/); p.body[0] = (m > 60 ? cut.slice(0, m + 1) : cut.replace(/\s+\S*$/, '')).trim(); }
+    p.points = p.points.slice(0, 2).map((x) => ([...x].length > 90 ? [...x].slice(0, 90).join('').replace(/\s+\S*$/, '') + '…' : x));
+    if (p.points.length && len(p.body.join('')) > 160) p.points = [];
+    p.hashtags = p.hashtags.slice(0, 10);
+  } else if (mode === 'formal') {
+    const strip = (s: string) => s.replace(EMOJI, '').replace(/!+/g, '.').replace(/\s{2,}/g, ' ').trim();
+    p.hook = strip(p.hook); p.body = p.body.map(strip); p.points = p.points.map(strip);
+    p.cta = FORMAL_CTAS(i.handle || DEFAULT_HANDLE)[v % 2];
+  }
+  if (!p.cta) p.cta = defaultCta(i.handle, v);
+  return p;
 }
 
 /** Thin-source fallback: no AI, only what the story already says. */

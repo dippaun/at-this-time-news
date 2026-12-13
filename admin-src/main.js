@@ -575,14 +575,15 @@ async function callAI(body) {
   return j;
 }
 function bindAI(id, p, paintCap) {
-  const box = $('#ai'); if (!box) return; const cap = $('#capbox'), tags = $('input[name=hashtags]'), st = $('#ai-s'), head = $('textarea[name=headline]'); let busy = false, prev = null;
+  const box = $('#ai'); if (!box) return; const cap = $('#capbox'), tags = $('input[name=hashtags]'), st = $('#ai-s'), head = $('textarea[name=headline]'); let busy = false, prev = null; const hist = {}; const clicks = {}; // per-mode history of AI outputs (sent back as 'do not repeat') + click counter (fresh variant each click)
   const say = (html, cls = '') => { st.hidden = !html; st.className = `ai-s ${cls}`; st.innerHTML = html; };
   const undo = () => { if (!prev) return; cap.value = prev.cap; tags.value = prev.tags; paintCap(); prev = null; say(''); };
   $$('[data-ai]', box).forEach((b) => b.addEventListener('click', async () => {
     if (busy) return; busy = true; const mode = b.dataset.ai; $$('[data-ai]', box).forEach((x) => (x.disabled = true)); b.classList.add('busy'); cap.classList.add('shimmer');
     say(`<span class="ai-spin"></span> ${esc(t('aiWorking'))}`);
     try {
-      const j = await callAI({ post_id: id, mode, caption: cap.value, heading: head.value });
+      const j = await callAI({ post_id: id, mode, caption: cap.value, heading: head.value, variant: (clicks[mode] = (clicks[mode] || 0) + 1) - 1, avoid: (hist[mode] || []).slice(-3) });
+      (hist[mode] ||= []).push(mode === 'translate' ? String(j.english || '') : mode === 'hashtags' ? (j.hashtags || []).join(' ') : String(j.caption || '')); hist[mode] = hist[mode].slice(-3);
       if (mode === 'translate') {
         say(`<b class="en" id="ai-en"></b><i class="caret"></i>`, 'ok'); const en = $('#ai-en');
         for (const w of String(j.english).match(/\S+\s*/g) || []) { en.textContent += w; await new Promise((r) => setTimeout(r, 70)); }
@@ -594,7 +595,7 @@ function bindAI(id, p, paintCap) {
         await typeInto(cap, j.caption, (_txt, live) => { paintCap(); const m = $('#mcap'); if (m && live) { m.insertAdjacentHTML('beforeend', '<i class="caret"></i>'); m.scrollTop = m.scrollHeight; } });
         if (j.hashtags?.length) await typeInto(tags, j.hashtags.join(' '), null, { minMs: 500, maxMs: 1200 });
         paintCap(); cap.dispatchEvent(new Event('input', { bubbles: true })); $('#mcap')?.classList.remove('flash'); void $('#mcap')?.offsetWidth; $('#mcap')?.classList.add('flash');
-        say(`<span>✓ ${esc(j.thin ? t('aiThin') : t('aiDone'))} · ${j.chars}/2200${j.model ? ` · ${esc(j.model)}` : ''}</span> <button type="button" class="btn sm" data-undo>${esc(t('aiUndo'))}</button>`, 'ok');
+        say(`<span>✓ ${esc(t('aiDone'))} · ${j.chars}/2200${j.model ? ` · ${esc(j.model)}` : ''}</span> <button type="button" class="btn sm" data-undo>${esc(t('aiUndo'))}</button>`, 'ok');
         $('[data-undo]', st)?.addEventListener('click', undo);
       }
     } catch (e) {

@@ -2,6 +2,8 @@
 // Auth: caller must send a signed-in user's JWT AND have role editor/admin in public.profiles (viewers: 403, no JWT: 401).
 // Reads the draft + its full source text from the DB, calls Gemini with the key stored in Supabase Vault (never in the browser, never returned/logged),
 // rate-limits per user, writes an audit row and returns text only. Saving is done by the editor through normal RLS-protected updates.
+// Each button (mode) has its own task; every click sends a variant counter + the previous outputs of that mode ("do not repeat") and uses a
+// fresh temperature, so repeated clicks give a new variant. Results are never cached.
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import postgres from 'npm:postgres@3.4.5';
 import * as C from './core.ts';
@@ -16,11 +18,13 @@ const cors = (o: string | null) => ({
   'access-control-allow-methods': 'POST, OPTIONS', vary: 'origin',
 });
 const MODES = ['generate', 'expand', 'shorter', 'formal', 'hashtags', 'translate'];
-const LIMITS = { perMinute: 5, perHour: 40, globalPerMinute: 10 }; // per user / all users (the pipeline shares the same free Gemini quota)
+const LIMITS = { perMinute: 8, perHour: 60, globalPerMinute: 14 }; // per user / all users (the pipeline shares the same free Gemini quota)
+// expand / detailed: try the stronger flash models first, fall back to flash-lite (free-tier quota is per model)
+const STRONG = ['gemini-3.5-flash', 'gemini-flash-latest', ...C.MODELS];
 
 Deno.serve(async (req) => {
   const h = cors(req.headers.get('origin'));
-  const json = (b: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(b), { status, headers: { ...h, ...extra, 'content-type': 'application/json' } });
+  const json = (b: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(b), { status, headers: { ...h, ...extra, 'content-type': 'application/json', 'cache-control': 'no-store' } });
   if (req.method === 'OPTIONS') return new Response('ok', { headers: h });
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
 
@@ -36,9 +40,10 @@ Deno.serve(async (req) => {
   const mode = String(b.mode || 'generate');
   const postId = Number(b.post_id);
   if (!MODES.includes(mode) || !Number.isInteger(postId)) return json({ error: 'bad request' }, 400);
+  const variant = Math.abs(Math.floor(Number(b.variant) || 0)) % 1000;
+  const avoid: string[] = (Array.isArray(b.avoid) ? b.avoid : []).map((x: unknown) => String(x || '').slice(0, 3000)).filter(Boolean).slice(-3);
 
   // ---- rate limit (per user + global) ----
-  // check + insert in one transaction under a per-user advisory lock, so parallel requests cannot slip past the limit
   const rl = await sql.begin(async (tx: any) => {
     await tx`select pg_advisory_xact_lock(hashtext(${'caption-ai:' + u.user.id}))`;
     const [r] = await tx`select
@@ -62,23 +67,30 @@ Deno.serve(async (req) => {
     if (!p) return json({ error: 'post not found' }, 404);
     const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`;
     const key = kv?.k as string | undefined;
-    const text = C.cleanSource(String((p.body && p.body.length > (p.excerpt || '').length ? p.body : p.excerpt) || '').trim());
+    const text = C.pickSource({ body: p.body, excerpt: p.excerpt, title: p.title, summary: p.summary, headline: p.headline });
     const [brand] = await sql`select value from public.app_settings where key = 'brand'`;
     const rows = await sql`select commodity, min_price as min, max_price as max, date::text as date from public.mandi_rates
       where yard like '%કાલાવડ%' and date = (select max(date) from public.mandi_rates where yard like '%કાલાવડ%') order by max_price desc`;
     const inp: C.CapInput = {
       title: p.title || p.headline, text, focus: p.focus || '', place: p.place || p.location || 'કાલાવડ', publisher: p.publisher || '',
-      handle: brand?.value?.handle || '@at_this_time_kalavad', location: '📍 કાલાવડ, જામનગર', yard: 'કાલાવડ યાર્ડ', seed: postId,
+      handle: brand?.value?.handle || '@at_this_time_kalavad', location: '📍 કાલાવડ, જામનગર', yard: 'કાલાવડ યાર્ડ', seed: postId, avoid, variant,
       rates: mode === 'shorter' ? [] : rows.map((r: any) => ({ commodity: r.commodity, min: Number(r.min), max: Number(r.max) })), ratesDate: rows[0]?.date,
     };
     const audit = (extra: Record<string, unknown> = {}) => sql`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details)
-      values (${u.user.id}, ${me.email}, 'caption.ai', 'post', ${String(postId)}, ${sql.json({ mode, ...extra } as any)})`.catch(() => {});
+      values (${u.user.id}, ${me.email}, 'caption.ai', 'post', ${String(postId)}, ${sql.json({ mode, variant, ...extra } as any)})`.catch(() => {});
+    const temp = (base: number, attempt: number) => Math.min(1.3, base + 0.15 * ((variant + attempt) % 4));
+    const strong = mode === 'expand' || mode === 'generate';
+    if (!key) return json({ error: 'ai_not_configured' }, 503);
 
     if (mode === 'translate') {
-      if (!key) return json({ error: 'ai_not_configured' }, 503);
-      const { prompt, schema } = C.buildPrompt('translate', { ...inp, title: String(b.heading || p.headline || '').slice(0, 300) });
-      const { json: r, model } = await C.geminiJson({ key, prompt, schema, temperature: 0.2, maxTokens: 400 });
-      const english = C.scrubText(String(r.english || '').replace(/\s+/g, ' ').trim(), p.publisher || '');
+      const prev = avoid.map((x) => x.trim().toLowerCase());
+      let english = '', model = '';
+      for (let a = 0; a < 2; a++) {
+        const { prompt, schema } = C.buildPrompt('translate', { ...inp, title: String(b.heading || p.headline || '').slice(0, 300), avoid: a ? [...avoid, english] : avoid, variant: variant + a });
+        const r = await C.geminiJson({ key, prompt, schema, temperature: temp(0.5, a), maxTokens: 400 });
+        english = C.scrubText(String(r.json.english || '').replace(/\s+/g, ' ').trim(), p.publisher || ''); model = r.model;
+        if (!prev.includes(english.toLowerCase())) break;
+      }
       if (!english) return json({ error: 'empty' }, 502);
       await audit({ model });
       return json({ mode, english, model });
@@ -86,30 +98,56 @@ Deno.serve(async (req) => {
 
     const current = String(b.caption || p.caption || '').slice(0, 4000);
     if (mode === 'hashtags') {
-      if (!key) return json({ error: 'ai_not_configured' }, 503);
-      const { prompt, schema } = C.buildPrompt('hashtags', inp);
-      const { json: r, model } = await C.geminiJson({ key, prompt, schema, temperature: 0.4, maxTokens: 900 });
-      const tags = C.buildHashtags(Array.isArray(r.hashtags) ? r.hashtags : [], { focus: inp.focus, publisher: inp.publisher });
       const cur = C.parseCaption(current);
-      const caption = [cur.text, tags.join(' ')].filter(Boolean).join('\n\n');
+      const curSet = new Set(cur.tags.map((t) => t.toLowerCase()));
+      const seenSets = avoid.map((x) => new Set((x.match(/#[^\s#]+/g) || []).map((t) => t.toLowerCase())));
+      let tags: string[] = [], model = '';
+      for (let a = 0; a < 2; a++) {
+        const { prompt, schema } = C.buildPrompt('hashtags', { ...inp, variant: variant + a }, cur.tags.join(' '));
+        const r = await C.geminiJson({ key, prompt, schema, temperature: temp(0.9, a), maxTokens: 900 });
+        model = r.model;
+        const model_tags: string[] = Array.isArray(r.json.hashtags) ? r.json.hashtags : [];
+        // rotate the model's list by the click counter so the filler order differs per click
+        const rot = model_tags.length ? [...model_tags.slice((variant + a) % model_tags.length), ...model_tags.slice(0, (variant + a) % model_tags.length)] : [];
+        tags = C.buildHashtags(rot, { focus: inp.focus, publisher: inp.publisher });
+        const set = new Set(tags.map((t) => t.toLowerCase()));
+        const overlap = (o: Set<string>) => (o.size ? [...set].filter((t) => o.has(t)).length / Math.max(set.size, o.size) : 0);
+        if (overlap(curSet) < 0.8 && seenSets.every((o) => overlap(o) < 0.85)) break;
+      }
+      const caption = [cur.text, tags.join(' ')].filter(Boolean).join('\n\n'); // only the hashtags change
       await audit({ model, n: tags.length });
       return json({ mode, hashtags: tags, caption, chars: C.len(caption), model });
     }
 
     // generate / expand / shorter / formal
-    if (text.length < 120 && mode !== 'shorter') {
+    if (text.length < 60 && mode !== 'shorter') {
       const b2 = C.thinCaption(inp, p.headline, p.summary || '');
       await audit({ thin: true });
       return json({ mode, caption: b2.caption, parts: b2.parts, hashtags: b2.parts.hashtags, chars: C.len(b2.caption), thin: true, note: 'source_too_thin' });
     }
-    if (!key) return json({ error: 'ai_not_configured' }, 503);
-    const { prompt, schema } = C.buildPrompt(mode as C.Mode, inp, mode === 'generate' ? '' : current);
-    const { json: raw, model } = await C.geminiJson({ key, prompt, schema, maxTokens: 3500 });
-    const sp = C.sanitizeParts(raw, inp, { headline: p.headline });
-    if (!sp || !sp.parts.body.length) return json({ error: 'ai_empty', message: 'AI returned nothing usable; try again' }, 502);
-    const built = C.finish(sp.parts, inp);
-    await audit({ model, chars: C.len(built.caption), dropped: sp.notes.length });
-    return json({ mode, caption: built.caption, parts: built.parts, hashtags: built.parts.hashtags, chars: C.len(built.caption), model, dropped: sp.notes.length, thin: C.richness(text) === 'thin' });
+    const curLen = C.len(current);
+    let best: { caption: string; parts: C.CaptionParts; model: string; dropped: number; score: number } | null = null;
+    let extraAvoid = [...avoid];
+    for (let a = 0; a < 3; a++) {
+      const { prompt, schema } = C.buildPrompt(mode as C.Mode, { ...inp, avoid: extraAvoid, variant: variant + a }, mode === 'generate' && !current ? '' : current);
+      const { json: raw, model } = await C.geminiJson({ key, prompt, schema, maxTokens: 3500, temperature: temp(0.8, a), models: strong ? STRONG : undefined });
+      const sp = C.sanitizeParts(raw, inp, { headline: p.headline });
+      if (!sp || !sp.parts.body.length) continue;
+      const shaped = C.shapeForMode(sp.parts, mode as C.Mode, { ...inp, variant: variant + a });
+      const built = C.finish(shaped, inp);
+      const n = C.len(built.caption);
+      // acceptance: different from the current caption and earlier outputs of this mode; shorter really shorter; expand really longer
+      const sims = [current, ...avoid].filter(Boolean).map((x) => C.similarity(built.caption, x));
+      const tooSimilar = mode !== 'generate' && sims.some((x) => x > 0.8);
+      const lenBad = (mode === 'shorter' && curLen > 0 && n > curLen * 0.8) || ((mode === 'expand') && curLen > 0 && n < curLen * 1.15);
+      const score = (tooSimilar ? 0 : 2) + (lenBad ? 0 : 1) + (mode === 'expand' ? n / 5000 : mode === 'shorter' ? -n / 5000 : 0);
+      if (!best || score > best.score) best = { caption: built.caption, parts: built.parts, model, dropped: sp.notes.length, score };
+      if (!tooSimilar && !lenBad) break;
+      extraAvoid = [...extraAvoid, built.caption].slice(-3);
+    }
+    if (!best) return json({ error: 'ai_empty', message: 'AI returned nothing usable; try again' }, 502);
+    await audit({ model: best.model, chars: C.len(best.caption), dropped: best.dropped });
+    return json({ mode, caption: best.caption, parts: best.parts, hashtags: best.parts.hashtags, chars: C.len(best.caption), model: best.model, dropped: best.dropped, thin: C.richness(text) === 'thin', variant });
   } catch (e) {
     const st = (e as any)?.status || 0;
     console.error('caption-ai error', String((e as Error).message).slice(0, 200));
