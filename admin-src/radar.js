@@ -21,6 +21,7 @@ function loadLeaflet() {
     const s = document.createElement('script'); s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; s.onload = () => res(window.L); s.onerror = rej; document.head.appendChild(s);
   }));
 }
+const plain = (h) => { const d = document.createElement('div'); d.innerHTML = String(h || '').replace(/<[^>]*>?/g, ' '); return (d.textContent || '').replace(/\s+/g, ' ').trim(); };
 const COLORS = { place_new: '#16a34a', place_closed: '#dc2626', place_reopened: '#0ea5e9', place_trending: '#f59e0b', news: '#7c3aed', video: '#db2777', alert: '#b91c1c', official: '#0369a1' };
 
 export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
@@ -36,7 +37,7 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
   async function render(v) {
     const x = tx();
     const [{ data: run }, { data: vills }] = await Promise.all([
-      sb.from('local_radar_runs').select('id, started_at, finished_at, google_enabled, calls, counts').order('id', { ascending: false }).limit(1).maybeSingle(),
+      sb.from('local_radar_runs').select('id, started_at, finished_at, google_enabled, calls, counts').neq('trigger', 'official-watch').order('id', { ascending: false }).limit(1).maybeSingle(),
       sb.from('local_leads').select('village').not('village', 'is', null).limit(2000),
     ]);
     const villages = [...new Set((vills || []).map((r) => r.village))].sort();
@@ -84,7 +85,7 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
     const rv = (l.meta?.reviews || []).filter((r) => r.text).slice(0, 2);
     return '<div class="panel lead-card" data-lead="' + l.id + '"><div class="lc-top"><span class="chip" style="background:' + (COLORS[l.type] || '#555') + ';color:#fff">' + esc(x[l.type] || l.type) + '</span>' +
       '<span class="muted">' + esc(l.village || '') + ' · ' + esc(hm(l.detected_at)) + '</span><span class="chip">' + esc(x.score) + ' ' + l.score + '</span><span class="chip st-' + esc(l.status) + '">' + esc(x[l.status] || l.status) + '</span>' + (l.baseline ? '<span class="chip st-baseline">' + esc(x.baselineChip) + '</span>' : '') + '</div>' +
-      '<h4 class="lc-title">' + esc(l.title) + '</h4>' + (l.summary ? '<p class="muted lc-sum">' + esc(l.summary.slice(0, 280)) + '</p>' : '') +
+      '<h4 class="lc-title">' + esc(l.title) + '</h4>' + (l.summary ? '<p class="muted lc-sum">' + esc(plain(l.summary).slice(0, 280)) + '</p>' : '') +
       (rv.length ? '<div class="lc-rv"><small>' + esc(x.reviews) + ' (Google)</small>' + rv.map((r) => '<blockquote>“' + esc(r.text.slice(0, 200)) + '” <small>— ' + (r.author_uri ? '<a href="' + esc(r.author_uri) + '" target="_blank" rel="noopener">' + esc(r.author) + '</a>' : esc(r.author)) + ', ' + esc(r.when) + '</small></blockquote>').join('') + '</div>' : '') +
       '<div class="lc-act">' + (l.source_url ? '<a class="btn sm" href="' + esc(l.source_url) + '" target="_blank" rel="noopener">' + esc(x.source) + (l.source_name ? ': ' + esc(l.source_name) : '') + '</a>' : '') +
       (l.maps_url && l.maps_url !== l.source_url ? '<a class="btn sm" href="' + esc(l.maps_url) + '" target="_blank" rel="noopener">Google Maps</a>' : '') +

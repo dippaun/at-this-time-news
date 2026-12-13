@@ -14,6 +14,7 @@ function same(a: string, b: string) { if (a.length !== b.length) return false; l
 const arr = (x: unknown): any[] => (Array.isArray(x) ? x : []);
 const s = (x: unknown, n = 500) => String(x ?? '').slice(0, n);
 const num = (x: unknown) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Number(x));
+const plain = (h: unknown) => { let t = String(h ?? ''); for (let i = 0; i < 3 && /&(lt|amp|gt|quot|#)/.test(t); i++) t = t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); return t.replace(/<[^>]*>?/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim(); };
 const normTitle = (t: string) => t.toLowerCase().replace(/\s+-\s+[^-]{2,60}$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 140);
 
 // Notable categories (Places API New types) -> Gujarati label + newsworthiness boost
@@ -116,7 +117,7 @@ Deno.serve(async (req) => {
         const pub = n.published_at ? new Date(n.published_at) : null;
         const ageH = pub ? (Date.now() - pub.getTime()) / 36e5 : 999;
         const isVideo = n.kind === 'video';
-        leads.push({ type: isVideo ? 'video' : 'news', title, summary: s(n.summary, 600), place_name: null, village: s(n.village, 80) || 'Kalavad', category: isVideo ? 'youtube' : 'news',
+        leads.push({ type: isVideo ? 'video' : 'news', title, summary: s(plain(n.summary), 600), place_name: null, village: s(n.village, 80) || 'Kalavad', category: isVideo ? 'youtube' : 'news',
           lat: num(n.lat), lng: num(n.lng), maps_url: n.lat ? 'https://www.google.com/maps/search/?api=1&query=' + n.lat + ',' + n.lng : null,
           source_url: url, source_name: s(n.source_name, 120) || null, place_id: null, published_at: pub && !isNaN(pub.getTime()) ? pub.toISOString() : null,
           dedupe_key: (isVideo ? 'video:' : 'news:') + (await sha256(normTitle(title))).slice(0, 40),
@@ -124,7 +125,7 @@ Deno.serve(async (req) => {
       }
       for (const a of alerts) {
         const title = s(a.title, 300).trim(); if (!title) continue;
-        leads.push({ type: 'alert', title, summary: s(a.summary, 800), place_name: null, village: 'Kalavad', category: s(a.category, 60) || 'alert', lat: num(a.lat), lng: num(a.lng), maps_url: null,
+        leads.push({ type: 'alert', title, summary: s(plain(a.summary), 800), place_name: null, village: 'Kalavad', category: s(a.category, 60) || 'alert', lat: num(a.lat), lng: num(a.lng), maps_url: null,
           source_url: s(a.url, 1000) || null, source_name: s(a.source_name, 120) || null, place_id: null, published_at: a.published_at || null,
           dedupe_key: 'alert:' + (await sha256(s(a.id || title + (a.published_at || ''), 400))).slice(0, 40), score: 60 + (a.severe ? 20 : 0), meta: { severity: a.severity || null, expires: a.expires || null } });
       }
@@ -135,7 +136,7 @@ Deno.serve(async (req) => {
         const pub = o.published_at ? new Date(o.published_at) : null;
         const ageD = pub && !isNaN(pub.getTime()) ? (Date.now() - pub.getTime()) / 864e5 : 999;
         const inTitle = !!o.in_title;
-        leads.push({ type: 'official', title, summary: s(o.summary, 800), place_name: null, village: s(o.village, 80) || 'Kalavad', category: s(o.category, 60) || 'government',
+        leads.push({ type: 'official', title, summary: s(plain(o.summary), 800), place_name: null, village: s(o.village, 80) || 'Kalavad', category: s(o.category, 60) || 'government',
           lat: num(o.lat), lng: num(o.lng), maps_url: o.lat ? 'https://www.google.com/maps/search/?api=1&query=' + o.lat + ',' + o.lng : null,
           source_url: url, source_name: s(o.source_name, 120) || null, place_id: null, published_at: pub && !isNaN(pub.getTime()) ? pub.toISOString() : null,
           dedupe_key: 'official:' + (await sha256(url)).slice(0, 40),
