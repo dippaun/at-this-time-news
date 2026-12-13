@@ -37,15 +37,28 @@ function matchArea(text) {
 
 async function infoDept() {
   const base = 'https://gujaratinformation.gujarat.gov.in';
-  const page = await fetch(base + '/District-Releases', { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30000) });
-  const html = await page.text();
-  const cookies = (page.headers.getSetCookie?.() || []).map((c) => c.split(';')[0]).join('; ');
-  const token = (html.match(/name="AntiforgeryFieldname"[^>]*value="([^"]+)"/) || [])[1];
-  if (!page.ok || !token) throw new Error('District-Releases HTTP ' + page.status + (token ? '' : ' (no form token)'));
-  const body = new URLSearchParams({ DepartmentId: '', DistrictId: '17', date: '', date1: '', AntiforgeryFieldname: token, LanguageId: '2' });
-  const r = await fetch(base + '/BindPressReleasesGrid', { method: 'POST', headers: { 'user-agent': UA, 'content-type': 'application/x-www-form-urlencoded', 'x-requested-with': 'XMLHttpRequest', cookie: cookies }, body, signal: AbortSignal.timeout(60000) });
-  if (!r.ok) throw new Error('BindPressReleasesGrid HTTP ' + r.status);
-  const list = await r.json();
+  let list = null;
+  try { // direct first
+    const page = await fetch(base + '/District-Releases', { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(20000) });
+    const html = await page.text();
+    const cookies = (page.headers.getSetCookie?.() || []).map((c) => c.split(';')[0]).join('; ');
+    const token = (html.match(/name="AntiforgeryFieldname"[^>]*value="([^"]+)"/) || [])[1];
+    if (!page.ok || !token) throw new Error('District-Releases HTTP ' + page.status + (token ? '' : ' (no form token)'));
+    const body = new URLSearchParams({ DepartmentId: '', DistrictId: '17', date: '', date1: '', AntiforgeryFieldname: token, LanguageId: '2' });
+    const r = await fetch(base + '/BindPressReleasesGrid', { method: 'POST', headers: { 'user-agent': UA, 'content-type': 'application/x-www-form-urlencoded', 'x-requested-with': 'XMLHttpRequest', cookie: cookies }, body, signal: AbortSignal.timeout(60000) });
+    if (!r.ok) throw new Error('BindPressReleasesGrid HTTP ' + r.status);
+    list = await r.json();
+    status.info_dept_via = 'direct';
+  } catch (e) { // GitHub-hosted runners cannot connect to this government host: fetch through the local-radar Edge Function
+    status.info_dept_direct_error = String(e.cause?.code || e.message).slice(0, 60);
+    if (!SECRET) throw e;
+    const r = await fetch(FN, { method: 'POST', headers: { 'content-type': 'application/json', 'x-sync-secret': SECRET }, body: JSON.stringify({ action: 'fetch_official' }), signal: AbortSignal.timeout(120000) });
+    if (!r.ok) throw new Error('fetch_official HTTP ' + r.status);
+    const j = await r.json();
+    if (!j.ok) throw new Error('fetch_official source HTTP ' + j.page + '/' + j.grid);
+    list = j.items;
+    status.info_dept_via = 'edge';
+  }
   const out = [];
   for (const x of Array.isArray(list) ? list : []) {
     const title = decode(x.pressTitle);

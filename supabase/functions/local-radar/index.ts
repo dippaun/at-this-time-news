@@ -34,6 +34,21 @@ Deno.serve(async (req) => {
   if (!row || secret.length < 32 || !same(await sha256(secret), row.sha256)) return json({ error: 'unauthorized' }, 401);
   let body: any; try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
   try {
+    if (body.action === 'fetch_official') { // gujaratinformation.gujarat.gov.in times out from GitHub runners; the Edge Function fetches the public district releases instead
+      const base = 'https://gujaratinformation.gujarat.gov.in';
+      const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
+      const page = await fetch(base + '/District-Releases', { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30000) });
+      const html = await page.text();
+      const cookie = (page.headers.getSetCookie?.() || []).map((c: string) => c.split(';')[0]).join('; ');
+      const token = (html.match(/name="AntiforgeryFieldname"[^>]*value="([^"]+)"/) || [])[1] || '';
+      const form = new URLSearchParams({ DepartmentId: '', DistrictId: '17', date: '', date1: '', AntiforgeryFieldname: token, LanguageId: '2' });
+      const r = await fetch(base + '/BindPressReleasesGrid', { method: 'POST', headers: { 'user-agent': UA, 'content-type': 'application/x-www-form-urlencoded', 'x-requested-with': 'XMLHttpRequest', cookie }, body: form, signal: AbortSignal.timeout(60000) });
+      const list: any = await r.json().catch(() => []);
+      const items = (Array.isArray(list) ? list : []).slice(0, 400).map((x: any) => ({ id: x.id, departmentId: x.departmentId, districtId: x.districtId, languageId: x.languageId,
+        pressTitle: x.pressTitle, pressSubTitle: x.pressSubTitle, pressDesc: String(x.pressDesc || '').slice(0, 6000), pressReleaseDate: x.pressReleaseDate }));
+      return json({ ok: page.ok && r.ok, page: page.status, grid: r.status, items });
+    }
+
     if (body.action === 'plan') { // which areas already have a Google baseline and when they were last scanned (for the rotation)
       const scans = await sql`select area, last_scan_at, scans from public.local_area_scans`;
       return json({ scans });
