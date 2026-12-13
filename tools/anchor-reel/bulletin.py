@@ -362,6 +362,7 @@ def story_segment(r, kal, work):
     if not ok or len(got) < 0.75 * len(hw): kicker, hook = '', ''   # compose splits the headline itself
     return {'id': r['id'], 'headline': head[:90], 'tag': tag, 'location': place, 'accent': 'agri' if r['category'] == 'Agriculture' else 'news',
             'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': [[strip_platform(l['say']), l['quote']] for l in good if len(strip_platform(l['say'])) >= 12], 'checked': lines, 'kalavad_primary': kal,
+            'date_gu': date_gu(datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST)).split(' · ')[0] if r['published_at'] else '',
             'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
 
 PRIVATE = r'(\(\d{1,3}\)|રહે\.|ઉ\.વ\.|\S+ભાઈ\s+\S+ભાઈ|\S+બેન\s+\S+ભાઈ)'   # extractive lines must not name private persons (age / address / full names)
@@ -491,7 +492,7 @@ def seg_audio(name, lines, work, provider):
     # gap between parts is the story gap (build gap, 0.2 s). Sentence marks are moved by exactly what was cut.
     raw = os.path.join(work, f'{name}.raw.wav')
     sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', raw])
-    cuts = _squeeze_pauses(raw, os.path.join(work, f'{name}.sq.wav'))
+    cuts = _squeeze_pauses(raw, os.path.join(work, f'{name}.sq.wav'), sent_starts=[x['t'] for x in subs[1:]])
     def squeezed(t):
         r = 0.0
         for a, b in cuts:
@@ -502,11 +503,19 @@ def seg_audio(name, lines, work, provider):
     sh(['ffmpeg', '-v', 'error', '-y', '-i', os.path.join(work, f'{name}.sq.wav'), '-af', 'highpass=f=110,equalizer=f=3200:t=h:w=1800:g=2.5,alimiter=limit=0.95', '-ar', '24000', '-ac', '1', out])
     return out, 'edge'
 
-def _squeeze_pauses(src, dst, thr_db=-40.0, keep=None, lead=0.03, tail=0.04, hop=0.01, sr=24000):
-    """Cut pauses inside a voice part down to `keep` s (EDGE_PAUSE, default 0.13) and trim leading/trailing silence.
+def _squeeze_pauses(src, dst, thr_db=-40.0, keep=None, lead=0.03, tail=0.04, hop=0.01, sr=24000, sent_starts=()):
+    """Broadcast pause control inside a voice part (rate/pitch untouched): a pause that ends at a sentence boundary
+    (edge-tts SentenceBoundary) is cut to EDGE_PAUSE_SENTENCE (default 0.20 s), any other pause (comma / clause / '‖')
+    to EDGE_PAUSE_CLAUSE (default 0.08 s); the story break itself is the build gap (REEL_GAP, 0.8 s, where the sting plays).
+    EDGE_PAUSE=<s> restores the old uniform squeeze. Leading/trailing silence is trimmed.
     Returns the removed intervals [(start, end)] in seconds of the input, for remapping caption times."""
     import numpy as np
-    keep = float(os.environ.get('EDGE_PAUSE', '0.13')) if keep is None else keep
+    legacy = os.environ.get('EDGE_PAUSE')
+    if keep is None and legacy: keep = float(legacy)
+    p_cl = float(os.environ.get('EDGE_PAUSE_CLAUSE', '0.08')); p_se = float(os.environ.get('EDGE_PAUSE_SENTENCE', '0.20'))
+    def target(a, b):
+        if keep is not None: return keep
+        return p_se if any(a * hop - 0.15 <= t <= b * hop + 0.3 for t in sent_starts) else p_cl
     pcm = subprocess.run(['ffmpeg', '-v', 'error', '-i', src, '-f', 'f32le', '-ac', '1', '-ar', str(sr), '-'], capture_output=True, check=True).stdout
     x = np.frombuffer(pcm, np.float32)
     n = int(sr * hop); m = len(x) // n
@@ -523,7 +532,8 @@ def _squeeze_pauses(src, dst, thr_db=-40.0, keep=None, lead=0.03, tail=0.04, hop
         first, last = int(sf[0]), int(sf[-1]) + 1
         for a, b in runs:
             if a <= first or b >= last: continue
-            if (b - a) * hop > keep + 0.02: cuts.append((a * hop + keep, b * hop))
+            k_ = target(a, b)
+            if (b - a) * hop > k_ + 0.02: cuts.append((a * hop + 0.6 * k_, b * hop - 0.4 * k_))
         if first * hop > lead: cuts.append((0.0, first * hop - lead))
         if (m - last) * hop > tail: cuts.append((last * hop + tail, len(x) / sr))
     cuts.sort()
@@ -576,7 +586,7 @@ def sentence_times(path, lines):
 
 def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, bumper=3.6):
     t0 = time.time(); work = work or os.path.dirname(os.path.abspath(out)); os.makedirs(work, exist_ok=True)
-    if gap is None: gap = float(os.environ.get('REEL_GAP', '0.2'))   # silence between bulletin parts (stories)
+    if gap is None: gap = float(os.environ.get('REEL_GAP', '0.8'))   # story break between bulletin parts: the whoosh/sting + wipe play here
     meta = json.load(open(os.path.splitext(anchor_png)[0] + '.json'))
     kal = all(s.get('kalavad_primary') for s in job_stories)
     flow = os.environ.get('ANCHOR_FLOW', '1') != '0'   # news-anchor cadence: spoken transitions + per-line prosody + explicit pauses
@@ -589,8 +599,9 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, 
         sents, d, found = sentence_times(p, [l.lstrip('§').replace('‖', ' ').replace('  ', ' ') for l in lines])
         timeline.append({'name': name, 'start': t, 'dur': d, 'breaks_found': found, 'sentences': [{**s, 't': s['t'] + t} for s in sents]})
         parts.append(p); t += d + gap
+    t -= gap   # no break after the outro
     sil = os.path.join(work, 'gap.wav'); sh(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'anullsrc=r=24000:cl=mono', '-t', str(gap), sil])
-    lst = os.path.join(work, 'voice.txt'); open(lst, 'w').write(''.join(f"file '{os.path.abspath(x)}'\nfile '{os.path.abspath(sil)}'\n" for x in parts))
+    lst = os.path.join(work, 'voice.txt'); open(lst, 'w').write(''.join(f"file '{os.path.abspath(x)}'\n" + (f"file '{os.path.abspath(sil)}'\n" if j < len(parts) - 1 else '') for j, x in enumerate(parts)))
     voice = os.path.join(work, 'voice_full.wav'); sh(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-ar', '24000', '-ac', '1', voice])
     v16 = os.path.join(work, 'voice16.wav'); sh(['ffmpeg', '-v', 'error', '-y', '-i', voice, '-ar', '16000', '-ac', '1', v16])
     t1 = time.time()
@@ -611,21 +622,20 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, 
         t2 = time.time()
         sh([sys.executable, os.path.join(HERE, 'restore.py'), lips, talk, meta['landmarks']], env={**os.environ, 'BASE_IMAGE': os.path.abspath(anchor_png)})
         t3 = time.time()
-    # music bed + mix (speech-ducked, loudness normalised to -14 LUFS)
-    total = bumper + t + 1.5; music = os.path.join(work, 'music.wav')
-    stings = ','.join(f"{bumper + s['start']:.2f}" for s in timeline[1:-1])
-    sh([sys.executable, os.path.join(HERE, 'music.py'), music, f'{total:.2f}', stings, str(bumper)])
-    mix = os.path.join(work, 'mix.wav'); ms = int(bumper * 1000)
-    sh(['ffmpeg', '-v', 'error', '-y', '-i', voice, '-i', music, '-filter_complex',
-        f'[0:a]aresample=48000,adelay={ms}|{ms},apad,asplit=2[v][sc];[1:a]aresample=48000,volume=0.32[m];'
-        f'[m][sc]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=350[md];[v][md]amix=inputs=2:normalize=0:duration=longest,'
-        f'atrim=0:{total:.2f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000', '-ac', '2', mix])
+    # broadcast audio: rotating royalty-free news bed (assets/music, self-synthesised), sidechain-ducked ~18 dB under the voice,
+    # rising in the intro/outro; whoosh/metal sting at every story break; two-pass loudness normalisation to -14 LUFS / -1 dBTP
+    total = bumper + t + 1.5; mix = os.path.join(work, 'mix.wav')
+    stings = [round(bumper + s['start'] - float(os.environ.get('REEL_STING_LEAD', '0.7')), 3) for s in timeline[1:]]
+    mjob = {'voice': voice, 'out': mix, 'offset': bumper, 'total': round(total, 3), 'stings': stings,
+            'seed': '-'.join(str(s.get('id', s.get('headline', ''))) for s in job_stories) + date_gu(), 'work': work}
+    mj = os.path.join(work, 'music_job.json'); json.dump(mjob, open(mj, 'w'), ensure_ascii=False)
+    print(sh([sys.executable, os.path.join(HERE, 'music.py'), 'mix', mj]).strip()[-600:])
     seg_starts = [bumper + s['start'] for s in timeline]
     auto = [1.6, seg_starts[0] + 2.5] + [s + 4.0 for s in seg_starts[1:-1]] + [seg_starts[-1] + 2.5]
     job = {'style': os.environ.get('BULLETIN_STYLE', 'v3'),   # v3 = crimson poster (default), v2 = navy studio
            'date_gu': date_gu(), 'handle': '@at_this_time_kalavad', 'bumper_sec': bumper, 'timeline': timeline,
            'title': TITLE_K if kal else 'આજના મુખ્ય સમાચાર',
-           'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent')} for s in job_stories],
+           'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent', 'date_gu')} for s in job_stories],
            'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
            'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **({'matte_video': os.path.splitext(talk)[0] + '-matte.mp4'} if live else {}),
                       **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}, **({'framing': meta['framing']} if meta.get('framing') else {})},

@@ -33,6 +33,12 @@ Outputs are `<out>.mp4`, `<out>-still-*.jpg`, `<out>-contact.jpg` and `<out>-fac
 
 CI: run **Actions → anchor-reel** with `stories` set to explicit ids, or leave `stories` and `story_id` empty to get the auto daily bulletin. With a `tag`, the MP4 becomes the release asset `releases/download/<tag>/reel.mp4`. Every bulletin also replaces `releases/download/anchor-bulletin-latest/bulletin.mp4`, which is a fixed URL.
 
+## Broadcast style (default since reel-broadcast-style)
+Modelled on Gujarati TV news pacing. It uses none of any channel's audio or visuals. All of this is on by default, so scheduled runs and admin requests get it with no overrides:
+* **Pauses:** the voice is unchanged (Dhwani +22%, +8Hz). Pauses inside a part are cut by type: ~0.08 s at commas and clauses (`EDGE_PAUSE_CLAUSE`) and ~0.20 s at sentence ends (`EDGE_PAUSE_SENTENCE`, from edge-tts sentence boundaries). Story breaks are 0.8 s (`REEL_GAP`), and the sting and wipe play there. `EDGE_PAUSE=0.13 REEL_GAP=0.2` restores the old uniform squeeze.
+* **Music:** `music.py mix` plays one of 4 self-synthesised CC0 news beds (`assets/music`). The bed is picked by a hash of the story ids and the date, or by `REEL_MUSIC_BED=1..4`. It loops under the whole reel and is ducked about 18 dB under speech (`REEL_MUSIC_DUCK_DB`) and about 10 dB in gaps. It rises in the intro and the outro tail. It plays an intro hit, a whoosh/metal sting at every story break and an end button. The mix gets two-pass loudnorm to -14 LUFS, TP -1.5 dBFS (≤ -1 dBTP after AAC).
+* **Visuals (v3):** each story is cut into shots of about 4 s (`shot_sec`). Shots rotate through the story's photos and framings (push-in, pan L/R, fit-on-blur, detail push, pull-out). Every story break gets a yellow/red/blue/white band wipe with a logo flash. A slide-in lower third (blue headline block plus a yellow place · date sub-line) and a scrolling "તાજા સમાચાર" ticker of the other headlines and the handle sit right of the anchor, so she never covers them. The greeting is an animated headline rundown (story count plus numbered headlines), and the bumper adds a band sweep and an "N મુખ્ય સમાચાર" chip.
+
 ## Reporter v2 (default for bulletins)
 `REPORTER=v2` (default when `assets/presenter-v2/meta.json` exists; `REPORTER=v1` = old still portrait):
 * **Base:** `assets/presenter-v2/base.mp4`, a 10 s seamless idle loop of the same fictional presenter (generated footage, not a real person)

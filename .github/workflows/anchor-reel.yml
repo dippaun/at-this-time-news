@@ -36,7 +36,7 @@ jobs:
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
       REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
-      # Voice = first-reel voice gu-IN-DhwaniNeural, one call per part, +8Hz brighter; rate +22% and pauses squeezed to 0.13 s (story gap 0.2 s) for fast, fluent delivery. Never ElevenLabs/Gemini unless a repo variable asks for it.
+      # Voice = first-reel voice gu-IN-DhwaniNeural, one call per part, +8Hz brighter; rate +22%; broadcast pauses (0.08 s clause, 0.20 s sentence, 0.8 s story break with sting + wipe), CC0 news bed ducked under the voice, -14 LUFS (tools/anchor-reel/README.md 'Broadcast style'). Never ElevenLabs/Gemini unless a repo variable asks for it.
       TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'edge' }}
       EDGE_RATE: '+22%'
       EDGE_PITCH: '+8Hz'
