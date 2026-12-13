@@ -197,13 +197,17 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   const flags = JSON.stringify({ person: !!s.person, yard: s.yard || '', imagePrompt: s.imagePrompt || '', kicker: s.kicker || '', hook: s.hook || '', kh: s.headline, ...(rich ? { cap: rich.flag } : {}) });
   // Keyword-watch mentions are always DRAFTS: never auto-approved / auto-published.
   const status = !it.tag && ws.settings.autoApproveScore > 0 && s.score >= ws.settings.autoApproveScore ? 'approved' : 'pending';
-  const existing = d.prepare('SELECT id, rev FROM posts WHERE item_id=?').get(itemId) as any;
+  const existing = d.prepare('SELECT id, rev, flags FROM posts WHERE item_id=?').get(itemId) as any;
   let postId: number;
+  // A regeneration (e.g. the admin's "regenerate text") rewrites flags: keep the advertiser footer (flags.ad) of a placed post, otherwise the
+  // re-rendered poster loses its promotion footer until the next ads sync (and stays without it if that sync does not run).
+  let flagsOut = flags;
+  if (existing?.flags) { try { const prevAd = JSON.parse(existing.flags || '{}').ad; if (prevAd) flagsOut = JSON.stringify({ ...JSON.parse(flags), ad: prevAd }); } catch { /* keep new flags */ } }
   const caption = rich ? rich.caption : brandCaption(ws.settings, s.headline, tpl, it, s.score, tpl === 'mandi' && s.yard ? `${s.yard} બજાર ભાવ` : '');
   const tagsJson = JSON.stringify(rich ? rich.parts.hashtags : s.hashtags);
   if (existing) {
     d.prepare(`UPDATE posts SET headline=?, summary=?, caption=?, keywords=?, hashtags=?, category=?, focus=?, score=?, lang=?, summarizer=?, model=?, template=?, flags=?, rev=rev+1, updated_at=? WHERE id=?`)
-      .run(s.headline, s.summary, caption, JSON.stringify(s.keywords), tagsJson, s.category, it.focus, s.score, lang, s.summarizer, s.model || null, tpl, flags, now, existing.id);
+      .run(s.headline, s.summary, caption, JSON.stringify(s.keywords), tagsJson, s.category, it.focus, s.score, lang, s.summarizer, s.model || null, tpl, flagsOut, now, existing.id);
     postId = existing.id;
   } else {
     const r = d.prepare(`INSERT INTO posts (ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus, score, lang, template, status, summarizer, model, created_at, updated_at, flags, reporter)
