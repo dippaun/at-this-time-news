@@ -63,7 +63,8 @@ async function infoDept() {
   for (const x of Array.isArray(list) ? list : []) {
     const title = decode(x.pressTitle);
     const desc = decode(x.pressDesc) + ' ' + decode(x.pressSubTitle);
-    const mt = matchArea(title), md = mt || matchArea(desc);
+    // body-only matches count only when the body names Kalavad itself: village names inside district-wide lists are usually about other talukas
+    const mt = matchArea(title), mb = matchArea(desc), md = mt || (mb && mb.a.kind === 'town' ? mb : null);
     if (!md) continue;
     const released = x.pressReleaseDate ? new Date(x.pressReleaseDate + '+05:30') : null; // site times are IST
     out.push({ title, summary: desc.slice(0, 700), url: base + '/PressReleaseDetailsL/?id=' + x.id + '&DepId=' + (x.departmentId || 0) + '&DistrictId=' + (x.districtId || 17) + '&LanguageId=' + (x.languageId || 2),
@@ -122,7 +123,7 @@ async function main() {
   const uniq = official.filter((o) => !seen.has(o.url) && seen.add(o.url));
   console.log('official items matching Kalavad: ' + uniq.length + ' · sources ' + JSON.stringify(status));
   for (const o of uniq.slice(0, 8)) console.log('  - ' + (o.published_at || '').slice(0, 10) + ' | ' + o.village + ' | ' + (o.in_title ? 'title' : 'body') + ' | ' + o.title.slice(0, 110));
-  if (DRY) return;
+  if (DRY) { if (process.env.RADAR_OUT) fs.writeFileSync(process.env.RADAR_OUT, JSON.stringify(uniq)); return; }
   if (!SECRET) throw new Error('KALAVAD_SYNC_SECRET missing');
   const r = await fetch(FN, { method: 'POST', headers: { 'content-type': 'application/json', 'x-sync-secret': SECRET }, body: JSON.stringify({ action: 'ingest', trigger: 'official-watch', google_enabled: false, calls: {}, areas: [], places: [], news: [], alerts: [], official: uniq, note: 'official sources ' + JSON.stringify(status).slice(0, 300) }), signal: AbortSignal.timeout(120000) });
   const t = await r.text();
