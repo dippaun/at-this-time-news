@@ -361,11 +361,24 @@ def story_segment(r, kal, work):
         j += 1
     if not ok or len(got) < 0.75 * len(hw): kicker, hook = '', ''   # compose splits the headline itself
     return {'id': r['id'], 'headline': head[:90], 'tag': tag, 'location': place, 'accent': 'agri' if r['category'] == 'Agriculture' else 'news',
-            'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': [[l['say'], l['quote']] for l in good], 'checked': lines, 'kalavad_primary': kal,
+            'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': [[strip_platform(l['say']), l['quote']] for l in good if len(strip_platform(l['say'])) >= 12], 'checked': lines, 'kalavad_primary': kal,
             'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
 
 PRIVATE = r'(\(\d{1,3}\)|રહે\.|ઉ\.વ\.|\S+ભાઈ\s+\S+ભાઈ|\S+બેન\s+\S+ભાઈ)'   # extractive lines must not name private persons (age / address / full names)
 IDIOMS = r'(ફીફા|સૂરસૂરિયું|સુરસુરિયું|ઢાંકપીછોડો|ઘોર નિદ્રા|ભીનું સંકેલ|આંખ આડા કાન|\?\!|\!\?)'
+
+PLATFORM = re.compile(r'(summarized by ai|may make mistakes|check important info|\bnews\s*:|ai summary|read more|also read|see also)', re.I)
+def strip_platform(x):
+    """Drop platform boilerplate glued in front of a story sentence ('Summarized by AI; it may make mistakes.',
+    'Check important info Jamnagar News : ...'): keep only the text after the last such marker. Empty if nothing is left."""
+    x = x or ''
+    hits = list(PLATFORM.finditer(x))
+    if hits:
+        x = x[hits[-1].end():]
+        x = re.sub(r'^[\s:;,.-]+', '', x)
+    return x.strip()
+
+
 def spoken_clean(x):
     """Extractive lines are read aloud: drop a print dateline ('જામનગર: '), a leading connective and '..!' style punctuation."""
     x = re.sub(r'^[\u0A80-\u0AFF ]{2,20}\s*:\s*', '', x)
@@ -470,16 +483,58 @@ def seg_audio(name, lines, work, provider):
     # edge-tts, the way the very first anchor reel (Dec 4) was voiced: ONE call for the whole bulletin part, gu-IN-DhwaniNeural at +12%, so the
     # sentences flow with the engine's own natural punctuation pauses (no chopped per-sentence takes). A small pitch lift + a light treble shelf
     # makes the voice a little thinner / brighter (EDGE_PITCH, default +8Hz; 0 = original timbre).
-    rate = os.environ.get('EDGE_RATE', '+12%'); pitch = os.environ.get('EDGE_PITCH', '+8Hz')
+    rate = os.environ.get('EDGE_RATE', '+22%'); pitch = os.environ.get('EDGE_PITCH', '+8Hz')
     mp3 = os.path.join(work, f'{name}.mp3')
     subs = tts.edge(' '.join(re.sub(r'\s*‖\s*', ', ', x) for x in spoken), mp3, rate=rate, pitch=pitch)
-    # the engine pads its sentences with multi-second dead air: squeeze every silence longer than 0.6 s to 0.3 s, and move its sentence marks accordingly
-    lg = sh(['ffmpeg', '-hide_banner', '-i', mp3, '-af', 'silencedetect=noise=-38dB:d=0.4', '-f', 'null', '-'])
-    ivs = list(zip([float(x) for x in re.findall(r'silence_start: ([\d.]+)', lg)], [float(x) for x in re.findall(r'silence_end: ([\d.]+)', lg)]))
-    def squeezed(t): return t - sum(min(max(0.0, e - s - 0.28), max(0.0, t - s - 0.28)) for s, e in ivs if t > s + 0.28)
+    # Fast, fluent delivery: the engine leaves ~0.9 s of dead air at sentence ends and multi-second gaps at paragraph ends.
+    # Squeeze every pause longer than ~0.13 s down to 0.13 s and trim the lead-in / trailing silence of the part, so the only
+    # gap between parts is the story gap (build gap, 0.2 s). Sentence marks are moved by exactly what was cut.
+    raw = os.path.join(work, f'{name}.raw.wav')
+    sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', raw])
+    cuts = _squeeze_pauses(raw, os.path.join(work, f'{name}.sq.wav'))
+    def squeezed(t):
+        r = 0.0
+        for a, b in cuts:
+            if t >= b: r += b - a
+            elif t > a: r += t - a
+        return max(0.0, t - r)
     json.dump([{**x, 't': squeezed(x['t'])} for x in subs], open(os.path.join(work, f'{name}.subs.json'), 'w'), ensure_ascii=False)
-    sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-af', 'silenceremove=stop_periods=-1:stop_duration=0.4:stop_threshold=-38dB:stop_silence=0.28,highpass=f=110,equalizer=f=3200:t=h:w=1800:g=2.5,alimiter=limit=0.95', '-ar', '24000', '-ac', '1', out])
+    sh(['ffmpeg', '-v', 'error', '-y', '-i', os.path.join(work, f'{name}.sq.wav'), '-af', 'highpass=f=110,equalizer=f=3200:t=h:w=1800:g=2.5,alimiter=limit=0.95', '-ar', '24000', '-ac', '1', out])
     return out, 'edge'
+
+def _squeeze_pauses(src, dst, thr_db=-40.0, keep=None, lead=0.03, tail=0.04, hop=0.01, sr=24000):
+    """Cut pauses inside a voice part down to `keep` s (EDGE_PAUSE, default 0.13) and trim leading/trailing silence.
+    Returns the removed intervals [(start, end)] in seconds of the input, for remapping caption times."""
+    import numpy as np
+    keep = float(os.environ.get('EDGE_PAUSE', '0.13')) if keep is None else keep
+    pcm = subprocess.run(['ffmpeg', '-v', 'error', '-i', src, '-f', 'f32le', '-ac', '1', '-ar', str(sr), '-'], capture_output=True, check=True).stdout
+    x = np.frombuffer(pcm, np.float32)
+    n = int(sr * hop); m = len(x) // n
+    db = 20 * np.log10(np.sqrt((x[:m * n].reshape(m, n) ** 2).mean(1) + 1e-12))
+    low = db < thr_db
+    runs, st = [], None
+    for i, v in enumerate(low):
+        if v and st is None: st = i
+        if not v and st is not None: runs.append((st, i)); st = None
+    if st is not None: runs.append((st, m))
+    sf = np.where(~low)[0]
+    cuts = []
+    if len(sf):
+        first, last = int(sf[0]), int(sf[-1]) + 1
+        for a, b in runs:
+            if a <= first or b >= last: continue
+            if (b - a) * hop > keep + 0.02: cuts.append((a * hop + keep, b * hop))
+        if first * hop > lead: cuts.append((0.0, first * hop - lead))
+        if (m - last) * hop > tail: cuts.append((last * hop + tail, len(x) / sr))
+    cuts.sort()
+    parts, prev = [], 0
+    for a, b in cuts:
+        parts.append(x[prev:int(a * sr)]); prev = int(b * sr)
+    parts.append(x[prev:])
+    y = np.concatenate(parts) if parts else x
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ac', '1', '-ar', str(sr), '-i', '-', '-c:a', 'pcm_s16le', dst], input=y.astype(np.float32).tobytes(), check=True)
+    return cuts
+
 
 def voice_segments(segs, work):
     """One voice for the whole bulletin: Gemini for every segment, or (if any segment fails) edge-tts for all."""
@@ -519,8 +574,9 @@ def sentence_times(path, lines):
     starts = [0.0] + cuts; ends = cuts + [dur]
     return [{'t': a, 'd': b - a, 'text': l} for a, b, l in zip(starts, ends, lines)], dur, found
 
-def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=0.35, bumper=3.6):
+def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, bumper=3.6):
     t0 = time.time(); work = work or os.path.dirname(os.path.abspath(out)); os.makedirs(work, exist_ok=True)
+    if gap is None: gap = float(os.environ.get('REEL_GAP', '0.2'))   # silence between bulletin parts (stories)
     meta = json.load(open(os.path.splitext(anchor_png)[0] + '.json'))
     kal = all(s.get('kalavad_primary') for s in job_stories)
     flow = os.environ.get('ANCHOR_FLOW', '1') != '0'   # news-anchor cadence: spoken transitions + per-line prosody + explicit pauses

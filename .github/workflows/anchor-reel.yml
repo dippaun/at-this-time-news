@@ -36,9 +36,9 @@ jobs:
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
       REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
-      # Voice = the very first reel: edge-tts gu-IN-DhwaniNeural, +12% rate, one call per part (v5: +8Hz brighter, squeezed pauses). Never ElevenLabs/Gemini unless a repo variable asks for it.
+      # Voice = first-reel voice gu-IN-DhwaniNeural, one call per part, +8Hz brighter; rate +22% and pauses squeezed to 0.13 s (story gap 0.2 s) for fast, fluent delivery. Never ElevenLabs/Gemini unless a repo variable asks for it.
       TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'edge' }}
-      EDGE_RATE: '+12%'
+      EDGE_RATE: '+22%'
       EDGE_PITCH: '+8Hz'
       ANCHOR_FLOW: ${{ vars.REEL_ANCHOR_FLOW || '1' }}   # news-anchor cadence (transitions, per-line prosody, pauses); 0 = old flat read
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # optional script fallback (unset = Gemini, then extractive)
