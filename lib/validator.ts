@@ -14,8 +14,9 @@ import { db } from './db';
 import { MEDIA_DIR } from './media';
 import { photoGate, gateKindForSrc } from './photogate';
 import { cleanContext, aiRelevant, isGenericPrompt } from './imagegen';
+import { imageBasisProblem } from './relevance';
 
-export const VALIDATOR_VERSION = 2;
+export const VALIDATOR_VERSION = 3; // v3: Commons / archival photo relevance (photo with no basis in the story)
 export type Validation = { v: number; ok: boolean; reasons: string[]; detail: Record<string, string>; at: number; auto: true; override?: boolean; words?: number };
 export const REASONS = ['no_photo', 'no_body', 'promo', 'no_photo_basis', 'watermark'] as const;
 
@@ -90,6 +91,9 @@ export function validateStory(it: StoryIn, p: PostIn): Validation {
       const same = (db().prepare("SELECT COUNT(*) n FROM items WHERE image_url=? AND id<>? AND published_at > ?").get(img, it.id || 0, Date.now() - 7 * 86400e3) as any)?.n || 0;
       if (same < 3) realPhoto = true;
       if (same >= 3) add('no_photo_basis', `same photo already used on ${same} other stories`);
+      // v3: the photo must have a basis in THIS story (Commons title names the story's subject; no archival B&W photos on present-day news)
+      const basis = imageBasisProblem(it as any);
+      if (basis) { add('no_photo_basis', basis); realPhoto = false; }
     }
     const gk = gateKindForSrc(src);
     if (gk) { const g = photoGate(file, gk, { defer: true }); if (!g.ok && g.reason.startsWith('watermark')) add('watermark', g.reason.replace(/^watermark:?/, '')); }

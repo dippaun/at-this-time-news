@@ -17,6 +17,7 @@ import { fetchWithTimeout, sha, resolveGoogleNews } from './fetcher';
 import { readArticle } from './article';
 import { generateImage, batchPrompts, isGenericPrompt, cleanContext } from './imagegen';
 import { photoGate, gateKindForSrc, gateCounters } from './photogate';
+import { SUBJECTS, storySubjects, commonsRelevance, colourTone, storyIsHistorical, archivalPhoto, imageBasisProblem } from './relevance';
 import { validateDrafts } from './validator';
 import { renderImageCard } from './render';
 
@@ -38,12 +39,12 @@ async function ownPhoto(it: any): Promise<{ url: string; src: string } | null> {
   const tryUrl = async (u?: string | null, ref = '') => {
     if (!u || !/^https?:/.test(u) || /news\.google\./.test(u) || isYtThumb(u)) return null;
     const f = await ensureMedia(u, ref);
-    return f && photoGate(f, 'real').ok ? LOCAL_PREFIX + path.basename(f) : null;
+    return f && photoGate(f, 'real').ok && !archivalPhoto(f, `${it.headline || ''} ${it.title || ''}`) ? LOCAL_PREFIX + path.basename(f) : null;
   };
   let link: string = it.link || '';
   const first = (await tryUrl(it.image_url, link)) || (await tryUrl(it.image_orig, link));
   if (first) return { url: first, src: 'publisher' };
-  try { const m = it.media ? JSON.parse(it.media) : null; for (const u of m?.images || []) if (localOk(u) && photoGate(path.join(MEDIA_DIR, path.basename(u)), 'real').ok) return { url: u, src: 'publisher' }; } catch { /* none */ }
+  try { const m = it.media ? JSON.parse(it.media) : null; for (const u of m?.images || []) if (localOk(u) && photoGate(path.join(MEDIA_DIR, path.basename(u)), 'real').ok && !archivalPhoto(path.join(MEDIA_DIR, path.basename(u)), `${it.headline || ''} ${it.title || ''}`)) return { url: u, src: 'publisher' }; } catch { /* none */ }
   if (link.includes('news.google.com')) { const real = await resolveGoogleNews(link); if (real) { link = real; db().prepare('UPDATE items SET link=? WHERE id=?').run(real, it.id); } }
   if (!link || link.includes('news.google.com')) return null;
   const a = await readArticle(link);
@@ -52,24 +53,16 @@ async function ownPhoto(it: any): Promise<{ url: string; src: string } | null> {
 }
 
 // ---------- (c) Wikimedia Commons (free licences only; only when the story is genuinely about the subject) ----------
-const SUBJECTS: [RegExp, string, RegExp][] = [
-  [/કાલાવડ|kalavad|kalawad/i, 'Kalavad Gujarat', /kalavad|kalawad/i],
-  [/જામનગર|jamnagar/i, 'Jamnagar', /jamnagar/i],
-  [/યાર્ડ|apmc|એપીએમસી|હરાજી|mandi/i, 'APMC market yard Gujarat', /apmc|market yard|mandi|agricultural market/i],
-  [/કપાસ|cotton/i, 'cotton field India', /cotton/i],
-  [/મગફળી|groundnut|peanut/i, 'groundnut harvest India', /groundnut|peanut/i],
-  [/જીરું|જીરા|cumin|jeera/i, 'cumin seeds', /cumin|jeera/i],
-  [/ડુંગળી|onion/i, 'onions market India', /onion/i],
-  [/લસણ|garlic/i, 'garlic India', /garlic/i],
-  [/પોલીસ સ્ટેશન|police station/i, 'police station Gujarat', /police/i],
-  [/હાઇકોર્ટ|high court/i, 'Gujarat High Court', /high court/i],
-  [/રાજકોટ.*(રેલ|સ્ટેશન)|rajkot railway|rajkot junction/i, 'Rajkot Junction railway station', /rajkot/i],
-];
+// Subjects live in lib/relevance.ts (specific subjects such as crops are tried before place names).
 const BAD_TITLE = /map|flag|logo|symbol|diagram|chart|icon|emblem|stamp|coat of arms|seal|poster|signature|screenshot|pdf|cover|plan\b/i;
 const GOOD_LIC = /^(CC0|Public domain|PD[- ]|CC BY(-SA)?[ -]\d|CC BY(-SA)? \d|Attribution|GFDL|OGL)/i;
 async function commonsPhoto(it: any, text: string): Promise<{ url: string; credit: string } | null> {
-  const subj = SUBJECTS.find(([re]) => re.test(text));
-  if (!subj) return null;
+  const subs = storySubjects(text);
+  if (!subs.length) return null;
+  for (const subj of subs) { const r = await commonsForSubject(it, text, subj).catch(() => null); if (r) return r; }
+  return null;
+}
+async function commonsForSubject(it: any, text: string, subj: (typeof SUBJECTS)[number]): Promise<{ url: string; credit: string } | null> {
   try {
     const q = encodeURIComponent(`${subj[1]} filetype:bitmap`);
     const r = await fetchWithTimeout(`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=12&gsrsearch=${q}&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=1280`, 15000, { headers: { 'user-agent': UA, accept: 'application/json' } });
@@ -80,13 +73,13 @@ async function commonsPhoto(it: any, text: string): Promise<{ url: string; credi
     const ok = pages.filter((p) => {
       const ii = p.imageinfo?.[0]; if (!ii || ii.mime !== 'image/jpeg' || ii.width < 900 || ii.height < 520) return false;
       const lic = String(ii.extmetadata?.LicenseShortName?.value || ''); const title = String(p.title || '');
-      return GOOD_LIC.test(lic) && subj[2].test(title) && !BAD_TITLE.test(title) && !used.has(`commons: ${title}`);
+      return GOOD_LIC.test(lic) && subj[2].test(title) && !BAD_TITLE.test(title) && !commonsRelevance(text, title) && !used.has(`commons: ${title}`);
     });
     if (!ok.length) return null;
-    for (let k = 0; k < Math.min(3, ok.length); k++) {
+    for (let k = 0; k < Math.min(6, ok.length); k++) {
       const p = ok[(it.id + k) % ok.length]; const ii = p.imageinfo[0];
       const f = await ensureMedia(ii.thumburl || ii.url, '');
-      if (f && photoGate(f, 'real').ok) {
+      if (f && photoGate(f, 'real').ok && !(!storyIsHistorical(text) && colourTone(f)?.gray)) {
         const lic = String(ii.extmetadata?.LicenseShortName?.value || ''); const by = String(ii.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').trim().slice(0, 60);
         return { url: LOCAL_PREFIX + path.basename(f), credit: `commons: ${p.title}${by ? ` | ${by}` : ''} | ${lic}` };
       }
@@ -151,7 +144,10 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     const gateBad = have && !yt && !isCard && !!gk && Date.now() - Number(it.published_at || 0) < sweepDays * 86400e3
       && !photoGate(path.join(MEDIA_DIR, path.basename(it.image_url)), gk, { defer: true }).ok;
     if (gateBad) badRows.push(it);
-    if (have && !generic && !isCard && !yt && !gateBad) { res.ok++; continue; }
+    // relevance: a stored photo with no basis in the story (irrelevant / archival Commons photo, B&W archival photo) is replaced through the chain
+    const basisBad = have && !yt && !isCard && !!imageBasisProblem(it);
+    if (basisBad && !gateBad) badRows.push(it);
+    if (have && !generic && !isCard && !yt && !gateBad && !basisBad) { res.ok++; continue; }
     if (generic) res.generic++;
     // fast stages (a, b, c): cheap, retried at most every 12h for items that already have something
     if (Date.now() < deadline && (!have || retryGate(`imgfast:${it.id}`, 12))) {
@@ -160,10 +156,10 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
       const cm = await commonsPhoto(it, text).catch(() => null);
       if (cm) { setImage(it, cm.url, 'commons', cm.credit); res.fixedFast++; res.ok++; log(wsId, 'info', `Image (commons) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); continue; }
     }
-    if (!have || generic || isCard || yt || gateBad) todoAi.push({ it, have, generic, isCard, yt, gateBad });
+    if (!have || generic || isCard || yt || gateBad || basisBad) todoAi.push({ it, have, generic, isCard, yt, gateBad, basisBad });
   }
   // (d) story-specific AI images: missing first, then generic ones, then cards (upgrade), capped + throttled
-  const rank = (x: any) => (!x.have ? 0 : x.isCard ? 1 : x.yt || x.gateBad ? 1 : 2); // missing, then headline cards, then generic stock-scene images
+  const rank = (x: any) => (!x.have ? 0 : x.isCard ? 1 : x.yt || x.gateBad || x.basisBad ? 1 : 2); // missing, then headline cards, then generic stock-scene images
   todoAi.sort((a, b) => rank(a) - rank(b));
   const batch = todoAi.filter((x) => !x.have || retryGate(`imgai:${x.it.id}`, 6)).slice(0, aiCap);
   if (batch.length && Date.now() < deadline) {

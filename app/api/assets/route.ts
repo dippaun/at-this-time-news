@@ -48,10 +48,16 @@ export async function GET(req: Request) {
       main.push(frameUrl(p.id, p.rev, 'reel', p.updated_at, 'jasdan')); // story pages link the reel frame (posts 3183/3184/3205 returned 404 without it)
     }
   });
-  // The admin's "no news content" tab lists validator-rejected posts with their poster: export those (newest 200, post frame only) right after the live tiers.
+  // The admin's "no news content" tab lists validator-rejected posts, and editors open them in the same 2-slide preview:
+  // export their poster AND the detail card (s4) right after the live tiers, so the preview always shows both slides.
   try {
-    const nc = db().prepare("SELECT p.id, p.rev, p.updated_at FROM posts p JOIN items i ON i.id=p.item_id WHERE p.status='rejected' AND p.flags LIKE '%\"validation\"%' AND p.flags NOT LIKE '%\"override\":true%' AND i.processed != 3 ORDER BY p.id DESC LIMIT 200").all() as any[];
-    for (const p of nc) admin.push(frameUrl(p.id, p.rev, 'post', p.updated_at, 'kalavad'));
+    const nc = db().prepare("SELECT p.id, p.rev, p.updated_at FROM posts p JOIN items i ON i.id=p.item_id WHERE p.status='rejected' AND p.flags LIKE '%\"validation\"%' AND p.flags NOT LIKE '%\"override\":true%' AND i.processed != 3 ORDER BY p.id DESC LIMIT 400").all() as any[];
+    for (const p of nc) { admin.push(frameUrl(p.id, p.rev, 'post', p.updated_at, 'kalavad')); if (p.id < 5000000000) admin.push(frameUrl(p.id, p.rev, 's4', p.updated_at, 'kalavad')); }
+  } catch { /* optional */ }
+  // Every other rejected post the admin can still open (human rejects) gets its detail card too.
+  try {
+    const rj = db().prepare("SELECT p.id, p.rev, p.updated_at FROM posts p JOIN items i ON i.id=p.item_id WHERE p.status='rejected' AND NOT (p.flags LIKE '%\"validation\"%' AND p.flags NOT LIKE '%\"override\":true%') AND i.processed != 3 ORDER BY p.id DESC LIMIT 200").all() as any[];
+    for (const p of rj) { rest.push(frameUrl(p.id, p.rev, 'post', p.updated_at, 'kalavad')); if (p.id < 5000000000) rest.push(frameUrl(p.id, p.rev, 's4', p.updated_at, 'kalavad')); }
   } catch { /* optional */ }
   const frames = [...admin, ...main, ...rest];
   const priority = [...admin, ...main];
