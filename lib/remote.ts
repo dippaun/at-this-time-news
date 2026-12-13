@@ -10,6 +10,8 @@ import path from 'path';
 import { DATA_DIR, db, log, saveSettings, getWorkspace } from './db';
 import { DESIGN_V } from './site';
 import { applyMediaOverride, repairMediaOverrides } from './media-override';
+import { sha, normTitle } from './fetcher';
+import { classify } from './classify';
 
 const URL_ = process.env.SUPABASE_SYNC_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync';
 const SITE = (process.env.PUBLIC_SITE_URL || 'https://dippaun.github.io/at-this-time-news').replace(/\/$/, '');
@@ -62,6 +64,28 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
     ackSources.push({ id: s.id, version: s.admin_version });
   }
   for (const j of r.jobs || []) {
+    if (j.kind === 'lead_draft') { // admin "Google Location Traffic" tab -> Create draft: the lead enters the NORMAL pipeline as a keyword-watch item (always a draft, validator + image chain + photo gate apply)
+      const l = j.lead || {};
+      try {
+        if (!l.title || !(l.source_url || l.maps_url)) throw new Error('lead has no title or source');
+        const link = String(l.source_url || l.maps_url);
+        let item = d.prepare('SELECT id FROM items WHERE ws_id=? AND link_hash=?').get(wsId, sha(link)) as any;
+        if (!item) {
+          const c = classify(l.title, l.summary || '', 'general');
+          const info = d.prepare(`INSERT OR IGNORE INTO items (ws_id, source_id, link_hash, title_hash, title, link, description, publisher, image_url, lang, published_at, fetched_at, category, focus, priority, tag, via, kscore, kprimary)
+            VALUES (?,NULL,?,?,?,?,?,?,'',?,?,?,?,?,?,'kalavad','local-radar',60,1)`)
+            .run(wsId, sha(link), sha(normTitle(l.title) + ':lead' + l.id), l.title, link, l.summary || '', '', /[\u0A80-\u0AFF]/.test(l.title) ? 'gu' : 'en', l.published_at ? Date.parse(l.published_at) : Date.now(), Date.now(), c.category, c.focus, 40 + c.priority);
+          item = { id: Number(info.lastInsertRowid) };
+        }
+        if (!item?.id) throw new Error('could not queue the lead as a story');
+        await deps.createPostForItem(wsId, item.id);
+        const post = d.prepare('SELECT id, status FROM posts WHERE item_id=?').get(item.id) as any;
+        ackJobs.push({ id: j.id, ok: true, result: post ? `draft post #${post.id} (${post.status})` : 'story queued' });
+        log(wsId, 'info', `Admin panel job: lead #${l.id} -> ${post ? 'post #' + post.id : 'story'} (draft pipeline)`);
+        changed++;
+      } catch (e: any) { ackJobs.push({ id: j.id, ok: false, result: String(e.message).slice(0, 200) }); }
+      continue;
+    }
     const p = d.prepare('SELECT * FROM posts WHERE id=?').get(j.post_id) as any;
     if (!p) { ackJobs.push({ id: j.id, ok: false, result: 'post not found in pipeline' }); continue; }
     try {
