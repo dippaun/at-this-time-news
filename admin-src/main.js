@@ -114,7 +114,7 @@ async function mandiShare(el, o) { if (!el) return; try { const m = await import
 let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago }));   // select posts -> reel request
 let VAL = null; const val = () => (VAL ||= validationModule({ sb, esc, ic, toast, L: () => lang }));   // news validation analyzer (no-content tab)
 let AD = null; let PROMO = null; const promo = () => (PROMO ||= promoModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Include promotion (per-post ad)
-let RD = null; const radar = () => (RD ||= radarModule({ sb, $, $, esc, toast, ic, can, L: () => lang }));   // Google Location Traffic (local radar leads)
+let RD = null; const radar = () => (RD ||= radarModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Google Location Traffic (local radar leads)
 const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
 let LV = null; const lv = () => (LV ||= liveModule({ sb, $, $$, esc, ic, L: () => lang, timers: S.timers, onRefetch: () => refetchView() }));   // live-data bar: Refetch, last updated, no-news / scraper-down popup
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
