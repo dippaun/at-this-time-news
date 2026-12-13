@@ -330,4 +330,7 @@ jobs:
           left=0
           if [ -n "$T0" ]; then left=$(( 300 - ( $(date +%s) - T0 ) )); fi
           if [ "$left" -gt 0 ] && [ "$left" -le 300 ]; then sleep "$left"; fi
+          # Single loop: if another run was created in the last 4 minutes, a parallel chain is already covering the next pass - stop this one (keeps the cadence at ~5 min, never doubled).
+          recent=$(gh run list -R "${{ github.repository }}" -w pages.yml --json databaseId,createdAt -L 20 -q '[.[] | select(.databaseId != ${{ github.run_id }} and (now - (.createdAt|fromdateiso8601) < 240))] | length' || echo 0)
+          if [ "${recent:-0}" != "0" ]; then echo "another run was created in the last 4 min - not chaining (single loop)"; exit 0; fi
           gh workflow run pages.yml -R "${{ github.repository }}" --ref main -f light=1 && echo "queued next light pass"
