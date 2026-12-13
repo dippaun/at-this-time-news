@@ -113,24 +113,33 @@ Deno.serve(async (req) => {
           source_url: s(a.url, 1000) || null, source_name: s(a.source_name, 120) || null, place_id: null, published_at: a.published_at || null,
           dedupe_key: 'alert:' + (await sha256(s(a.id || title + (a.published_at || ''), 400))).slice(0, 40), score: 60 + (a.severe ? 20 : 0), meta: { severity: a.severity || null, expires: a.expires || null } });
       }
+      // bulk statements (one round trip each) - a row-by-row loop over ~800 places exceeds the Edge Function compute limit
+      const uniq = [...new Map(places.map((p) => [s(p.place_id, 200), p])).values()];
+      const prow = uniq.map((p) => ({ place_id: s(p.place_id, 200), area: s(p.area, 60), name: s(p.name, 200), primary_type: s(p.primary_type, 60) || null, types: arr(p.types).slice(0, 15),
+        business_status: s(p.business_status, 40) || null, rating: num(p.rating), user_rating_count: num(p.user_rating_count), lat: num(p.lat), lng: num(p.lng), address: s(p.address, 300), maps_uri: s(p.maps_uri, 500) }));
+      const lrow = leads.map((l) => ({ ...l, score: Math.max(0, Math.min(100, Math.round(l.score))), published_at: l.published_at || null, meta: l.meta || {} }));
       let created = 0; const byType: Record<string, number> = {}; const trendingLeads: any[] = [];
       await sql.begin(async (tx: any) => {
-        for (const p of places) {
-          const id = s(p.place_id, 200);
-          await tx`insert into public.local_place_snapshots (run_id, place_id, area, name, primary_type, business_status, rating, user_rating_count) values (${runId}, ${id}, ${s(p.area, 60)}, ${s(p.name, 200)}, ${s(p.primary_type, 60) || null}, ${s(p.business_status, 40) || null}, ${num(p.rating)}, ${num(p.user_rating_count)})`;
+        if (prow.length) {
+          await tx`insert into public.local_place_snapshots (run_id, place_id, area, name, primary_type, business_status, rating, user_rating_count)
+            select ${runId}, place_id, area, name, primary_type, business_status, rating, user_rating_count from jsonb_to_recordset(${tx.json(prow)}::jsonb)
+            as x(place_id text, area text, name text, primary_type text, business_status text, rating real, user_rating_count int)`;
           await tx`insert into public.local_places (place_id, name, primary_type, types, business_status, rating, user_rating_count, lat, lng, address, maps_uri, area, last_run)
-            values (${id}, ${s(p.name, 200)}, ${s(p.primary_type, 60) || null}, ${tx.json(arr(p.types).slice(0, 15))}, ${s(p.business_status, 40) || null}, ${num(p.rating)}, ${num(p.user_rating_count)}, ${num(p.lat)}, ${num(p.lng)}, ${s(p.address, 300)}, ${s(p.maps_uri, 500)}, ${s(p.area, 60)}, ${runId})
+            select place_id, name, primary_type, coalesce(types,'[]'), business_status, rating, user_rating_count, lat, lng, address, maps_uri, area, ${runId} from jsonb_to_recordset(${tx.json(prow)}::jsonb)
+            as x(place_id text, name text, primary_type text, types jsonb, business_status text, rating real, user_rating_count int, lat double precision, lng double precision, address text, maps_uri text, area text)
             on conflict (place_id) do update set name = excluded.name, primary_type = excluded.primary_type, types = excluded.types, business_status = excluded.business_status, rating = excluded.rating,
               user_rating_count = excluded.user_rating_count, lat = excluded.lat, lng = excluded.lng, address = excluded.address, maps_uri = excluded.maps_uri, last_seen_at = now(), last_run = excluded.last_run`;
         }
-        for (const a of areas) await tx`insert into public.local_area_scans (area) values (${a}) on conflict (area) do update set last_scan_at = now(), scans = public.local_area_scans.scans + 1`;
-        for (const l of leads) {
-          const r = await tx`insert into public.local_leads (type, title, summary, place_name, village, category, lat, lng, maps_url, source_url, source_name, place_id, published_at, score, dedupe_key, meta, run_id)
-            values (${l.type}, ${l.title}, ${l.summary}, ${l.place_name}, ${l.village}, ${l.category}, ${l.lat}, ${l.lng}, ${l.maps_url}, ${l.source_url}, ${l.source_name}, ${l.place_id}, ${l.published_at || null}, ${Math.max(0, Math.min(100, Math.round(l.score)))}, ${l.dedupe_key}, ${tx.json(l.meta || {})}, ${runId})
+        if (areas.length) await tx`insert into public.local_area_scans (area) select unnest(${areas}::text[]) on conflict (area) do update set last_scan_at = now(), scans = public.local_area_scans.scans + 1`;
+        if (lrow.length) {
+          const ins = await tx`insert into public.local_leads (type, title, summary, place_name, village, category, lat, lng, maps_url, source_url, source_name, place_id, published_at, score, dedupe_key, meta, run_id)
+            select type, title, summary, place_name, village, category, lat, lng, maps_url, source_url, source_name, place_id, published_at, score, dedupe_key, coalesce(meta,'{}'), ${runId}
+            from jsonb_to_recordset(${tx.json(lrow)}::jsonb) as x(type text, title text, summary text, place_name text, village text, category text, lat double precision, lng double precision, maps_url text, source_url text, source_name text, place_id text, published_at timestamptz, score int, dedupe_key text, meta jsonb)
             on conflict (dedupe_key) do nothing returning id, type, place_id`;
-          if (r.length) { created++; byType[l.type] = (byType[l.type] || 0) + 1; if (l.type === 'place_trending') trendingLeads.push({ lead_id: r[0].id, place_id: l.place_id }); }
+          created = ins.length;
+          for (const r of ins) { byType[r.type] = (byType[r.type] || 0) + 1; if (r.type === 'place_trending') trendingLeads.push({ lead_id: r.id, place_id: r.place_id }); }
         }
-        await tx`update public.local_radar_runs set finished_at = now(), counts = ${tx.json({ places: places.length, news_in: news.length, alerts_in: alerts.length, candidates: leads.length, created, by_type: byType, baseline_areas: areas.filter((a) => !baselineDone.has(a)).length })} where id = ${runId}`;
+        await tx`update public.local_radar_runs set finished_at = now(), counts = ${tx.json({ places: uniq.length, news_in: news.length, alerts_in: alerts.length, candidates: leads.length, created, by_type: byType, baseline_areas: areas.filter((a) => !baselineDone.has(a)).length })} where id = ${runId}`;
       });
       return json({ ok: true, run: runId, created, by_type: byType, trending: trendingLeads.slice(0, 5) });
     }
