@@ -107,7 +107,7 @@ export function validateStory(it: StoryIn, p: PostIn): Validation {
 /** Store the verdict on the post. Failing posts that are not yet decided by a human become status='rejected' (they never reach the drafts queue). */
 export function applyValidation(postId: number, v: Validation, opts: { keepStatus?: boolean } = {}): string {
   const d = db();
-  const row = d.prepare('SELECT status, flags FROM posts WHERE id=?').get(postId) as any;
+  const row = d.prepare('SELECT status, flags, updated_at FROM posts WHERE id=?').get(postId) as any;
   if (!row) return '';
   const fl = (() => { try { return JSON.parse(row.flags || '{}'); } catch { return {}; } })();
   const prev: Validation | undefined = fl.validation;
@@ -118,7 +118,8 @@ export function applyValidation(postId: number, v: Validation, opts: { keepStatu
   // an automatic reject that passes on re-check (a real photo arrived, the rules improved) goes back to the drafts queue and gets re-rendered
   const restore = v.ok && row.status === 'rejected' && prev && prev.ok === false && prev.auto && !opts.keepStatus;
   if (restore) { status = 'pending'; d.prepare('UPDATE posts SET rev=rev+1, image_path=NULL WHERE id=?').run(postId); }
-  d.prepare('UPDATE posts SET flags=?, status=?, updated_at=? WHERE id=?').run(JSON.stringify(fl), status, Date.now(), postId);
+  // updated_at is part of the frame URL (frames/<id>-<rev>-<updated_at>-v3.jpg): only move it when the visible state changed, otherwise every re-check invalidates the whole static export
+  d.prepare('UPDATE posts SET flags=?, status=?, updated_at=? WHERE id=?').run(JSON.stringify(fl), status, (status !== row.status || restore) ? Date.now() : row.updated_at, postId);
   return status;
 }
 

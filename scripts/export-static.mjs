@@ -102,7 +102,7 @@ async function doAsset(u) {
         if (Date.now() > deadline) { deferred.add(u); return; }
         const dz = (u.match(/-(v\d+)(?:-reel|-s\d)?\.jpg$/) || [])[1] || 'v3'; // design is part of the file name
         const r = await getFrame(`${BASE}/api/frame/${m[1]}${m[3] === '-reel' ? '?format=reel&' : m[3] ? `?slide=${m[3].slice(2)}&` : `?v=${m[2]}&`}design=${dz}${m.brand === 'jasdan' ? '&brand=jasdan' : ''}`);
-        if (!r.ok) { if (/-s\d\.jpg$/.test(u)) deferred.add(u); else miss++; return; } // a failed carousel slide retries next run instead of blocking the deploy
+        if (!r.ok) { deferred.add(u); return; } // a frame that fails to render retries next run (placeholder for priority frames) instead of failing the whole deploy
         toJpg(Buffer.from(await r.arrayBuffer()), cached);
       }
       write(u, fs.readFileSync(cached)); ok++;
@@ -110,7 +110,7 @@ async function doAsset(u) {
       const r = await get(`${BASE}/api/epaper`);
       if (r.ok) { const tmp = path.join(OUT, 'epaper.jpg'); toJpg(Buffer.from(await r.arrayBuffer()), tmp); ok++; } else miss++;
     }
-  } catch (e) { if (/\/frames\/.*-s\d\.jpg$/.test(u)) deferred.add(u); else miss++; console.warn('asset', u, e.message); }
+  } catch (e) { if (u.startsWith('/frames/')) deferred.add(u); else miss++; console.warn('asset', u, e.message); }
 }
 await Promise.all(Array.from({ length: Number(process.env.EXPORT_WORKERS || 4) }, async () => { for (let u; (u = list.shift()); ) await doAsset(u); }));
 // Deferred frames the admin / portals link get a small 'being prepared' picture at their real URL (200, not 404); the next run replaces it.
