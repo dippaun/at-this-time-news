@@ -276,8 +276,15 @@ async function recoverSlide(img) {
   img.src = PENDING_FRAME; img.dataset.recovered = 'pending';   // never fall back to the raw photo
 }
 /** The new photo inside the post's own poster frame (client-side, see poster-frame.js). Returns a blob: URL, or null (caller keeps the placeholder). */
-const PF_URL = new URL('poster-frame.js?v=pf2', import.meta.url).href;
+const PF_URL = new URL('poster-frame.js?v=pf3', import.meta.url).href;
 const KALAVAD_BRAND = { brandName: 'AT THIS TIME', brandTag: 'KALAVAD', handle: '@at_this_time_kalavad' };
+const GU_DAYS = ['રવિવાર', 'સોમવાર', 'મંગળવાર', 'બુધવાર', 'ગુરુવાર', 'શુક્રવાર', 'શનિવાર'];
+/** The poster's date line (lib/render.tsx dateLine): dd/mm/yyyy + Gujarati weekday, IST, of the story's publish time. */
+function posterDate(p) {
+  const d = new Date(p.story?.published_at || p.created_at); if (isNaN(d)) return '';
+  const x = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', weekday: 'short' }).formatToParts(d).map((q) => [q.type, q.value]));
+  return x.day + '/' + x.month + '/' + x.year + ' ' + GU_DAYS[['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(x.weekday)];
+}
 const loadImg = (u, cors) => new Promise((res) => { const im = new Image(); if (cors) im.crossOrigin = 'anonymous'; im.onload = () => res(im.naturalWidth > 0 ? im : null); im.onerror = () => res(null); im.src = u; setTimeout(() => res(null), 20000); });
 const reframed = new Map();
 async function baseFor(p, hint) {
@@ -292,8 +299,8 @@ function reframe(p, photoUrl, baseHint) {
     try {
       const [base, photo] = await Promise.all([baseFor(p, baseHint), loadImg(photoUrl, true)]); if (!photo) return null;
       const m = await import(/* @vite-ignore */ PF_URL);
-      if (base) { try { return URL.createObjectURL(await m.framePoster({ base, photo, brand: KALAVAD_BRAND })); } catch (e) { console.warn('poster reframe (from the last poster)', e.message); } }   // no photo window in the last poster (it was the no-photo card): build the poster from the headline
-      return URL.createObjectURL(await m.composePoster({ photo, headline: p.headline, location: p.location, brand: KALAVAD_BRAND, seedKey: p.headline + '|' + p.id }));
+      if (base) { try { return URL.createObjectURL(await m.framePoster({ base, photo, brand: { ...KALAVAD_BRAND, date: posterDate(p) } })); } catch (e) { console.warn('poster reframe (from the last poster)', e.message); } }   // no photo window in the last poster (it was the no-photo card): build the poster from the headline
+      return URL.createObjectURL(await m.composePoster({ photo, headline: p.headline, location: p.location, brand: { ...KALAVAD_BRAND, date: posterDate(p) }, seedKey: p.headline + '|' + p.id }));
     } catch (e) { console.warn('poster reframe', e); return null; }
   })();
   reframed.set(key, job); void job.then((r) => { if (!r) reframed.delete(key); }); return job;

@@ -3,7 +3,7 @@
 // Until then the preview must NEVER show the raw photo: this module puts the new photo into the SAME branded poster frame (AT THIS TIME KALAVAD):
 // it takes the last rendered poster of the post (crimson background, headline, location tab, white photo frame), finds the photo window,
 // paints the new photo into it (object-fit: cover, 50% 38% like the server render) and redraws the in-frame overlay (scrim, logo badge,
-// handle, swipe pill) with satori, using the same badge as the posters. The pipeline's own render replaces this as soon as it is deployed.
+// handle, date line) with satori, using the same badge as the posters. The pipeline's own render replaces this as soon as it is deployed.
 import satori, { init } from 'satori/standalone';
 import { badge, background, FONT_FILES } from '../lib/mandi-layout.mjs';
 import { splitHeadline } from '../lib/headline.ts';   // same kicker/hook split as the server poster
@@ -21,17 +21,14 @@ function boot() {
 }
 const el = (style, children) => ({ type: 'div', props: { style: { display: 'flex', boxSizing: 'border-box', ...style }, children } });
 
-/** The in-frame overlay of the v3 post (lib/render-v3.tsx FrameFx, swipe variant): bottom scrim, logo badge top-right, handle + swipe pill. */
+/** The in-frame overlay of the v3 post (lib/render-v3.tsx FrameFx, the frame_url variant): bottom scrim, logo badge top-right, handle + date line. */
 function fxTree(iw, ih, brand) {
   return el({ position: 'relative', width: iw, height: ih }, [
     el({ position: 'absolute', left: 0, bottom: 0, width: iw, height: 190, background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.62) 100%)' }, ''),
     el({ position: 'absolute', right: 20, top: 20 }, [badge(128, brand.brandName, brand.brandTag)]),
     el({ position: 'absolute', left: 26, bottom: 20, width: iw - 52, justifyContent: 'space-between', alignItems: 'center' }, [
       el({ fontFamily: LATIN, fontWeight: 700, fontSize: 28, color: '#fff', letterSpacing: 0.4, whiteSpace: 'nowrap' }, brand.handle),
-      el({ alignItems: 'center', gap: 10, height: 48, borderRadius: 48, padding: '0 22px', background: YELLOW, fontFamily: HV, fontWeight: 700, fontSize: 28, color: '#5C070C', lineHeight: 1.3, whiteSpace: 'nowrap' }, [
-        el({}, 'સ્વાઇપ કરો'),   // the arrow is drawn as a path: the subsetted admin fonts have no U+203A glyph
-        { type: 'svg', props: { width: 14, height: 22, viewBox: '0 0 14 22', fill: 'none', stroke: '#5C070C', strokeWidth: 3.6, strokeLinecap: 'round', strokeLinejoin: 'round', children: [{ type: 'path', props: { d: 'M3 3l8 8-8 8' } }] } },
-      ]),
+      brand.date ? el({ fontFamily: HV, fontWeight: 600, fontSize: 28, color: 'rgba(255,255,255,0.92)', lineHeight: 1.3, whiteSpace: 'nowrap' }, brand.date) : null,
     ]),
   ]);
 }
@@ -121,7 +118,9 @@ const svgImg = async (tree, w, h) => { const svg = await satori(tree, { width: w
 /** The whole 4:5 poster from the post's headline: crimson background, yellow kicker + white hook, white photo frame holding the photo, KALAVAD badge, handle, swipe pill. */
 export async function composePoster({ photo, headline, location, brand, seedKey }) {
   await boot();
-  const { kicker, hook } = splitHeadline(String(headline || '').replace(/…/g, '...'));   // the subsetted admin fonts have no ellipsis glyph const plan = await planHeader(kicker, hook, W - 104, 366);
+  // the subsetted admin fonts have no ellipsis glyph
+  const { kicker, hook } = splitHeadline(String(headline || '').replace(/…/g, '...'));
+  const plan = await planHeader(kicker, hook, W - 104, 366);
   const hdrTop = 30, hdrH = Math.min(366, Math.max(270, Math.ceil(plan.height))), fy = hdrTop + hdrH + 50, fh = H - 20 - fy, g = { fx: FX, fy, fw: W - 2 * FX, fh };
   const top = hdrTop + Math.max(0, (hdrH - plan.height) / 2), iw = g.fw - 2 * BORDER, ih = fh - 2 * BORDER;
   const line = (t, size, color, lh, shadow) => el({ justifyContent: 'center', fontFamily: GU, fontWeight: 800, fontSize: size, lineHeight: lh, color, whiteSpace: 'nowrap', textShadow: shadow }, t);
