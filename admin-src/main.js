@@ -97,7 +97,7 @@ function toast(msg, kind = 'ok', act) {
 }
 const statusChip = (s) => `<span class="chip st-${esc(s)}">${esc(t(s))}</span>`;
 // broken images: swap to the story photo once, then show the "NO PHOTO" slate
-document.addEventListener('error', (e) => { const im = e.target; if (im?.tagName !== 'IMG' || !im.closest('.trk,.dm')) return; if (im.closest('.trk') && /\/frames\//.test(im.getAttribute('src') || '')) { void recoverSlide(im); return; } if (im.dataset.alt) { const a = im.dataset.alt; im.dataset.alt = ''; im.src = a; } else im.classList.add('broken'); }, true);
+document.addEventListener('error', (e) => { const im = e.target; if (im?.tagName !== 'IMG' || !im.closest('.trk,.dm')) return; if (im.closest('.trk') && /\/frames\//.test(im.getAttribute('src') || '')) { void recoverSlide(im); return; } if (!im.dataset.pend) { im.dataset.pend = '1'; im.src = PENDING_FRAME; } else im.classList.add('broken'); }, true);   // never the raw story photo: branded placeholder
 // ripple micro-interaction on every button
 document.addEventListener('pointerdown', (e) => { const b = e.target.closest?.('.btn'); if (!b || b.disabled) return; const r = b.getBoundingClientRect(), s = Math.max(r.width, r.height) / 2; const d = document.createElement('span'); d.className = 'ripple'; d.style.cssText = `width:${s}px;height:${s}px;left:${e.clientX - r.left - s / 2}px;top:${e.clientY - r.top - s / 2}px`; b.appendChild(d); setTimeout(() => d.remove(), 650); });
 function countUp(el) {
@@ -237,13 +237,17 @@ function skeleton(r) {
 
 // ---------- shared pieces ----------
 /** The Instagram post is exactly 2 slides: 1 = photo poster (frame_url, or the admin's replacement media until the pipeline re-renders), 2 = detail card (-s4). */
-const detailSlide = (p) => (p.slides || []).find((u) => /-s4\.jpg/.test(u)) || null;
-const frameList = (p) => {
-  const mo = p.media_override, pendingMedia = !!(mo && mo.url && p.media_applied !== mo.at);
-  const first = pendingMedia ? (mo.kind === 'video' ? mo.poster || mo.url : mo.url) : p.frame_url;
-  const f = [first, detailSlide(p)].filter(Boolean); if (!f.length && p.story?.image_url) f.push(p.story.image_url); return f;
-};
-const trk = (p) => `<div class="trk">${frameList(p).map((u, i) => `<img src="${esc(u)}" ${i === 0 && p.story?.image_url ? `data-alt="${esc(p.story.image_url)}"` : ''}${i > 0 && u === detailSlide(p) ? ' data-detail="1"' : ''} alt="" loading="lazy" draggable="false">`).join('')}</div>`;
+const POSTS = new Map();   // id -> latest post row, so a slide that fails to load can be re-framed with the post's current photo
+const detailSlide = (p) => (p.slides || []).find((u) => /-s4\.jpg/.test(u)) || (p.frame_url ? p.frame_url.replace(/(-v\d+)\.jpg$/, '$1-s4.jpg') : null);
+/** The photo the poster should carry when the pipeline has not re-rendered it yet (a replaced photo), else null. */
+const overridePhoto = (p) => { const mo = p.media_override; if (!mo || !mo.url) return null; return mo.kind === 'video' ? mo.poster || null : mo.url; };
+const mediaPending = (p) => { const mo = p.media_override; return !!(mo && mo.url && p.media_applied !== mo.at); };
+/** Slide 1 = the AT THIS TIME KALAVAD photo poster, slide 2 = the detail card: always exactly these 2 slides, never a raw photo.
+ *  While a replaced photo is not in a deployed poster yet, slide 1 starts as the branded placeholder and is re-framed client-side
+ *  (admin-src/poster-frame.js: the new photo inside the same poster frame) by hydrateReframes. */
+const frameList = (p) => { POSTS.set(p.id, p); return [mediaPending(p) ? PENDING_FRAME : p.frame_url || PENDING_FRAME, detailSlide(p) || PENDING_FRAME]; };
+const trk = (p) => { const f = frameList(p), ph = mediaPending(p) ? overridePhoto(p) : null;
+  return '<div class="trk">' + f.map((u, i) => '<img src="' + esc(u) + '" ' + (i === 0 && ph ? 'data-reframe="' + esc(ph) + '" ' : '') + 'data-post="' + p.id + '"' + (i > 0 && u === detailSlide(p) ? ' data-detail="1"' : '') + ' alt="" loading="lazy" draggable="false">').join('') + '</div>'; };
 /** Slide not exported yet (the admin sync can point at a newer rev/updated_at than the live deploy, e.g. a post
  *  created or re-rendered after the last export): keep the slide and show the last deployed render of that post
  *  (frames/index.json), else the branded "being prepared" placeholder, so the preview always has poster + detail card. */
@@ -260,14 +264,48 @@ async function recoverSlide(img) {
       const prev = (await frameIndex())?.[m[1]]?.[m[2]]?.p;
       if (prev && prev !== src.split('/').pop()) {
         const u = src.replace(/\/frames\/(?:kalavad|jasdan)\/[^/?#]+/, '/frames/' + m[1] + '/' + (m[3] ? prev.replace(/\.jpg$/, '-s4.jpg') : prev));
-        if (await loads(u)) { img.dataset.alt = ''; img.classList.remove('broken'); img.src = u; img.dataset.recovered = 'prev'; return; }
+        if (await loads(u)) {
+          const post = POSTS.get(Number(m[2])), ph = !m[3] && post ? overridePhoto(post) : null;   // the old poster carries the OLD photo: put the replaced one into the frame instead
+          if (ph) { const fu = await reframe(post, ph, u); img.classList.remove('broken'); if (fu) { img.src = fu; img.dataset.recovered = 'reframed'; } else { img.src = PENDING_FRAME; img.dataset.recovered = 'pending'; } return; }
+          img.classList.remove('broken'); img.src = u; img.dataset.recovered = 'prev'; return;
+        }
       }
     } catch { /* fall through to the placeholder */ }
-    img.dataset.alt = ''; img.classList.remove('broken'); img.src = PENDING_FRAME; img.dataset.recovered = 'pending'; return;
+    img.classList.remove('broken'); img.src = PENDING_FRAME; img.dataset.recovered = 'pending'; return;
   }
-  if (img.dataset.alt) { const a = img.dataset.alt; img.dataset.alt = ''; img.src = a; } else img.classList.add('broken');
+  img.src = PENDING_FRAME; img.dataset.recovered = 'pending';   // never fall back to the raw photo
+}
+/** The new photo inside the post's own poster frame (client-side, see poster-frame.js). Returns a blob: URL, or null (caller keeps the placeholder). */
+const PF_URL = new URL('poster-frame.js?v=pf1', import.meta.url).href;
+const KALAVAD_BRAND = { brandName: 'AT THIS TIME', brandTag: 'KALAVAD', handle: '@at_this_time_kalavad' };
+const loadImg = (u, cors) => new Promise((res) => { const im = new Image(); if (cors) im.crossOrigin = 'anonymous'; im.onload = () => res(im.naturalWidth > 0 ? im : null); im.onerror = () => res(null); im.src = u; setTimeout(() => res(null), 20000); });
+const reframed = new Map();
+async function baseFor(p, hint) {
+  if (hint) return loadImg(hint);
+  if (p.frame_url) { const im = await loadImg(p.frame_url); if (im) return im; }
+  const prev = (await frameIndex())?.kalavad?.[p.id]?.p;
+  return prev ? loadImg(new URL('../../frames/kalavad/' + prev, location.href).href) : null;
+}
+function reframe(p, photoUrl, baseHint) {
+  const key = p.id + '|' + photoUrl; if (reframed.has(key)) return reframed.get(key);
+  const job = (async () => {
+    try {
+      const [base, photo] = await Promise.all([baseFor(p, baseHint), loadImg(photoUrl, true)]); if (!base || !photo) return null;
+      const m = await import(/* @vite-ignore */ PF_URL);
+      return URL.createObjectURL(await m.framePoster({ base, photo, brand: KALAVAD_BRAND }));
+    } catch (e) { console.warn('poster reframe', e); return null; }
+  })();
+  reframed.set(key, job); void job.then((r) => { if (!r) reframed.delete(key); }); return job;
+}
+function hydrateReframes(scope) {
+  $$('img[data-reframe]', scope).forEach((img) => {
+    const p = POSTS.get(Number(img.dataset.post)), url = img.dataset.reframe; if (!p || img.dataset.rfBusy === url) return; img.dataset.rfBusy = url;
+    img.src = PENDING_FRAME; img.dataset.recovered = 'pending';
+    void reframe(p, url).then((u) => { if (u && img.isConnected && img.dataset.reframe === url) { img.src = u; img.dataset.recovered = 'reframed'; } });
+  });
 }
 function dropMissingSlides(scope) {
+  hydrateReframes(scope);
   $$('.trk img', scope).forEach((img) => {
     if (img.dataset.watched) return; img.dataset.watched = '1';
     const fix = () => { if (img.naturalWidth === 0) void recoverSlide(img); };
@@ -287,7 +325,7 @@ function bindCarousel(root, onTap) {
   go(0);
 }
 const cnav = () => `<button class="cnav l" data-car="-1" aria-label="prev">${ic('left')}</button><button class="cnav r" data-car="1" aria-label="next">${ic('right')}</button>`;
-function miniPost(p) { const f = frameList(p)[0] || ''; return `<div class="dm" data-id="${p.id}"><img src="${esc(f)}" ${p.story?.image_url ? `data-alt="${esc(p.story.image_url)}"` : ''} alt="" loading="lazy"><div class="cap gu">${esc(p.headline)}</div></div>`; }
+function miniPost(p) { const f = frameList(p)[0] || ''; return `<div class="dm" data-id="${p.id}"><img src="${esc(f)}" alt="" loading="lazy"><div class="cap gu">${esc(p.headline)}</div></div>`; }
 function auditList(rows) {
   if (!rows.length) return `<div class="empty">${esc(t('noData'))}</div>`;
   const label = (a) => ({ 'post.approved': '✓ approved', 'post.rejected': '✕ rejected', 'post.draft': '↺ back to draft', 'post.published': '★ published', 'post.edit': '✎ edited' }[a] || a);
@@ -688,14 +726,15 @@ function bindMedia(id, p) {
   const box = $('#mbox'); if (!box) return; const st = $('#m-s'), pv = $('#m-prev'); let busy = false, variant = 0, timer = null;
   const say = (html, cls = '') => { st.hidden = !html; st.className = `ai-s ${cls}`; st.innerHTML = html; };
   const lock = (on) => { busy = on; $$('button, input', box).forEach((x) => (x.disabled = on)); box.classList.toggle('busy', on); };
-  const slide1 = async (url) => { const c = $('#car'); const img = $('.trk img', c); if (url) await new Promise((r) => { const pre = new Image(); pre.onload = pre.onerror = r; pre.src = url; setTimeout(r, 8000); });
-    if (img && url) { img.removeAttribute('data-alt'); img.loading = 'eager'; img.src = url; img.classList.remove('broken'); } const tr = $('.trk', c); if (tr) tr.style.transform = 'translateX(0)'; $$('.dots i', c).forEach((d, j) => d.classList.toggle('on', j === 0)); c?.classList.remove('replaced'); void c?.offsetWidth; c?.classList.add('replaced'); };
+  const slide1 = async (url) => { const c = $('#car'); const img = $('.trk img', c);   // url = the new photo, framed into the poster; null = back to the current poster
+    if (img && url) { POSTS.set(id, { ...p, ...S.curPost }); img.loading = 'eager'; img.dataset.reframe = url; img.dataset.post = String(id); delete img.dataset.rfBusy; img.classList.remove('broken'); hydrateReframes(c); }
+    else if (img) { img.removeAttribute('data-reframe'); img.src = p.frame_url || PENDING_FRAME; img.classList.remove('broken'); } const tr = $('.trk', c); if (tr) tr.style.transform = 'translateX(0)'; $$('.dots i', c).forEach((d, j) => d.classList.toggle('on', j === 0)); c?.classList.remove('replaced'); void c?.offsetWidth; c?.classList.add('replaced'); };
   const save = async (mo, msg) => {
     const before = S.curPost.media_override || null;
     const { data, error } = await sb.from('posts').update({ media_override: mo }).eq('id', id).select('id, media_override, media_applied, admin_version, admin_synced_version');
     if (error) throw error; if (!data?.length) throw new Error(t('editorNeeded'));
     Object.assign(S.curPost, data[0]);
-    await slide1(mo ? (mo.kind === 'video' ? mo.poster || mo.url : mo.url) : p.frame_url);
+    await slide1(mo ? (mo.kind === 'video' ? mo.poster || null : mo.url) : null);
     say(`${mediaState(S.curPost) || `<span class="chip st-draft">⏳ ${esc(t('pendingSync'))}</span>`}<span>${esc(msg)}</span>`, 'ok');
     toast('✓ ' + msg, 'ok', { label: t('undo'), fn: async () => { const r = await sb.from('posts').update({ media_override: before }).eq('id', id).select('id'); if (!r.error) { toast('↺', 'info'); openPost(id); } } });
     if (!$('#m-orig') && mo) $('.ai-b', box).insertAdjacentHTML('beforeend', `<button type="button" class="btn sm" id="m-orig">${ic('refresh')} ${esc(t('mOrig'))}</button>`), bindOrig();
