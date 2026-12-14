@@ -5,7 +5,8 @@
 // paints the new photo into it (object-fit: cover, 50% 38% like the server render) and redraws the in-frame overlay (scrim, logo badge,
 // handle, swipe pill) with satori, using the same badge as the posters. The pipeline's own render replaces this as soon as it is deployed.
 import satori, { init } from 'satori/standalone';
-import { badge, FONT_FILES } from '../lib/mandi-layout.mjs';
+import { badge, background, FONT_FILES } from '../lib/mandi-layout.mjs';
+import { splitHeadline } from '../lib/headline.ts';   // same kicker/hook split as the server poster
 
 const BASE = new URL('.', import.meta.url).href;
 const LATIN = 'Noto Sans, Baloo Bhai 2';
@@ -79,5 +80,66 @@ export async function framePoster({ base, photo, brand }) {
   ctx.drawImage(fx, x, y, iw, ih);
   ctx.restore();
   if (pill) { const t = document.createElement('canvas'); t.width = pill.w; t.height = pill.h; t.getContext('2d').putImageData(pillPx, 0, 0); ctx.save(); rr(ctx, pill.x + 0.5, pill.y + 0.5, pill.w - 1, pill.h - 1, 27.5); ctx.clip(); ctx.drawImage(t, pill.x, pill.y); ctx.restore(); }   // the pill sits on top of the photo, as in the server render
+  return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', 0.92));
+}
+
+// ---------------------------------------------------------------- from scratch (no deployed v3 poster to start from: the post had no photo yet)
+// Port of lib/render-v3.tsx (planHeader / Background / HeaderBlock / PhotoFrame / LocPill / adapt) so a post that never had a v3 poster
+// (e.g. it sat in "No basic news content" because it had no photo) still previews as the real poster once a photo is chosen.
+const GU = 'Baloo Bhai 2, Hind Vadodara, Noto Sans';
+let measureCtx = null;
+async function measurer() {
+  if (measureCtx) return measureCtx;
+  const f = FONTS.find((x) => x.name === 'Baloo Bhai 2'); const ff = new FontFace('Baloo Bhai 2', f.data, { weight: '800' }); await ff.load(); document.fonts.add(ff);
+  measureCtx = document.createElement('canvas').getContext('2d'); measureCtx.font = "800 100px 'Baloo Bhai 2'"; return measureCtx;
+}
+const hash = (x) => { let h = 2166136261; for (const c of x) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+async function planHeader(kicker, hook, maxW, maxH) {
+  const m = await measurer(); const w100 = (t) => m.measureText(t).width; const sp = Math.max(18, w100('અ અ') - w100('અઅ'));
+  const wrap = (text, n) => {
+    const words = text.split(' ').filter(Boolean); if (n <= 1 || words.length <= 1) return { lines: [words.join(' ')], w: w100(words.join(' ')) };
+    const wd = words.map(w100), pre = [0]; wd.forEach((x, i) => pre.push(pre[i] + x)); const seg = (a, b) => pre[b] - pre[a] + sp * (b - a - 1);
+    const N = words.length, k = Math.min(n, N), dp = Array.from({ length: k + 1 }, () => Array(N + 1).fill(Infinity)), cut = Array.from({ length: k + 1 }, () => Array(N + 1).fill(0)); dp[0][0] = 0;
+    for (let j = 1; j <= k; j++) for (let i = j; i <= N; i++) for (let q = j - 1; q < i; q++) { const v = Math.max(dp[j - 1][q], seg(q, i)); if (v < dp[j][i]) { dp[j][i] = v; cut[j][i] = q; } }
+    const lines = []; let i = N; for (let j = k; j >= 1; j--) { const q = cut[j][i]; lines.unshift(words.slice(q, i).join(' ')); i = q; } return { lines, w: dp[k][N] };
+  };
+  const plan = (text, maxSize, minOne, minTwo, maxLines) => {
+    if (!text) return { lines: [], size: 0 };
+    for (let n = 1; n <= maxLines; n++) { const { lines, w } = wrap(text, n); const size = Math.min(maxSize, Math.floor((maxW * 100) / (w * 1.015)));
+      if (lines.length < n && n > 1) break; if (size >= (n === 1 ? minOne : n === 2 ? minTwo : 0) || n === maxLines) return { lines, size: Math.max(size, 30) }; }
+    const r = wrap(text, maxLines); return { lines: r.lines, size: Math.max(30, Math.floor((maxW * 100) / (r.w * 1.015))) };
+  };
+  let k = plan(kicker, 60, 50, 38, 2), h = plan(hook, 112, 92, 66, 3);
+  const heightOf = () => k.lines.length * k.size * 1.22 + (k.lines.length && h.lines.length ? 4 : 0) + h.lines.length * h.size * 1.14;
+  for (let g = 0; g < 60 && heightOf() > maxH; g++) { if (h.size >= 58 && h.size * 1.14 * h.lines.length > k.size * 1.22 * k.lines.length) h = { ...h, size: h.size - 3 }; else if (k.size > 34) k = { ...k, size: k.size - 2 }; else h = { ...h, size: h.size - 3 }; }
+  return { kicker: k, hook: h, height: heightOf() };
+}
+const pillTree = (g, loc) => el({ alignItems: 'center', position: 'absolute', left: g.fx + 28, top: g.fy - 28, height: 56, borderRadius: 56, background: '#FFFFFF', padding: '0 26px 0 20px', gap: 12, boxShadow: '0 6px 16px rgba(60,0,0,0.38)' }, [
+  el({ width: 16, height: 16, borderRadius: 16, background: '#E31E24' }, ''), el({ fontFamily: HV, fontWeight: 700, fontSize: 34, color: '#B8111A', lineHeight: 1.25, whiteSpace: 'nowrap' }, loc)]);
+const svgImg = async (tree, w, h) => { const svg = await satori(tree, { width: w, height: h, fonts: FONTS }); const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await im.decode(); return im; };
+
+/** The whole 4:5 poster from the post's headline: crimson background, yellow kicker + white hook, white photo frame holding the photo, KALAVAD badge, handle, swipe pill. */
+export async function composePoster({ photo, headline, location, brand, seedKey }) {
+  await boot();
+  const { kicker, hook } = splitHeadline(String(headline || '').replace(/…/g, '...'));   // the subsetted admin fonts have no ellipsis glyph const plan = await planHeader(kicker, hook, W - 104, 366);
+  const hdrTop = 30, hdrH = Math.min(366, Math.max(270, Math.ceil(plan.height))), fy = hdrTop + hdrH + 50, fh = H - 20 - fy, g = { fx: FX, fy, fw: W - 2 * FX, fh };
+  const top = hdrTop + Math.max(0, (hdrH - plan.height) / 2), iw = g.fw - 2 * BORDER, ih = fh - 2 * BORDER;
+  const line = (t, size, color, lh, shadow) => el({ justifyContent: 'center', fontFamily: GU, fontWeight: 800, fontSize: size, lineHeight: lh, color, whiteSpace: 'nowrap', textShadow: shadow }, t);
+  const A = el({ position: 'relative', width: W, height: H, overflow: 'hidden', background: '#B8111A' }, [
+    background(W, H, hash(seedKey || headline || '')),
+    el({ flexDirection: 'column', alignItems: 'center', position: 'absolute', left: 0, top, width: W }, [
+      ...plan.kicker.lines.map((t) => line(t, plan.kicker.size, YELLOW, 1.22, '0 3px 8px rgba(70,0,0,0.5)')), el({ height: plan.kicker.lines.length ? 4 : 0 }, ''),
+      ...plan.hook.lines.map((t) => line(t, plan.hook.size, '#FFFFFF', 1.14, '0 5px 14px rgba(60,0,0,0.55)'))]),
+    el({ position: 'absolute', left: g.fx, top: g.fy, width: g.fw, height: g.fh, borderRadius: RADIUS, border: BORDER + 'px solid #FFFFFF', background: '#FFFFFF', boxShadow: '0 14px 40px rgba(60,0,0,0.45)' }, ''),
+  ]);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d');
+  ctx.drawImage(await svgImg(A, W, H), 0, 0);
+  const x = FX + BORDER, y = fy + BORDER, r = RADIUS - BORDER;
+  ctx.save(); rr(ctx, x, y, iw, ih, r); ctx.clip();
+  const k = Math.max(iw / photo.naturalWidth, ih / photo.naturalHeight), dw = photo.naturalWidth * k, dh = photo.naturalHeight * k;
+  ctx.drawImage(photo, x + (iw - dw) * 0.5, y + (ih - dh) * 0.38, dw, dh);
+  ctx.drawImage(await svgImg(fxTree(iw, ih, brand), iw, ih), x, y, iw, ih);
+  ctx.restore();
+  ctx.drawImage(await svgImg(el({ position: 'relative', width: W, height: H }, [pillTree(g, location || 'કાલાવડ')]), W, H), 0, 0);
   return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', 0.92));
 }
