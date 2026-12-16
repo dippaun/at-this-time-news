@@ -598,6 +598,9 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, 
         prov.add(pv)
         sents, d, found = sentence_times(p, [l.lstrip('§').replace('‖', ' ').replace('  ', ' ') for l in lines])
         timeline.append({'name': name, 'start': t, 'dur': d, 'breaks_found': found, 'sentences': [{**s, 't': s['t'] + t} for s in sents]})
+        if os.environ.get('REEL_SMOOTH', '1') != '0':   # smooth style: 15 ms fade-out at each part's end so it meets the story-break silence without a step
+            pf = os.path.splitext(p)[0] + '.fade.wav'
+            sh(['ffmpeg', '-v', 'error', '-y', '-i', p, '-af', f'afade=t=out:st={max(0.0, d - 0.015):.4f}:d=0.015', pf]); p = pf
         parts.append(p); t += d + gap
     t -= gap   # no break after the outro
     sil = os.path.join(work, 'gap.wav'); sh(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'anullsrc=r=24000:cl=mono', '-t', str(gap), sil])

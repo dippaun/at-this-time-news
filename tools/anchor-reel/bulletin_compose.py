@@ -10,6 +10,9 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 J = json.load(open(sys.argv[1], encoding='utf8'))
 HERE = os.path.dirname(os.path.abspath(__file__)); FONTS = os.path.join(HERE, '..', '..', 'public', 'fonts')
 W, H, FPS = 1080, 1920, 30
+SMOOTH = os.environ.get('REEL_SMOOTH', '1') != '0'   # IG-reference smoothness (default on): eased moves, cross-dissolves between shots, eased text in/out, anchor frame interpolation
+def _smoother(x):
+    x = min(1.0, max(0.0, x)); return x * x * x * (x * (x * 6 - 15) + 10)
 RED = (227, 30, 36); GREEN = (22, 163, 74); INK = (10, 13, 20); WHITE = (255, 255, 255); NAVY = (12, 20, 44)
 GU = lambda w, s: ImageFont.truetype(os.path.join(FONTS, f'HindVadodara-{w}.ttf'), s, layout_engine=ImageFont.Layout.RAQM)
 LAT = lambda s, w='Black': ImageFont.truetype(os.path.join(FONTS, f'NotoSans-{w}.ttf'), s)
@@ -171,17 +174,29 @@ def head_motion(img, mat, tsec, i_voice):
     mx = (c * X + s * Y + PIV[0]).astype(np.float32); my = (-s * X + c * Y + PIV[1]).astype(np.float32)
     return (cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE),
             cv2.remap(mat, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0))
-_last = [None, -1]
-def anchor_src(i_voice):
-    want = max(0, int(i_voice / FPS * AF))
-    while _last[1] < want or _last[0] is None:
+_last = [None, -1]; _AMIX = [None]; _FC = {}   # decoded presenter frames {index: (bgr, matte or None)}
+def _anchor_read(upto):
+    while _last[1] < upto:
         ok, fr = cap.read()
         if not ok: break
-        _last[0] = fr; _last[1] += 1
+        _last[0] = fr; _last[1] += 1; m_ = None
         if LIVE:
             okm, m = mcap.read()
-            if okm: MATTE[:] = cv2.resize(m[..., 0], (AW, AH)).astype(np.float32) / 255
-    return cv2.cvtColor(_last[0], cv2.COLOR_BGR2RGB).astype(np.float32)
+            if okm: m_ = cv2.resize(m[..., 0], (AW, AH)).astype(np.float32) / 255; MATTE[:] = m_
+        _FC[_last[1]] = (fr, m_)
+    for k_ in [k_ for k_ in _FC if k_ < upto - 2]: del _FC[k_]
+def anchor_src(i_voice):
+    pos = max(0.0, i_voice / FPS * AF); want = int(pos); fr_ = pos - want
+    _anchor_read(want + (1 if SMOOTH else 0))
+    f0, m0 = _FC.get(min(want, _last[1]), (_last[0], None)); _AMIX[0] = None
+    cur = cv2.cvtColor(f0, cv2.COLOR_BGR2RGB).astype(np.float32)
+    nxt = _FC.get(want + 1)
+    if SMOOTH and nxt is not None and 0.001 < fr_ < 0.999:
+        # 25 fps presenter shown at 30 fps: output frames between two source frames are their blend (no repeated-frame judder)
+        cur = cv2.addWeighted(cur, 1 - fr_, cv2.cvtColor(nxt[0], cv2.COLOR_BGR2RGB).astype(np.float32), fr_, 0)
+        if LIVE and m0 is not None and nxt[1] is not None: _AMIX[0] = (1 - fr_) * m0 + fr_ * nxt[1]
+    elif LIVE and m0 is not None: _AMIX[0] = m0
+    return cur
 
 # ---------------- static overlays ----------------
 def text_w(d, t, f): return d.textlength(t, font=f)
@@ -494,11 +509,23 @@ if V3:
             _BL[key] = cv2.resize(cv2.GaussianBlur(cv2.resize(c, (PW // 8, PH // 8)), (0, 0), 4), (PW, PH)) * 0.5
         return _BL[key]
     MODES = ['push', 'pan_r', 'fit', 'detail', 'pan_l', 'pull']
+    XFD = float(J.get('shot_xfade', 0.4))   # cross-dissolve between shots inside a story (smooth style)
     def shot_frame(k, tl, L):
+        cur = _shot_one(k, tl, L)
+        if not SMOOTH: return cur
+        n = max(1, int(round(L / SHOT))); d = L / n; idx = min(n - 1, max(0, int(tl / d)))
+        if idx >= n - 1: return cur
+        tb = (idx + 1) * d; a0 = tb - XFD / 2
+        if tl < a0 or tl >= tb + XFD / 2: return cur
+        p = _smoother((tl - a0) / XFD)
+        return cur * (1 - p) + _shot_one(k, tl, L, force=idx + 1) * p
+    def _shot_one(k, tl, L, force=None):
         n = max(1, int(round(L / SHOT))); d = L / n; idx = min(n - 1, max(0, int(tl / d))); u = min(1, max(0, (tl - idx * d) / d))
+        if force is not None: idx = min(n - 1, force); u = min(1.25, max(-0.25, (tl - idx * d) / d))
         ims = PH_ALL[k]; j = idx % len(ims); im = ims[j]; mode = MODES[(idx + 2 * k) % len(MODES)]
         if len(ims) == 1 and mode == 'fit' and idx == 0: mode = 'push'
         ih, iw = im.shape[:2]; e = u * 0.85 + 0.15 * (0.5 - 0.5 * math.cos(math.pi * u))
+        if SMOOTH: e = 0.35 * max(0.0, u) + 0.65 * _smoother(u)   # eased start/stop of every push, pan and pull
         if mode == 'fit':
             s = min(PW / iw, PH / ih) * (1.0 + 0.06 * e); x0 = (PW - iw * s) / 2; y0 = (PH - ih * s) / 2
             M = np.array([[s, 0, x0], [0, s, y0]], np.float32)
@@ -591,6 +618,7 @@ if V3:
         if p < 1: wl = np.roll(wl, int((1 - p) * 60), axis=0)
         return wl
 
+    _HS = [None, None, -9.0]   # header state, previous state, change time
     def frame_v3(i, tsec):
         if tsec < BUMP - 0.45: return bumper3(i)
         fr = BG3.copy(); state, tl, L = window_state2(tsec)
@@ -599,14 +627,21 @@ if V3:
         if isinstance(state, int):   # slide-in lower third (headline block + place/date sub-line), right of the anchor
             lt = LT[state]; pin = min(1, max(0, (tl - 0.55) / 0.4)); pout = min(1, max(0, (tl - (L - 0.8)) / 0.35))
             p = (1 - (1 - pin) ** 3) * (1 - pout ** 2)
+            if SMOOTH: p = _smoother(pin) * (1 - _smoother(pout))
             if p > 0: over(wl, lt, AR_W + 8 + int((1 - p) * (PW - AR_W)), PH - TKH - 10 - lt.shape[0])
         ticker(wl, state, tsec)
         for ss in story_starts + [OFF + TL[-1]['start']]:   # broadcast wipe at every story break (sting plays here)
             q = (tsec - (ss - WIPE)) / WIPE
             if 0 <= q <= 1: wipe(wl, q)
         for a_, b_, tx in CH:
-            if a_ <= tsec < b_: ci, nl = caption(tx); over(wl, ci, 20, 22); break
-        iv = int((tsec - OFF) * FPS); src = blink(anchor_src(max(0, iv)).copy(), blink_amt(tsec)); img, mat = head_motion(src, MATTE, tsec, iv)
+            if a_ <= tsec < b_:
+                ci, nl = caption(tx)
+                if SMOOTH:   # short eased fade + rise in, fade out (no hard pop between caption chunks)
+                    fin = _smoother((tsec - a_) / 0.16); fout = _smoother((b_ - tsec) / 0.10)
+                    over(wl, ci, 20, 22 + int(round((1 - fin) * 10)), min(fin, fout))
+                else: over(wl, ci, 20, 22)
+                break
+        iv = int((tsec - OFF) * FPS); src = blink(anchor_src(max(0, iv)).copy(), blink_amt(tsec)); img, mat = head_motion(src, _AMIX[0] if (SMOOTH and LIVE and _AMIX[0] is not None) else MATTE, tsec, iv)
         br = 1 if BOXED else 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2); aw2, ah2 = int(aw * br), int(ah * br)
         img = cv2.resize(img, (aw2, ah2), interpolation=cv2.INTER_AREA); mat = cv2.resize(mat, (aw2, ah2))[..., None]
         fr[PY:PY + PH, PX:PX + PW] = fr[PY:PY + PH, PX:PX + PW] * (1 - RMASK) + wl * RMASK
@@ -621,7 +656,14 @@ if V3:
             paste_mat(fr[:FB], np.zeros_like(img), sh_, AX - (aw2 - aw) // 2 + 10, FB - ah2 + 6)
             paste_mat(fr[:FB], img, mat, AX - (aw2 - aw) // 2, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
         if not J.get('lift_cards'): over(fr, NAME, 0, FB - 80 + 6)   # v4/v5 cut-out reporter: no name strip, only the KALAVAD laptop logo
-        over(fr, HDR[state], 0, HY0)
+        if SMOOTH:
+            hs = _HS
+            if hs[0] != state: hs[1], hs[0], hs[2] = hs[0], state, tsec
+            hp = _smoother((tsec - hs[2]) / 0.35)
+            if hs[1] is not None and hp < 1:
+                over(fr, HDR[hs[1]], 0, HY0 - int(round(hp * 14)), 1 - hp); over(fr, HDR[state], 0, HY0 + int(round((1 - hp) * 18)), hp)
+            else: over(fr, HDR[state], 0, HY0)
+        else: over(fr, HDR[state], 0, HY0)
         if tsec < BUMP: w_ = (tsec - (BUMP - 0.45)) / 0.45; fr = bumper3(i) * (1 - w_) + fr * w_
         return fr
 
