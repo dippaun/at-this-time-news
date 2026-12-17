@@ -5,7 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 import { kvGet } from './db';
-import { throttleGemini, GEMINI_DEFAULT } from './summarize';
+import { throttleGemini, GEMINI_DEFAULT, resetBackoffsOnKeyChange } from './summarize';
 import { loadKeywords, mentions, type Keyword } from './keywords';
 import { remoteConfig } from './remote';
 
@@ -90,6 +90,7 @@ export function sectionOf(text: string): { section: string; villages: Village[] 
 export type Verdict = { primary: boolean; place: string; reason: string; by: 'gemini' | 'heuristic' };
 export async function geminiVerdict(title: string, lead: string): Promise<Verdict | null> {
   const key = process.env.GEMINI_API_KEY;
+  resetBackoffsOnKeyChange();
   if (!key || Date.now() < Number(kvGet('gemini_down_until') || 0)) return null;
   const prompt = `You decide whether a news item belongs on the portal of KALAVAD (Kalavad town and the villages of Kalavad taluka, Jamnagar district, Gujarat, India: e.g. Nikava, Kharedi, Nagpur, Mota Vadala, Nana Vadala, Khandhera, Haripar, Beraja, Jashapar, Bamangam; plus the Kalavad marketing yard / APMC, Kalavad nagarpalika, Kalavad police, Kalavad court and mamlatdar office).
 primary = true ONLY IF the main subject of the story (its headline or opening paragraph) is an event, person, place or institution of Kalavad town or a Kalavad-taluka village.

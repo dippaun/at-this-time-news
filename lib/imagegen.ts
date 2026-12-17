@@ -12,7 +12,7 @@ import { db, kvGet, kvSet, log } from './db';
 import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, isLocal, writeJpeg } from './media';
 import { photoGate } from './photogate';
 import { fetchWithTimeout, sha } from './fetcher';
-import { throttleGemini, GEMINI_DEFAULT } from './summarize';
+import { throttleGemini, GEMINI_DEFAULT, resetBackoffsOnKeyChange } from './summarize';
 
 const g = globalThis as any;
 const GEMINI_IMAGE_MODELS = (process.env.GEMINI_IMAGE_MODELS || 'gemini-3.1-flash-image,gemini-3-pro-image') // Gemini Paid Tier 1: fast + crisp first, Pro fallback.split(',').map((s) => s.trim()).filter(Boolean);
@@ -85,6 +85,7 @@ async function gap(ms: number, key: 'poll') {
 
 async function geminiImage(prompt: string): Promise<Buffer | null> {
   const key = process.env.GEMINI_API_KEY;
+  resetBackoffsOnKeyChange();
   if (!key || Date.now() < Number(kvGet('gemini_image_down_until') || 0)) return null;
   for (const model of GEMINI_IMAGE_MODELS) {
     try {

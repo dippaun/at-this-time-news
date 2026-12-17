@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { kvGet, kvSet, log } from './db';
 import { acceptKickerHook, splitHeadline } from './headline';
 
@@ -26,7 +27,21 @@ const KEY: Record<'gemini' | 'claude', string | undefined> = {
   claude: process.env.ANTHROPIC_API_KEY,
 };
 
+// A new / upgraded key (e.g. free tier -> Gemini Paid Tier 1) must not inherit the old key's quota back-offs saved in the state DB:
+// keep a short one-way fingerprint of each key (never the key) and clear that provider's back-offs when it changes.
+let keysChecked = false;
+export function resetBackoffsOnKeyChange() {
+  if (keysChecked) return; keysChecked = true;
+  const clear: Record<'gemini' | 'claude', string[]> = { gemini: ['gemini_down_until', 'gemini_image_down_until', 'caption_down_until'], claude: ['claude_down_until'] };
+  for (const p of ['gemini', 'claude'] as const) {
+    const k = KEY[p]; if (!k) continue;
+    const fp = createHash('sha256').update('gns-key-fp:' + k).digest('hex').slice(0, 12);
+    if (kvGet(`${p}_key_fp`) !== fp) { for (const x of clear[p]) kvSet(x, '0'); kvSet(`${p}_last_error`, ''); kvSet(`${p}_key_fp`, fp); }
+  }
+}
+
 function provStatus(p: 'gemini' | 'claude') {
+  resetBackoffsOnKeyChange();
   const until = Number(kvGet(`${p}_down_until`) || 0);
   return {
     configured: !!KEY[p],
