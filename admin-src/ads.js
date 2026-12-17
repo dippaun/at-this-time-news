@@ -2,7 +2,8 @@
 // The footer bands are painted HERE (canvas) and uploaded to the public 'ads' bucket; the pipeline pastes exactly these PNGs,
 // so the preview is pixel-identical to what goes out. Counting is done only by the pipeline (ads-sync, idempotent).
 // Keep AD_BAND in sync with lib/ads.ts, lib/render-v3.tsx (AD_POST) and scripts/ad-reel.mjs (BAND_Y).
-export const AD_BAND = { post: { w: 1080, h: 170, card: 150, y: 1180 }, reel: { w: 1080, h: 230, card: 210, y: 1600 } };
+// Dec 2026 (AT THIS TIME MEDIA templates): the promotion band is the promotion IMAGE itself, full width, like the built-in Atur band.
+export const AD_BAND = { post: { w: 1080, h: 270, y: 1080 }, reel: { w: 1080, h: 270, y: 1600 } };
 const RED = '#E31E24', DEEP = '#B8111A';
 
 const TX = {
@@ -13,8 +14,8 @@ const TX = {
     pvPost: 'પોસ્ટ પ્રીવ્યૂ · 1080×1350', pvReel: 'રીલ પ્રીવ્યૂ · 1080×1920', exact: 'ફૂટર બરાબર આ જ PNG તરીકે મૂકાશે', placements: 'પ્લેસમેન્ટ', when: 'ક્યારે', item: 'પોસ્ટ / રીલ', status: 'સ્થિતિ', creative: 'છબી',
     futureOnly: 'નવી છબી ફક્ત હવે પછીની પોસ્ટ/રીલ પર લાગશે; જૂની પોસ્ટ જેમ છે તેમ રહેશે.', painting: 'ફૂટર બની રહ્યું છે…', uploading: 'અપલોડ…', saving: 'સેવ…', saved: 'જાહેરાત સેવ થઈ — આગામી સાયકલમાં (≤ 10 મિનિટ) પોસ્ટ પર દેખાશે',
     needImg: 'પોસ્ટર પસંદ કરો', needTarget: 'ઓછામાં ઓછી 1 પોસ્ટ કે રીલ', badDates: 'અંત તારીખ શરૂઆત પછી હોવી જોઈએ', confirmDel: 'આ જાહેરાત અને તેના રેકોર્ડ કાઢી નાખવા છે?', viewOnly: 'ફક્ત જોવાની પરવાનગી',
-    how: 'કેવી રીતે ગણાય છે', howTxt: 'દરેક સાયકલમાં પાઇપલાઇન સૌથી નવી ન-પ્રકાશિત કાલાવડ પોસ્ટ પર જાહેરાત મૂકે છે (એક પોસ્ટ = એક જાહેરાત, વારાફરતી). નામંજૂર થયેલી પોસ્ટનો સ્લોટ પાછો મળે. રીલ પ્રકાશિત થાય ત્યારે જ ગણાય.',
-    dates: 'સમય', always: 'હંમેશાં', back: 'બધી જાહેરાતો', ofTarget: 'માંથી', noPlacements: 'હજુ કોઈ પોસ્ટ/રીલ પર મૂકાઈ નથી — આગામી સાયકલની રાહ.', tooBig: 'ફાઇલ બહુ મોટી છે (મહત્તમ 15 MB)', sample: 'નમૂનો' },
+    how: 'કેવી રીતે ગણાય છે', howTxt: 'દરેક કાલાવડ પોસ્ટ અને રીલ પર ડિફોલ્ટ પ્રમોશન (બિલ્ટ-ઇન: Atur) આવે છે. કોઈ પોસ્ટ પર બીજું પ્રમોશન બતાવવા પોસ્ટ ખોલી પ્રમોશનમાં પસંદ કરો (અથવા પ્રમોશન નહીં); બધી પોસ્ટ માટે બદલવા ડિફોલ્ટ બનાવો દબાવો. રીલ પ્રકાશિત થાય ત્યારે જ ગણાય છે.',
+    dates: 'સમય', always: 'હંમેશાં', back: 'બધી જાહેરાતો', ofTarget: 'માંથી', noPlacements: 'હજુ કોઈ પોસ્ટ/રીલ પર મૂકાઈ નથી — આગામી સાયકલની રાહ.', tooBig: 'ફાઇલ બહુ મોટી છે (મહત્તમ 15 MB)', sample: 'નમૂનો', isDefault: 'ડિફોલ્ટ', builtin: 'બિલ્ટ-ઇન', makeDefault: 'ડિફોલ્ટ બનાવો', defaultSet: 'ડિફોલ્ટ પ્રમોશન બદલાયું — બધા કાલાવડ પોસ્ટર આગામી સાયકલમાં ફરી બનશે' },
   en: { ads: 'Ads', newAd: 'New ad', editAd: 'Edit ad', advertiser: 'Company / advertiser', line: 'Line (phone / offer) — optional', poster: 'Poster (any size)', changeImg: 'Change image',
     nPosts: 'Show on posts', nReels: 'Show on reels', start: 'Start (optional)', end: 'End (optional)', active: 'Active', paused: 'Paused', demo: 'Demo ad', save: 'Save', cancel: 'Cancel',
     posts: 'Posts', reels: 'Reels', done: 'done', target: 'target', remaining: 'remaining', pending: 'rendering', released: 'released', placed: 'placed', records: 'Records', pause: 'Pause', resume: 'Resume', del: 'Delete',
@@ -22,8 +23,8 @@ const TX = {
     pvPost: 'Post preview · 1080×1350', pvReel: 'Reel preview · 1080×1920', exact: 'The footer is placed as exactly this PNG', placements: 'Placements', when: 'When', item: 'Post / reel', status: 'Status', creative: 'Image',
     futureOnly: 'A new image applies to future posts/reels only; posts already made keep theirs.', painting: 'Painting footer…', uploading: 'Uploading…', saving: 'Saving…', saved: 'Ad saved — appears on posts in the next cycle (≤ 10 min)',
     needImg: 'Choose a poster', needTarget: 'At least 1 post or reel', badDates: 'End date must be after the start', confirmDel: 'Delete this ad and its records?', viewOnly: 'View-only access',
-    how: 'How counting works', howTxt: 'Each cycle the pipeline puts ads on the newest unpublished Kalavad posts (one ad per post, fair rotation). A rejected post gives its slot back. A reel counts only once it is published.',
-    dates: 'Runs', always: 'Always', back: 'All ads', ofTarget: 'of', noPlacements: 'Not placed yet — waiting for the next cycle.', tooBig: 'File too large (max 15 MB)', sample: 'Sample' },
+    how: 'How counting works', howTxt: 'Every Kalavad post and reel carries the DEFAULT promotion (built-in: Atur). To show another promotion on a post, open the post and pick it under Promotion (or pick No promotion); use Make default to change it for all posts. A reel counts only once it is published.',
+    dates: 'Runs', always: 'Always', back: 'All ads', ofTarget: 'of', noPlacements: 'Not placed yet — waiting for the next cycle.', tooBig: 'File too large (max 15 MB)', sample: 'Sample', isDefault: 'Default', builtin: 'Built-in', makeDefault: 'Make default', defaultSet: 'Default promotion changed — all Kalavad posters re-render on the next cycle' },
 };
 
 export function adsModule(ctx) {
@@ -41,45 +42,34 @@ export function adsModule(ctx) {
     for (let s = max; s >= min; s -= 2) { x.font = weight + ' ' + s + 'px "' + family + '"'; if (x.measureText(text).width <= width) return { s, text }; }
     x.font = weight + ' ' + min + 'px "' + family + '"'; let s2 = text; while (s2.length > 1 && x.measureText(s2 + '…').width > width) s2 = s2.slice(0, -1); return { s: min, text: s2 + '…' };
   }
-  /** Paint the footer band for 'post' (1080x170) or 'reel' (1080x230). img: loaded HTMLImageElement or null. */
+  /** Paint the promotion band (post / reel: 1080x270). The uploaded image IS the promotion: wide banners fill the band (cover);
+   *  other shapes are shown whole (full band height) over a blurred copy of themselves, with the advertiser name + line beside them. */
   function paintBand(kind, img, o) {
-    const G = AD_BAND[kind], R = kind === 'reel';
+    const G = AD_BAND[kind];
     const c = document.createElement('canvas'); c.width = G.w; c.height = G.h; const x = c.getContext('2d');
-    const cx = 20, cy = 0, cw = 1040, ch = G.card, rad = R ? 28 : 22, acc = R ? 12 : 10, pad = R ? 16 : 13;
-    x.save(); x.shadowColor = 'rgba(50,0,0,.35)'; x.shadowBlur = 16; x.shadowOffsetY = 5; rr(x, cx, cy, cw, ch, rad); x.fillStyle = '#fff'; x.fill(); x.restore();
-    x.save(); rr(x, cx, cy, cw, ch, rad); x.clip();
-    const g = x.createLinearGradient(0, 0, 0, ch); g.addColorStop(0, '#FFFFFF'); g.addColorStop(1, '#FBF6F0'); x.fillStyle = g; x.fillRect(cx, cy, cw, ch);
-    x.fillStyle = RED; x.fillRect(cx, cy, acc, ch);
-    // chip "જાહેરાત" (top-right)
-    const chipTxt = o.demo ? 'ડેમો જાહેરાત' : 'જાહેરાત'; const cf = R ? 25 : 20; x.font = '700 ' + cf + 'px "Hind Vadodara"';
-    const chipW = Math.ceil(x.measureText(chipTxt).width) + (R ? 30 : 24), chipH = R ? 40 : 32, innerR = cx + cw - pad;
-    const bx = cx + acc + pad, by = cy + pad, bh = ch - 2 * pad;
-    const ar = img ? img.naturalWidth / img.naturalHeight : 1, banner = !!img && ar >= 3.2;
-    const bw = banner ? innerR - bx : Math.round(Math.min(Math.max(bh * ar, bh * 0.8), (innerR - bx) * 0.5));
-    // poster box: blurred cover of the poster as branded padding, poster itself contained (never cropped or stretched)
-    x.save(); rr(x, bx, by, bw, bh, R ? 18 : 14); x.clip();
+    x.fillStyle = '#14261B'; x.fillRect(0, 0, G.w, G.h);
+    const chipTxt = o.demo ? 'ડેમો જાહેરાત' : 'જાહેરાત';
     if (img) {
-      const iw = img.naturalWidth, ih = img.naturalHeight, sc = Math.max(bw / iw, bh / ih);
-      x.filter = 'blur(14px) saturate(1.15)'; x.drawImage(img, bx + (bw - iw * sc) / 2 - 10, by + (bh - ih * sc) / 2 - 10, iw * sc + 20, ih * sc + 20); x.filter = 'none';
-      x.fillStyle = 'rgba(255,250,244,.50)'; x.fillRect(bx, by, bw, bh);
-      const s = Math.min((bw - 8) / iw, (bh - 8) / ih), dw = iw * s, dh = ih * s; x.drawImage(img, bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh);
-    } else { x.fillStyle = '#F1EAE1'; x.fillRect(bx, by, bw, bh); x.fillStyle = '#B9AFA3'; x.font = '700 ' + (R ? 26 : 22) + 'px "Hind Vadodara"'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('POSTER', bx + bw / 2, by + bh / 2); x.textAlign = 'left'; }
-    x.restore();
-    x.save(); rr(x, bx + .5, by + .5, bw - 1, bh - 1, R ? 18 : 14); x.strokeStyle = 'rgba(0,0,0,.08)'; x.lineWidth = 1; x.stroke(); x.restore();
-    if (!banner) {
-      const tx = bx + bw + (R ? 30 : 24), tw = innerR - tx;
-      const name = String(o.advertiser || '').trim() || (L() === 'gu' ? 'કંપનીનું નામ' : 'Company name'), line = String(o.line || '').trim();
-      const nm = fit(x, name, '800', 'Baloo Bhai 2', R ? 64 : 50, R ? 34 : 28, tw - chipW - 12);
-      const ln = line ? fit(x, line, '700', 'Hind Vadodara', R ? 40 : 32, R ? 24 : 20, tw) : null;
-      const gap = R ? 8 : 4, blockH = nm.s * 1.08 + (ln ? gap + ln.s * 1.2 : 0), top = cy + (ch - blockH) / 2;
-      x.textBaseline = 'alphabetic';
-      x.font = '800 ' + nm.s + 'px "Baloo Bhai 2"'; x.fillStyle = '#12151F'; x.fillText(nm.text, tx, top + nm.s * 0.86);
-      if (ln) { x.font = '700 ' + ln.s + 'px "Hind Vadodara"'; x.fillStyle = DEEP; x.fillText(ln.text, tx, top + nm.s * 1.08 + gap + ln.s * 0.92); }
-    }
-    // chip on top
-    const chx = innerR - chipW, chy = by; x.save(); x.shadowColor = 'rgba(0,0,0,.18)'; x.shadowBlur = banner ? 8 : 0; rr(x, chx, chy, chipW, chipH, chipH / 2); x.fillStyle = o.demo ? '#FFD60A' : RED; x.fill(); x.restore();
-    x.font = '700 ' + cf + 'px "Hind Vadodara"'; x.fillStyle = o.demo ? '#5C070C' : '#fff'; x.textBaseline = 'middle'; x.textAlign = 'center'; x.fillText(chipTxt, chx + chipW / 2, chy + chipH / 2 + 1); x.textAlign = 'left';
-    x.restore();
+      const iw = img.naturalWidth, ih = img.naturalHeight, ar = iw / ih, cover = Math.max(G.w / iw, G.h / ih);
+      if (ar >= 2.5) { x.drawImage(img, (G.w - iw * cover) / 2, (G.h - ih * cover) / 2, iw * cover, ih * cover); }
+      else {
+        x.filter = 'blur(18px) saturate(1.2)'; x.drawImage(img, (G.w - iw * cover) / 2 - 20, (G.h - ih * cover) / 2 - 20, iw * cover + 40, ih * cover + 40); x.filter = 'none';
+        x.fillStyle = 'rgba(0,0,0,.42)'; x.fillRect(0, 0, G.w, G.h);
+        let s2 = G.h / ih; if (iw * s2 > G.w * 0.56) s2 = (G.w * 0.56) / iw; const dw = iw * s2, dh = ih * s2;
+        x.drawImage(img, 0, (G.h - dh) / 2, dw, dh);
+        const tx = dw + 34, tw = G.w - tx - 34;
+        const name = String(o.advertiser || '').trim() || (L() === 'gu' ? 'કંપનીનું નામ' : 'Company name'), line = String(o.line || '').trim();
+        const nm = fit(x, name, '800', 'Baloo Bhai 2', 66, 30, tw), ln = line ? fit(x, line, '700', 'Hind Vadodara', 42, 22, tw) : null;
+        const blockH = nm.s * 1.1 + (ln ? 10 + ln.s * 1.25 : 0), top = (G.h - blockH) / 2;
+        x.textBaseline = 'alphabetic';
+        x.font = '800 ' + nm.s + 'px "Baloo Bhai 2"'; x.fillStyle = '#FFFFFF'; x.fillText(nm.text, tx, top + nm.s * 0.88);
+        if (ln) { x.font = '700 ' + ln.s + 'px "Hind Vadodara"'; x.fillStyle = '#FFD60A'; x.fillText(ln.text, tx, top + nm.s * 1.1 + 10 + ln.s * 0.95); }
+      }
+    } else { x.fillStyle = '#B9C7B3'; x.font = '700 30px "Hind Vadodara"'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('POSTER', G.w / 2, G.h / 2); x.textAlign = 'left'; }
+    // small "જાહેરાત" tag (top-right) so readers know it is an advertisement
+    x.font = '700 20px "Hind Vadodara"'; const cw = Math.ceil(x.measureText(chipTxt).width) + 22;
+    rr(x, G.w - cw - 12, 10, cw, 30, 15); x.fillStyle = o.demo ? '#FFD60A' : 'rgba(227,30,36,.92)'; x.fill();
+    x.fillStyle = o.demo ? '#5C070C' : '#fff'; x.textBaseline = 'middle'; x.textAlign = 'center'; x.fillText(chipTxt, G.w - cw / 2 - 12, 26); x.textAlign = 'left';
     return c;
   }
   const loadImg = (src, cors = true) => new Promise((res, rej) => { const i = new Image(); if (cors) i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => rej(new Error('image failed to load')); i.src = src; });
@@ -88,13 +78,12 @@ export function adsModule(ctx) {
   // ---------------------------------------------------------------- preview (DOM, % geometry of the real 1080-wide frames)
   const pct = (n, of) => (n / of * 100).toFixed(4) + '%';
   function previewHtml(postBand, reelBand, postSrc, reelSrc) {
-    const P = AD_BAND.post, R = AD_BAND.reel, cut = P.y - 16;   // the v3 photo frame ends 16px above the band
+    const P = AD_BAND.post, R = AD_BAND.reel, cut = P.y;   // AT THIS TIME MEDIA template: the band fills the bottom 270px
     const ps = postSrc !== undefined ? postSrc : sample.post, rs = reelSrc !== undefined ? reelSrc : sample.reel;
     const postImg = ps ? '<img class="pv-src" src="' + esc(ps) + '" alt="" style="height:' + pct(1350, cut) + '">' : '<div class="pv-ph"></div>';
     const reelImg = rs ? '<img class="pv-src full" src="' + esc(rs) + '" alt="">' : '<div class="pv-ph"></div>';
     return '<div class="pvs"><figure><figcaption class="lbl">' + esc(t('pvPost')) + '</figcaption><div class="pv post">'
       + '<div class="pv-top" style="height:' + pct(cut, 1350) + '">' + postImg + '</div>'
-      + '<svg class="pv-edge" viewBox="0 0 1080 1350" preserveAspectRatio="none"><path d="M20 ' + (cut - 24) + ' V' + cut + ' H44 A24 24 0 0 1 20 ' + (cut - 24) + 'Z M1060 ' + (cut - 24) + ' V' + cut + ' H1036 A24 24 0 0 0 1060 ' + (cut - 24) + 'Z" fill="#a50e15"/><path d="M22.5 ' + (cut - 60) + ' V' + (cut - 24) + ' A21.5 21.5 0 0 0 44 ' + (cut - 2.5) + ' H1036 A21.5 21.5 0 0 0 1057.5 ' + (cut - 24) + ' V' + (cut - 60) + '" fill="none" stroke="#fff" stroke-width="5"/></svg>'
       + '<img class="pv-band" src="' + esc(postBand) + '" alt="" style="top:' + pct(P.y, 1350) + ';height:' + pct(P.h, 1350) + '"></div></figure>'
       + '<figure><figcaption class="lbl">' + esc(t('pvReel')) + '</figcaption><div class="pv reel">' + reelImg
       + '<img class="pv-band" src="' + esc(reelBand) + '" alt="" style="top:' + pct(R.y, 1920) + ';height:' + pct(R.h, 1920) + '"></div></figure></div>'
@@ -209,13 +198,19 @@ export function adsModule(ctx) {
     const s = stateOf(c);
     return '<article class="panel adcard ' + (s !== 'active' ? 'dim' : '') + '" data-adc="' + c.id + '" tabindex="0">'
       + '<div class="adcard-band"><img src="' + esc(c.band_post_url) + '" alt="" loading="lazy"></div>'
-      + '<div class="adcard-h"><div><h4>' + esc(c.advertiser) + '</h4><small class="muted">' + esc(c.line || '') + '</small></div><div class="adcard-chips">' + (c.is_demo ? '<span class="chip ad-demo">DEMO</span>' : '') + stChip(s) + '</div></div>'
+      + '<div class="adcard-h"><div><h4>' + esc(c.advertiser) + '</h4><small class="muted">' + esc(c.line || '') + '</small></div><div class="adcard-chips">' + (c.is_default ? '<span class="chip ad-default">' + esc(t('isDefault')) + '</span>' : '') + (c.is_builtin ? '<span class="chip">' + esc(t('builtin')) + '</span>' : '') + (c.is_demo ? '<span class="chip ad-demo">DEMO</span>' : '') + stChip(s) + '</div></div>'
       + '<div class="adcard-bars">' + bar(c, 'posts') + bar(c, 'reels') + '</div>'
       + '<div class="adcard-f"><span class="muted small mono">' + esc(t('dates')) + ': ' + esc(dateRange(c)) + '</span><span class="row">'
+      + (can.edit() && s === 'active' && !c.is_default ? '<button class="btn sm" data-default="' + c.id + '">' + esc(t('makeDefault')) + '</button>' : '')
       + (can.edit() && s !== 'complete' ? '<button class="btn sm" data-toggle="' + c.id + '">' + esc(c.status === 'paused' ? t('resume') : t('pause')) + '</button>' : '')
       + '<a class="btn sm" href="#/ads?c=' + c.id + '">' + esc(t('records')) + ' →</a></span></div></article>';
   }
   function bindRowActions(root, cs) {
+    $$('[data-default]', root).forEach((b) => b.addEventListener('click', async (e) => {
+      e.stopPropagation(); b.disabled = true;
+      const { error } = await sb.rpc('set_default_promotion', { p_campaign: Number(b.dataset.default) });
+      if (error) { b.disabled = false; return toast(error.message, 'err'); } toast('✓ ' + t('defaultSet')); renderView();
+    }));
     $$('[data-toggle]', root).forEach((b) => b.addEventListener('click', async (e) => {
       e.stopPropagation(); const c = cs.find((x) => x.id === Number(b.dataset.toggle)); if (!c) return; b.disabled = true;
       const { error } = await sb.from('ad_campaigns').update({ status: c.status === 'paused' ? 'active' : 'paused' }).eq('id', c.id).select('id');
@@ -260,11 +255,11 @@ export function adsModule(ctx) {
     if (!live()) return;
     v.innerHTML = '<div class="ads"><a class="link ad-back" href="#/ads">← ' + esc(t('back')) + '</a>'
       + '<section class="panel brk adhero"><div class="adhero-poster"><img src="' + esc(c.poster_url) + '" alt=""></div><div class="adhero-b">'
-      + '<div class="adcard-chips">' + (c.is_demo ? '<span class="chip ad-demo">DEMO</span>' : '') + stChip(s) + '<span class="chip">' + esc(t('dates')) + ': ' + esc(dateRange(c)) + '</span><span class="chip">' + esc(t('creative')) + ' v' + c.creative_rev + '</span></div>'
+      + '<div class="adcard-chips">' + (c.is_default ? '<span class="chip ad-default">' + esc(t('isDefault')) + '</span>' : '') + (c.is_builtin ? '<span class="chip">' + esc(t('builtin')) + '</span>' : '') + (c.is_demo ? '<span class="chip ad-demo">DEMO</span>' : '') + stChip(s) + '<span class="chip">' + esc(t('dates')) + ': ' + esc(dateRange(c)) + '</span><span class="chip">' + esc(t('creative')) + ' v' + c.creative_rev + '</span></div>'
       + '<h2 class="gu">' + esc(c.advertiser) + '</h2>' + (c.line ? '<p class="gu adline">' + esc(c.line) + '</p>' : '')
       + '<div class="adhero-bars">' + bar(c, 'posts', true) + bar(c, 'reels', true) + '</div>'
       + (ed ? '<div class="row adact"><button class="btn" id="ad-img">' + ic('wand') + ' ' + esc(t('changeImg')) + '</button><button class="btn" id="ad-edit">' + esc(t('editAd')) + '</button>'
-        + (s !== 'complete' ? '<button class="btn" data-toggle="' + c.id + '">' + esc(c.status === 'paused' ? t('resume') : t('pause')) + '</button>' : '') + '<button class="btn danger" id="ad-del">' + ic('x') + ' ' + esc(t('del')) + '</button></div>'
+        + (s !== 'complete' ? '<button class="btn" data-toggle="' + c.id + '">' + esc(c.status === 'paused' ? t('resume') : t('pause')) + '</button>' : '') + (s === 'active' && !c.is_default ? '<button class="btn" data-default="' + c.id + '">' + esc(t('makeDefault')) + '</button>' : '') + (c.is_builtin ? '' : '<button class="btn danger" id="ad-del">' + ic('x') + ' ' + esc(t('del')) + '</button>') + '</div>'
         : '<p class="muted small">' + ic('lock') + ' ' + esc(t('viewOnly')) + '</p>')
       + '<p class="muted small">' + esc(t('futureOnly')) + '</p></div></section>'
       + '<div class="grid2 adrec"><section class="panel"><div class="ph"><h3><small>01</small>' + esc(t('placements')) + ' <em class="mono muted">' + (pl || []).length + '</em></h3></div>'

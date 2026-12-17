@@ -6,6 +6,7 @@ import { adsModule } from './ads.js';
 import { promoModule } from './promo.js';
 import { liveModule } from './live.js';
 import { radarModule } from './radar.js';
+import { socialModule } from './social.js';
 import { validationModule, isNC, tabFilter } from './validation.js';
 
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
@@ -19,7 +20,7 @@ const T = {
   gu: {
     brandSub: 'કાલાવડ કંટ્રોલ રૂમ', signIn: 'સાઇન ઇન', email: 'ઈમેલ', password: 'પાસવર્ડ', signOut: 'સાઇન આઉટ', loginSig: 'કાલાવડ <em>ન્યૂઝરૂમ</em>', standby: 'STANDBY · સિગ્નલની રાહ',
     loginLead: 'ડ્રાફ્ટ મંજૂર કરો, કૅપ્શન સુધારો, રીલ્સ અને મંડી ભાવ — એક જ કંટ્રોલ રૂમમાં.', loginNote: 'ફક્ત એડમિન દ્વારા બનાવેલા એકાઉન્ટ જ સાઇન ઇન કરી શકે.',
-    dashboard: 'ડેશબોર્ડ', drafts: 'ડ્રાફ્ટ કતાર', reels: 'રીલ્સ', ads: 'જાહેરાત', keywords: 'ગામ અને કીવર્ડ', mandi: 'મંડી ભાવ', users: 'યુઝર્સ', settings: 'સેટિંગ્સ', activity: 'પ્રવૃત્તિ', watcher: 'વૉચર હેલ્થ', radar: 'Google Location Traffic',
+    dashboard: 'ડેશબોર્ડ', drafts: 'ડ્રાફ્ટ કતાર', reels: 'રીલ્સ', ads: 'જાહેરાત', keywords: 'ગામ અને કીવર્ડ', mandi: 'મંડી ભાવ', users: 'યુઝર્સ', settings: 'સેટિંગ્સ', activity: 'પ્રવૃત્તિ', watcher: 'વૉચર હેલ્થ', radar: 'Google Location Traffic', social: 'સોશિયલ મીડિયા', livePv: 'લાઇવ પ્રિવ્યૂ',
     gNews: 'ન્યૂઝરૂમ', gData: 'ડેટા', gAdmin: 'એડમિન', menu: 'મેનુ', home: 'હોમ',
     nocontent: 'ન્યૂઝ કન્ટેન્ટ નથી (No basic news content but detected)', draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', rejected: 'નામંજૂર', published: 'પ્રકાશિત', all: 'બધા',
     approve: 'મંજૂર · પોસ્ટ માટે તૈયાર', reject: 'નામંજૂર', toDraft: 'ડ્રાફ્ટમાં પાછું', save: 'સેવ', edit: 'એડિટ', markPublished: 'પ્રકાશિત માર્ક',
@@ -43,7 +44,7 @@ const T = {
   en: {
     brandSub: 'Kalavad Control Room', signIn: 'Sign in', email: 'Email', password: 'Password', signOut: 'Sign out', loginSig: 'Kalavad <em>Newsroom</em>', standby: 'STANDBY · AWAITING SIGNAL',
     loginLead: 'Approve drafts, polish captions, run reels and mandi rates — from one control room.', loginNote: 'Only accounts created by an admin can sign in.',
-    dashboard: 'Dashboard', drafts: 'Draft queue', reels: 'Reels', ads: 'Ads', keywords: 'Villages & keywords', mandi: 'Mandi rates', users: 'Users', settings: 'Settings', activity: 'Activity', watcher: 'Watcher health', radar: 'Google Location Traffic',
+    dashboard: 'Dashboard', drafts: 'Draft queue', reels: 'Reels', ads: 'Ads', keywords: 'Villages & keywords', mandi: 'Mandi rates', users: 'Users', settings: 'Settings', activity: 'Activity', watcher: 'Watcher health', radar: 'Google Location Traffic', social: 'Social Media', livePv: 'Live preview',
     gNews: 'Newsroom', gData: 'Data', gAdmin: 'Admin', menu: 'Menu', home: 'Home',
     nocontent: 'No news content (detected)', draft: 'Draft', approved: 'Ready', rejected: 'Rejected', published: 'Published', all: 'All',
     approve: 'Approve · ready to post', reject: 'Reject', toDraft: 'Back to draft', save: 'Save', edit: 'Edit', markPublished: 'Mark published',
@@ -82,7 +83,7 @@ const P = {
   reels: '<path d="M4 4h16v16H4zM4 9h16M9 4l3 5M15 4l3 5M10 13v5l4-2.5z"/>', keywords: '<path d="M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
   mandi: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
-  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', radar: '<path d="M12 22s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="10" r="2.5"/>', watcher: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', ads: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', social: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1"/>', radar: '<path d="M12 22s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="10" r="2.5"/>', watcher: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', ads: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>', refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/>',
   left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>', logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>', lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   wand: '<path d="m15 4 5 5L9 20H4v-5zM13 6l5 5"/>', ig: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1"/>', pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11z"/>',
@@ -114,6 +115,7 @@ async function mandiShare(el, o) { if (!el) return; try { const m = await import
 let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago }));   // select posts -> reel request
 let VAL = null; const val = () => (VAL ||= validationModule({ sb, esc, ic, toast, L: () => lang }));   // news validation analyzer (no-content tab)
 let AD = null; let PROMO = null; const promo = () => (PROMO ||= promoModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Include promotion (per-post ad)
+let SM = null; const social = () => (SM ||= socialModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Social Media tab (tracked accounts + keywords)
 let RD = null; const radar = () => (RD ||= radarModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Google Location Traffic (local radar leads)
 const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
 let LV = null; const lv = () => (LV ||= liveModule({ sb, $, $$, esc, ic, L: () => lang, timers: S.timers, onRefetch: () => refetchView() }));   // live-data bar: Refetch, last updated, no-news / scraper-down popup
@@ -159,7 +161,7 @@ function loginView() {
 
 // ---------- shell ----------
 const NAV = [
-  { k: 'dashboard', g: 'gNews' }, { k: 'drafts', g: 'gNews' }, { k: 'reels', g: 'gNews' }, { k: 'ads', g: 'gNews' }, { k: 'watcher', g: 'gNews' }, { k: 'radar', g: 'gNews' },
+  { k: 'dashboard', g: 'gNews' }, { k: 'drafts', g: 'gNews' }, { k: 'reels', g: 'gNews' }, { k: 'ads', g: 'gNews' }, { k: 'watcher', g: 'gNews' }, { k: 'radar', g: 'gNews' }, { k: 'social', g: 'gNews' },
   { k: 'mandi', g: 'gData' }, { k: 'keywords', g: 'gData' },
   { k: 'activity', g: 'gAdmin', need: 'edit' }, { k: 'users', g: 'gAdmin', need: 'admin' }, { k: 'settings', g: 'gAdmin' },
 ];
@@ -276,7 +278,7 @@ async function recoverSlide(img) {
   img.src = PENDING_FRAME; img.dataset.recovered = 'pending';   // never fall back to the raw photo
 }
 /** The new photo inside the post's own poster frame (client-side, see poster-frame.js). Returns a blob: URL, or null (caller keeps the placeholder). */
-const PF_URL = new URL('poster-frame.js?v=pf3', import.meta.url).href;
+const PF_URL = new URL('poster-frame.js?v=pf4', import.meta.url).href;
 const KALAVAD_BRAND = { brandName: 'AT THIS TIME', brandTag: 'KALAVAD', handle: '@at_this_time_kalavad' };
 const GU_DAYS = ['રવિવાર', 'સોમવાર', 'મંગળવાર', 'બુધવાર', 'ગુરુવાર', 'શુક્રવાર', 'શનિવાર'];
 /** The poster's date line (lib/render.tsx dateLine): dd/mm/yyyy + Gujarati weekday, IST, of the story's publish time. */
@@ -299,11 +301,38 @@ function reframe(p, photoUrl, baseHint) {
     try {
       const [base, photo] = await Promise.all([baseFor(p, baseHint), loadImg(photoUrl, true)]); if (!photo) return null;
       const m = await import(/* @vite-ignore */ PF_URL);
+      if (m.composeAtm && p.story?.kalavad !== false) {   // Kalavad: rebuild the AT THIS TIME MEDIA poster with the new photo + the post's promotion band
+        const band = await promo().state(p.id).then((s) => promo().bandOf(s)).catch(() => null);
+        try { return URL.createObjectURL(await m.composeAtm({ photo, headline: p.headline, location: p.location, publishedAt: p.story?.published_at || p.created_at, bandUrl: band, handle: KALAVAD_BRAND.handle })); } catch (e) { console.warn('poster reframe (atm)', e.message); }
+      }
       if (base) { try { return URL.createObjectURL(await m.framePoster({ base, photo, brand: { ...KALAVAD_BRAND, date: posterDate(p) } })); } catch (e) { console.warn('poster reframe (from the last poster)', e.message); } }   // no photo window in the last poster (it was the no-photo card): build the poster from the headline
       return URL.createObjectURL(await m.composePoster({ photo, headline: p.headline, location: p.location, brand: { ...KALAVAD_BRAND, date: posterDate(p) }, seedKey: p.headline + '|' + p.id }));
     } catch (e) { console.warn('poster reframe', e); return null; }
   })();
   reframed.set(key, job); void job.then((r) => { if (!r) reframed.delete(key); }); return job;
+}
+/** Draft editor: slide 1 is redrawn in the browser with the SAME layout as the server poster (lib/atm-layout.mjs), so the promotion
+ *  picked under "Promotion" and headline edits show at once. The deployed poster follows on the next pipeline run. Mandi / Jasdan posts keep their own poster. */
+function livePreview(p) {
+  const car = $('#car'), img = car && $('.trk img', car);
+  if (!img || /^mandi/.test(p.template || '') || p.story?.kalavad === false) return { band() {} };
+  const photoUrl = overridePhoto(p) || p.story?.image_url || null;
+  let band = null, timer = 0, seq = 0, photoP = null, started = false;
+  const draw = async () => {
+    const my = ++seq;
+    try {
+      const m = await import(/* @vite-ignore */ PF_URL);
+      photoP ||= photoUrl ? loadImg(photoUrl, true) : Promise.resolve(null);
+      const photo = await photoP, hl = $('textarea[name=headline]')?.value ?? p.headline;
+      const blob = await m.composeAtm({ photo, headline: hl, location: p.location, publishedAt: p.story?.published_at || p.created_at, bandUrl: band, handle: KALAVAD_BRAND.handle });
+      if (my !== seq || !img.isConnected) return;
+      const old = img.dataset.liveUrl; img.dataset.liveUrl = img.src = URL.createObjectURL(blob); if (old) URL.revokeObjectURL(old);
+      img.dataset.recovered = 'live'; img.classList.remove('broken');
+      if (!$('.live-chip', car)) car.insertAdjacentHTML('beforeend', '<span class="live-chip">' + esc(t('livePv')) + '</span>');
+    } catch (e) { console.warn('live preview', e?.message || e); }
+  };
+  $('textarea[name=headline]')?.addEventListener('input', () => { if (!started) return; clearTimeout(timer); timer = setTimeout(draw, 350); });
+  return { band(b) { band = b || null; started = true; void draw(); } };
 }
 function hydrateReframes(scope) {
   $$('img[data-reframe]', scope).forEach((img) => {
@@ -355,6 +384,7 @@ async function setStatus(id, status, quiet) {
 const srcHealth = (s) => (!s.enabled ? 'o' : !String(s.last_status || '').toLowerCase().startsWith('ok') ? 'r' : (mins(s.last_fetched_at) ?? 9e9) > 720 ? 'a' : 'g');
 const VIEWS = {
   async radar(v) { return radar().render(v); },
+  async social(v) { return social().render(v); },
   async dashboard(v, live) {
     const c = (q) => q.then((r) => r.count ?? 0);
     const head = () => sb.from('posts').select('id, stories!inner(kalavad)', { count: 'exact', head: true }).eq('active', true).eq('stories.kalavad', true);
@@ -614,10 +644,11 @@ async function openPost(id) {
   bindCarousel($('#car')); dropMissingSlides($('#car'));
   const cap = $('textarea[name=caption]'); const paintCap = () => { $('#mcap').innerHTML = `<b>${esc(String(handle).replace(/^@/, ''))}</b>${hashHtml(cap.value)}`; const n = [...cap.value].length, c = $('#ccount'); if (c) { c.textContent = `${n}/2200`; c.classList.toggle('over', n > 2200); } };
   cap?.addEventListener('input', paintCap); paintCap();
+  const live = livePreview(p);
+  promo().mount(p, (band, _s, noPanel) => { if (!noPanel) live.band(band); });
   if (!ed) return;
   bindAI(id, p, paintCap);
   bindMedia(id, p);
-  promo().mount(p);
   $('#pf').addEventListener('submit', async (e) => {
     e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
     const upd = { headline: fd.headline.trim(), summary: fd.summary.trim(), caption: fd.caption, hashtags: fd.hashtags.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)) };

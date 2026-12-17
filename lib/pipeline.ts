@@ -109,7 +109,7 @@ export async function renderPost(postId: number, designOverride?: string | null,
   if (!p) throw new Error('post not found');
   const ws = getWorkspace(p.ws_id)!;
   const fd = await frameDataForPost(p), st = brandForFrame(settingsForPost(p, ws.settings), brand), design = designOfPost(p, designOverride);
-  const ad = await adBandDataUri(p); // advertiser footer band (Ads), null = none
+  const ad = await adBandDataUri(p, brand); // promotion footer band (placed campaign > editor's 'none' > default promotion), null = none
   const png = design === 'v3' && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { ad }) : await renderFrame(normTpl(p.template), withAd(st, ad), fd);
   const out = framePath(p.id, p.rev, 0, design, brand);
   fs.writeFileSync(out, png);
@@ -134,8 +134,9 @@ export async function renderSlidePng(postId: number, n: number, designOverride?:
   const ws = getWorkspace(p.ws_id)!;
   const fd = await frameDataForPost(p), st = brandForFrame(settingsForPost(p, ws.settings), brand);
   // v3: the cover slide (1) is the v3 poster with a swipe hint; slides 2-3 (summary, rates) stay v2 so they match the carousel text layout
-  const png = detail ? (design === 'v3' ? await renderDetailV3(st, fd).catch(() => renderSlide(2, st, fd)) : await renderSlide(2, st, fd))
-    : design === 'v3' && n === 1 && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { swipe: true, ad: await adBandDataUri(p) }) : await renderSlide(n, n === 1 ? withAd(st, await adBandDataUri(p)) : st, fd);
+  const ad = await adBandDataUri(p, brand);
+  const png = detail ? (design === 'v3' ? await renderDetailV3(st, fd, { ad }).catch(() => renderSlide(2, st, fd)) : await renderSlide(2, st, fd))
+    : design === 'v3' && n === 1 && normTpl(p.template) !== 'mandi' && hasRealImage(fd) ? await renderPostV3(st, fd, { swipe: true, ad }) : await renderSlide(n, n === 1 ? withAd(st, ad) : st, fd);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, png);
   return png;
@@ -202,7 +203,7 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   // A regeneration (e.g. the admin's "regenerate text") rewrites flags: keep the advertiser footer (flags.ad) of a placed post, otherwise the
   // re-rendered poster loses its promotion footer until the next ads sync (and stays without it if that sync does not run).
   let flagsOut = flags;
-  if (existing?.flags) { try { const prevAd = JSON.parse(existing.flags || '{}').ad; if (prevAd) flagsOut = JSON.stringify({ ...JSON.parse(flags), ad: prevAd }); } catch { /* keep new flags */ } }
+  if (existing?.flags) { try { const prev = JSON.parse(existing.flags || '{}'); if (prev.ad || prev.adOff) flagsOut = JSON.stringify({ ...JSON.parse(flags), ...(prev.ad ? { ad: prev.ad } : {}), ...(prev.adOff ? { adOff: true } : {}) }); } catch { /* keep new flags */ } }
   const caption = rich ? rich.caption : brandCaption(ws.settings, s.headline, tpl, it, s.score, tpl === 'mandi' && s.yard ? `${s.yard} બજાર ભાવ` : '');
   const tagsJson = JSON.stringify(rich ? rich.parts.hashtags : s.hashtags);
   if (existing) {

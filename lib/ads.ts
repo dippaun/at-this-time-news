@@ -9,7 +9,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { DATA_DIR, db, log } from './db';
+import { DATA_DIR, db, log, getWorkspace, saveSettings } from './db';
 import { remoteEnabled } from './remote';
 
 /** Footer band geometry (keep in sync with admin-src/ads.js): band PNGs are full width, with a 20px transparent margin baked in. */
@@ -24,14 +24,28 @@ async function call(body: any): Promise<any> {
   return JSON.parse(t);
 }
 
-export function postAd(p: any): PostAd | null {
-  try { const a = JSON.parse(p?.flags || '{}').ad; return a && typeof a.url === 'string' && /^https:\/\//.test(a.url) ? a : null; } catch { return null; }
+/** The DEFAULT promotion (built-in Atur unless an editor picked another default in the admin). Kept in the workspace settings by syncAds
+ *  from Supabase (private.default_promotion()), so the export job renders it without calling Supabase. */
+export function defaultAd(wsId?: number): PostAd | null {
+  try {
+    const a: any = (getWorkspace(Number(wsId) || 1)?.settings as any)?.adDefault;
+    return a && typeof a.url === 'string' && /^https:\/\//.test(a.url) ? { pl: 0, c: Number(a.c) || 0, url: a.url, rev: Number(a.rev) || 1 } : null;
+  } catch { return null; }
+}
+/** Footer band of a post: the editor's / placed campaign (flags.ad) > none if the editor removed promotion (flags.adOff) > the default promotion.
+ *  The main (Jasdan) portal never gets the default band (brand = 'jasdan' => explicit placements only, as before). */
+export function postAd(p: any, brand: 'kalavad' | 'jasdan' = 'kalavad'): PostAd | null {
+  let fl: any = {};
+  try { fl = JSON.parse(p?.flags || '{}'); } catch { return null; }
+  const a = fl.ad; if (a && typeof a.url === 'string' && /^https:\/\//.test(a.url)) return a;
+  if (fl.adOff || brand === 'jasdan') return null;
+  return defaultAd(p?.ws_id);
 }
 
 const bandCache = new Map<string, string>();
 /** The band PNG as a data URI (cached in DATA_DIR/media/ad-<sha>.png). Null if it cannot be loaded (the frame then renders without it). */
-export async function adBandDataUri(p: any): Promise<string | null> {
-  const ad = postAd(p); if (!ad) return null;
+export async function adBandDataUri(p: any, brand: 'kalavad' | 'jasdan' = 'kalavad'): Promise<string | null> {
+  const ad = postAd(p, brand); if (!ad) return null;
   const hit = bandCache.get(ad.url); if (hit) return hit;
   const f = path.join(DATA_DIR, 'media', `ad-${crypto.createHash('sha1').update(ad.url).digest('hex').slice(0, 16)}.png`);
   try {
@@ -65,6 +79,27 @@ export async function syncAds(wsId: number, renderPost: (id: number) => Promise<
   // posts an editor promoted from the admin (maybe outside the freshest 60) come back too
   for (const id of want.keys()) if (!ids.includes(id) && d.prepare('SELECT 1 FROM posts WHERE id=? AND ws_id=?').get(id, wsId)) ids.push(id);
   let changed = 0;
+  // default promotion (stored in Postgres: ad_campaigns.is_default) -> workspace settings, so every render / export uses it
+  const df = res.default && /^https:\/\//.test(String(res.default.band_post_url || ''))
+    ? { c: Number(res.default.id) || 0, url: String(res.default.band_post_url), reelUrl: String(res.default.band_reel_url || ''), rev: Number(res.default.creative_rev) || 1 } : null;
+  const prevDf = (getWorkspace(wsId)?.settings as any)?.adDefault || null;
+  if (JSON.stringify(prevDf) !== JSON.stringify(df)) {
+    saveSettings(wsId, { adDefault: df } as any);
+    log(wsId, 'info', 'Ads: default promotion ' + (df ? 'campaign #' + df.c : 'none') + ' (Kalavad posters re-render with it)');
+    fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now()));
+  }
+  // posts where the editor chose "no promotion" (post_promotions.mode = 'off'): no default band either
+  const off = new Set<number>((Array.isArray(res.off) ? res.off : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0));
+  const flaggedOff = (d.prepare("SELECT id FROM posts WHERE ws_id=? AND json_extract(flags, '$.adOff') IS NOT NULL").all(wsId) as { id: number }[]).map((r) => r.id);
+  for (const id of new Set([...off, ...flaggedOff])) {
+    const row = d.prepare('SELECT id, flags FROM posts WHERE id=? AND ws_id=?').get(id, wsId) as any; if (!row) continue;
+    const fl = (() => { try { return JSON.parse(row.flags || '{}'); } catch { return {}; } })();
+    if (!!fl.adOff === off.has(id)) continue;
+    if (off.has(id)) fl.adOff = true; else delete fl.adOff;
+    d.prepare('UPDATE posts SET flags=?, rev=rev+1, updated_at=? WHERE id=?').run(JSON.stringify(fl), Date.now(), id);
+    try { await renderPost(id); } catch (e: any) { log(wsId, 'warn', 'Promotion re-render of post #' + id + ' failed: ' + String(e.message).slice(0, 80)); }
+    changed++;
+  }
   for (const id of ids) {
     const row = d.prepare('SELECT id, flags FROM posts WHERE id=?').get(id) as any; if (!row) continue;
     const fl = (() => { try { return JSON.parse(row.flags || '{}'); } catch { return {}; } })();

@@ -34,8 +34,9 @@ Deno.serve(async (req) => {
       const sources = await sql`select id, enabled, admin_version from public.sources where admin_version > admin_synced_version`;
       const keywords = await sql`select kind, parent, en, gu, origin from public.keywords where enabled order by id`;
       const settings = await sql`select key, value from public.app_settings`;
-      const jobs = await sql`select j.id, j.kind, j.post_id, j.lead_id, case when j.lead_id is null then null else jsonb_build_object('id', l.id, 'type', l.type, 'title', l.title, 'summary', l.summary, 'village', l.village, 'place_name', l.place_name, 'source_url', l.source_url, 'maps_url', l.maps_url, 'published_at', l.published_at, 'lat', l.lat, 'lng', l.lng) end as lead
-        from public.jobs j left join public.local_leads l on l.id = j.lead_id where j.status = 'queued' order by j.id limit 20`;
+      const jobs = await sql`select j.id, j.kind, j.post_id, j.lead_id, case when j.lead_id is null then null else jsonb_build_object('id', l.id, 'type', l.type, 'title', l.title, 'summary', l.summary, 'village', l.village, 'place_name', l.place_name, 'source_url', l.source_url, 'maps_url', l.maps_url, 'published_at', l.published_at, 'lat', l.lat, 'lng', l.lng) end as lead,
+          case when j.social_item_id is null then null else jsonb_build_object('id', si.id, 'platform', si.platform, 'permalink', si.permalink, 'caption', si.caption, 'media_type', si.media_type, 'image_url', coalesce(si.stored_media_url, si.thumb_url, case when si.media_type = 'image' then si.media_url end), 'posted_at', si.posted_at) end as social
+        from public.jobs j left join public.local_leads l on l.id = j.lead_id left join public.social_items si on si.id = j.social_item_id where j.status = 'queued' order by j.id limit 20`;
       return json({ posts, sources, keywords, settings, jobs });
     }
 
@@ -43,6 +44,8 @@ Deno.serve(async (req) => {
       for (const p of arr(body.posts)) await sql`update public.posts set admin_synced_version = greatest(admin_synced_version, ${Number(p.version)}) where id = ${Number(p.id)}`;
       for (const s of arr(body.sources)) await sql`update public.sources set admin_synced_version = greatest(admin_synced_version, ${Number(s.version)}) where id = ${Number(s.id)}`;
       for (const j of arr(body.jobs)) await sql`update public.jobs set status = ${j.ok ? 'done' : 'failed'}, result = ${String(j.result || '').slice(0, 300)}, done_at = now() where id = ${Number(j.id)}`;
+      // social_draft jobs: link the found social item to the draft post the pipeline made (failed jobs put the item back to 'new')
+      for (const j of arr(body.jobs)) await sql`update public.social_items si set post_id = coalesce(substring(jb.result from 'post #([0-9]+)')::bigint, si.post_id), status = case when jb.status = 'failed' then 'new' else si.status end from public.jobs jb where jb.id = ${Number(j.id)} and jb.kind = 'social_draft' and si.id = jb.social_item_id`;
       return json({ ok: true });
     }
 

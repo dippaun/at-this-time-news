@@ -86,6 +86,32 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
       } catch (e: any) { ackJobs.push({ id: j.id, ok: false, result: String(e.message).slice(0, 200) }); }
       continue;
     }
+    if (j.kind === 'social_draft') { // admin "Social Media" tab -> Make News Draft: the public post (image / video thumbnail + caption) enters the NORMAL pipeline
+      // as a Kalavad item: always a DRAFT, the validator rewrites it as news, the photo/watermark gate applies, and the source account is never named in the post.
+      const sm = j.social || {};
+      try {
+        const cap = String(sm.caption || '').replace(/[#@][\w\u0A80-\u0AFF_.]+/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[ \t]+/g, ' ').trim();
+        const title = (cap.split(/\n/).map((x: string) => x.trim()).find((x: string) => x.length >= 12) || cap).slice(0, 180);
+        if (!title || !sm.permalink) throw new Error('social item has no text');
+        if (!sm.image_url) throw new Error('social item has no image');
+        const link = String(sm.permalink);
+        let item = d.prepare('SELECT id FROM items WHERE ws_id=? AND link_hash=?').get(wsId, sha(link)) as any;
+        if (!item) {
+          const c = classify(title, cap, 'general');
+          const info = d.prepare(`INSERT OR IGNORE INTO items (ws_id, source_id, link_hash, title_hash, title, link, description, publisher, image_url, lang, published_at, fetched_at, category, focus, priority, tag, via, kscore, kprimary)
+            VALUES (?,NULL,?,?,?,?,?,'',?,?,?,?,?,?,?,'kalavad','social',60,1)`)
+            .run(wsId, sha(link), sha(normTitle(title) + ':social' + sm.id), title, link, cap.slice(0, 4000), String(sm.image_url), /[\u0A80-\u0AFF]/.test(cap) ? 'gu' : 'en', sm.posted_at ? Date.parse(sm.posted_at) : Date.now(), Date.now(), c.category, c.focus, 40 + c.priority);
+          item = { id: Number(info.lastInsertRowid) };
+        }
+        if (!item?.id) throw new Error('could not queue the social post as a story');
+        await deps.createPostForItem(wsId, item.id);
+        const post = d.prepare('SELECT id, status FROM posts WHERE item_id=?').get(item.id) as any;
+        ackJobs.push({ id: j.id, ok: true, result: post ? `draft post #${post.id} (${post.status})` : 'story queued (no post: the validator found no news in it)' });
+        log(wsId, 'info', `Admin panel job: social item #${sm.id} -> ${post ? 'post #' + post.id : 'story'} (draft pipeline)`);
+        changed++;
+      } catch (e: any) { ackJobs.push({ id: j.id, ok: false, result: String(e.message).slice(0, 200) }); }
+      continue;
+    }
     const p = d.prepare('SELECT * FROM posts WHERE id=?').get(j.post_id) as any;
     if (!p) { ackJobs.push({ id: j.id, ok: false, result: 'post not found in pipeline' }); continue; }
     try {

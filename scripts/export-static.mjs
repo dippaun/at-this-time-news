@@ -79,11 +79,17 @@ async function getFrame(url, tries = 2) {
   }
 }
 const PRIORITY = new Set(manifest?.priority || []); // frames the admin panel / portals link: never leave them as a 404
+// Kalavad posters + detail cards are cached per STYLE (AT THIS TIME MEDIA template + default promotion band): a new style re-renders them,
+// and until a frame is re-rendered the previous render is served (stale, never a placeholder) and the frame is deferred to the next run.
+const STYLE = /^[a-z0-9-]{3,40}$/.test(manifest?.style || '') ? manifest.style : '';
+const styled = (brand, kind) => STYLE && brand === 'kalavad' && kind !== '-reel';
 const PENDING = fs.existsSync(new URL('./frame-pending.jpg', import.meta.url)) ? fs.readFileSync(new URL('./frame-pending.jpg', import.meta.url)) : null;
 const placeholders = new Set();
 const deadline = Date.now() + BUDGET_MS;
 const deferred = new Set();
-const list = [...assets];
+// admin/portal-linked frames first, posters before detail cards, so a style change reaches what people look at first
+const rank = (u) => (u.startsWith('/frames/') ? (PRIORITY.has(u) ? 0 : 2) + (/-s\d\.jpg$|-reel\.jpg$/.test(u) ? 1 : 0) : -1);
+const list = [...assets].sort((a, b) => rank(a) - rank(b));
 async function doAsset(u) {
   try {
     if (u.startsWith('/media/')) {
@@ -94,12 +100,18 @@ async function doAsset(u) {
       if (!m) return;
       { m.brand = m[1] === 'jasdan' ? 'jasdan' : 'kalavad'; m[1] = m[2]; m[2] = m[3]; m[3] = m[4]; } // folder = portal brand }
 
-      const rel = (m.brand === 'jasdan' ? 'jasdan/' : 'kalavad/') + path.basename(u); // one cached render per brand: the portals never share a branded frame
+      const legacy = (m.brand === 'jasdan' ? 'jasdan/' : 'kalavad/') + path.basename(u); // one cached render per brand: the portals never share a branded frame
+      const rel = styled(m.brand, m[3]) ? 'kalavad/' + STYLE + '--' + path.basename(u) : legacy;
       const cached = path.join(FRAME_CACHE, rel);
       fs.mkdirSync(path.dirname(cached), { recursive: true });
       keepFrames.add(rel);
       if (!fs.existsSync(cached)) {
-        if (Date.now() > deadline) { deferred.add(u); return; }
+        if (Date.now() > deadline) {
+          deferred.add(u);
+          const old = path.join(FRAME_CACHE, legacy);
+          if (rel !== legacy && fs.existsSync(old)) { keepFrames.add(legacy); write(u, fs.readFileSync(old)); ok++; } // previous style until re-rendered
+          return;
+        }
         const dz = (u.match(/-(v\d+)(?:-reel|-s\d)?\.jpg$/) || [])[1] || 'v3'; // design is part of the file name
         const r = await getFrame(`${BASE}/api/frame/${m[1]}${m[3] === '-reel' ? '?format=reel&' : m[3] ? `?slide=${m[3].slice(2)}&` : `?v=${m[2]}&`}design=${dz}${m.brand === 'jasdan' ? '&brand=jasdan' : ''}`);
         if (!r.ok) { deferred.add(u); return; } // a frame that fails to render retries next run (placeholder for priority frames) instead of failing the whole deploy

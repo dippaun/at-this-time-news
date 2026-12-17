@@ -5,6 +5,10 @@ import { MEDIA_DIR, imageUsable } from '@/lib/media';
 import { frameUrl } from '@/lib/site';
 import { slidesForPost, postWithItem } from '@/lib/pipeline';
 import { guaranteeImages } from '@/lib/imagefix';
+import crypto from 'crypto';
+import { defaultAd } from '@/lib/ads';
+// @ts-ignore plain ESM layout module
+import { ATM } from '@/lib/atm-layout.mjs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
@@ -63,5 +67,7 @@ export async function GET(req: Request) {
   const priority = [...admin, ...main];
   const base = process.env.NEXT_PUBLIC_BASE_PATH || '';
   const rel = (f: string) => (base && f.startsWith(base) ? f.slice(base.length) : f);
-  return Response.json({ media, frames: frames.map(rel), priority: priority.map(rel), posts: c.posts.length, stories: c.items.length, repaired, stillMissing: c.missing.length });
+  // Kalavad poster style: template version + the default promotion band. A change re-renders the Kalavad posters (export cache key).
+  const style = ATM.STYLE + '-' + crypto.createHash('sha1').update(defaultAd(listWorkspaces()[0]?.id)?.url || 'none').digest('hex').slice(0, 8);
+  return Response.json({ style, media, frames: frames.map(rel), priority: priority.map(rel), posts: c.posts.length, stories: c.items.length, repaired, stillMissing: c.missing.length });
 }

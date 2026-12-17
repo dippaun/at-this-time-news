@@ -15,6 +15,25 @@ import type { WorkspaceSettings } from './db';
 import type { FrameData } from './render';
 import { dateLine } from './render';
 import { splitHeadline } from './headline';
+// @ts-ignore plain ESM module shared with the admin live preview (admin-src/poster-frame.js)
+import { atmPostTree, atmDetailTree, atmDate, bandHeight } from './atm-layout.mjs';
+
+// ---------------------------------------------------------------- AT THIS TIME MEDIA templates (Kalavad posts, Dec 2026)
+/** The Kalavad edition uses Deep's official AT THIS TIME MEDIA post templates; the main (Jasdan) portal keeps the crimson v3 poster. */
+export const useAtm = (s: WorkspaceSettings) => s.brandTag !== 'MEDIA' && process.env.ATM_FRAMES !== '0';
+let _atmAssets: { logo: string; cta: string } | null = null;
+function atmAssets() {
+  if (!_atmAssets) {
+    const f = (n: string) => 'data:image/png;base64,' + fs.readFileSync(path.join(process.cwd(), 'public', 'brand', n)).toString('base64');
+    _atmAssets = { logo: f('atm-logo.png'), cta: f('cta-strip.png') };
+  }
+  return _atmAssets;
+}
+/** Band height from the PNG header of a data: URI band (IHDR width/height), default 270. */
+function bandH(uri?: string | null) {
+  try { const b = Buffer.from(String(uri).split(',')[1].slice(0, 44), 'base64'); return bandHeight(b.readUInt32BE(16), b.readUInt32BE(20)); } catch { return 270; }
+}
+const atmBase = (s: WorkspaceSettings, d: FrameData, ad?: string | null) => ({ ...atmAssets(), date: atmDate(d.publishedAt), location: s.location || '', handle: s.handle || '@at_this_time_kalavad', band: ad || null, bandH: ad ? bandH(ad) : 0 });
 
 export const V3 = { W: 1080, POST_H: 1350, REEL_H: 1920, RADIUS: 24, BORDER: 5, YELLOW: '#FFD60A' };
 type Geo = { w: number; h: number; hdrTop: number; hdrH: number; fx: number; fy: number; fw: number; fh: number; reel: boolean };
@@ -235,6 +254,7 @@ function adapt(g: Geo, plan: HeaderPlan, ad = false): Geo {
 }
 async function renderFull(g0: Geo, s: WorkspaceSettings, d: FrameData, opt: { swipe?: boolean; ad?: string | null } = {}) {
   const ad = !g0.reel && opt.ad ? opt.ad : null;
+  if (!g0.reel && useAtm(s)) return png(atmPostTree({ ...atmBase(s, d, ad), photo: d.image, headline: String(d.headline || '').trim() }), 1080, 1350);
   const plan = await planFor(g0, d); const g = adapt(g0, plan, !!ad);
   return png(
     <div style={{ display: 'flex', position: 'relative', width: g.w, height: g.h, overflow: 'hidden', background: '#B8111A' }}>
@@ -278,8 +298,12 @@ export function detailPoints(d: FrameData & { points?: string[]; body?: string[]
   return pts.slice(0, 5).map((x) => (x.length > 150 ? x.slice(0, 147).replace(/\s+\S*$/, '') + '…' : x));
 }
 /** Slide 2 of the 2-slide Instagram post: the detailed content card (Gujarati headline + key points) in the v3 crimson branding. */
-export async function renderDetailV3(s: WorkspaceSettings, d: FrameData & { points?: string[]; body?: string[] }) {
+export async function renderDetailV3(s: WorkspaceSettings, d: FrameData & { points?: string[]; body?: string[] }, opt: { ad?: string | null } = {}) {
   const g = POST_GEO, head = String(d.headline || '').trim(), pts = detailPoints(d);
+  if (useAtm(s)) {
+    const chipsA = [...new Set([d.tag, ...(d.keywords || [])].map((x) => String(x || '').replace(/^#/, '').trim()).filter((x) => x && x.length <= 18 && /[\u0A80-\u0AFF]/.test(x)))].slice(0, pts.length <= 3 ? 4 : 0);
+    return png(atmDetailTree({ ...atmBase(s, d, opt.ad), headline: head, points: pts, chips: chipsA }), 1080, 1350);
+  }
   const hs = head.length <= 38 ? 66 : head.length <= 64 ? 58 : head.length <= 95 ? 50 : 44;
   const total = pts.join('').length;
   const chips = [...new Set([d.tag, ...(d.keywords || [])].map((x) => String(x || '').replace(/^#/, '').trim()).filter((x) => x && x.length <= 18 && /[\u0A80-\u0AFF]/.test(x)))].slice(0, pts.length <= 3 ? 4 : 0);

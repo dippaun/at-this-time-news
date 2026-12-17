@@ -1,23 +1,23 @@
-// Include promotion (પ્રમોશન ઉમેરો) in the post draft editor + "પ્રમોશન" badge on draft cards.
-// State lives in Supabase: public.post_promotions (editor choice) + public.ad_placements (the counted ad slot).
-// RPCs: post_promotion(post) reads, set_post_promotion(post, on, campaign) claims / releases the slot (editors only).
+// Promotion (પ્રમોશન) in the post draft editor + "પ્રમોશન" badge on draft cards.
+// Every Kalavad post carries the DEFAULT promotion (built-in Atur unless another default is chosen in Jaherat). An editor can pick another
+// campaign or "No promotion" for one post. State lives in Supabase only: public.post_promotions (editor choice) + public.ad_placements
+// (counted slot) + ad_campaigns.is_default. RPCs: post_promotion(post) reads, set_post_promo(post, 'default' | 'none' | '<id>') writes.
+// The pick is shown at once: onBand(bandUrl | null) re-renders slide 1 in the editor with the same template the pipeline uses.
 export function promoModule({ sb, $, $$, esc, toast, ic, can, L }) {
   const T = {
-    gu: { title: 'પ્રમોશન ઉમેરો', en: 'Include promotion', badge: 'પ્રમોશન', pick: 'જાહેરાત', left: 'પોસ્ટ બાકી', reelsLeft: 'રીલ બાકી',
-      hint: 'ચાલુ કરો તો આ પોસ્ટના પોસ્ટર પર અને આ પોસ્ટમાંથી બનતી રીલ (પસંદ કરેલી રીલ અને દૈનિક બુલેટિન) પર જાહેરાતનું ફૂટર આવશે. બંધ કરો તો જાહેરાત નીકળી જશે અને સ્લોટ પાછો મળશે.',
-      on: 'પ્રમોશન ઉમેરાયું — આગામી સાયકલમાં (લગભગ 5–20 મિનિટ) પોસ્ટર પર ફૂટર આવશે', off: 'પ્રમોશન કાઢ્યું — સ્લોટ પાછો આપ્યો, આગામી સાયકલમાં પોસ્ટર ફરી બનશે',
-      pending: '⏳ ફૂટર પાઇપલાઇનની આગામી સાયકલમાં પોસ્ટર પર મુકાશે / નીકળશે', none: 'કોઈ ચાલુ જાહેરાત નથી', full: 'આ જાહેરાતના પોસ્ટ સ્લોટ પૂરા થઈ ગયા છે',
-      noActive: 'જાહેરાત ચાલુ નથી', onlyDraft: 'પ્રમોશન ફક્ત ડ્રાફ્ટ કે તૈયાર પોસ્ટ પર ઉમેરી શકાય', failed: 'પ્રમોશન બદલી શકાયું નહીં' },
-    en: { title: 'Include promotion', en: 'પ્રમોશન ઉમેરો', badge: 'પ્રમોશન', pick: 'Campaign', left: 'posts left', reelsLeft: 'reels left',
-      hint: 'When on, the ad footer goes on this post\'s poster and on reels built from it (custom reels and the daily bulletin). Turning it off removes the ad and gives the slot back.',
-      on: 'Promotion included — the footer appears on the poster after the next cycle (about 5–20 min)', off: 'Promotion removed — slot returned, the poster is rebuilt on the next cycle',
-      pending: '⏳ the footer is added to / removed from the poster on the pipeline\'s next cycle', none: 'No active campaign', full: 'This campaign has no post slots remaining',
-      noActive: 'Campaign is not active', onlyDraft: 'Promotion can be added to drafts and ready posts only', failed: 'Could not change the promotion' },
+    gu: { title: 'પ્રમોશન', en: 'Promotion', badge: 'પ્રમોશન', left: 'પોસ્ટ બાકી', def: 'ડિફોલ્ટ', builtin: 'બિલ્ટ-ઇન', none: 'પ્રમોશન નહીં',
+      hint: 'પસંદ કરેલું પ્રમોશન તરત જ ડાબી બાજુના પોસ્ટર પ્રિવ્યૂમાં દેખાશે અને Supabase DBમાં સેવ થશે. પાઇપલાઇન આગામી સાયકલમાં (લગભગ 5–20 મિનિટ) આ જ પોસ્ટર બનાવશે. આ પોસ્ટમાંથી બનતી રીલ પર પણ આ જ પ્રમોશન આવશે.',
+      saved: 'પ્રમોશન સેવ થયું — પ્રિવ્યૂ અપડેટ થયો', failed: 'પ્રમોશન બદલી શકાયું નહીં', full: 'આ જાહેરાતના પોસ્ટ સ્લોટ પૂરા થઈ ગયા છે',
+      noActive: 'જાહેરાત ચાલુ નથી', onlyDraft: 'પ્રમોશન ફક્ત ડ્રાફ્ટ કે તૈયાર પોસ્ટ પર બદલી શકાય', noDefault: 'કોઈ ડિફોલ્ટ પ્રમોશન નથી' },
+    en: { title: 'Promotion', en: 'પ્રમોશન', badge: 'Promotion', left: 'posts left', def: 'Default', builtin: 'Built-in', none: 'No promotion',
+      hint: 'The promotion you pick shows at once in the poster preview on the left and is saved in the Supabase DB. The pipeline renders the same poster on its next cycle (about 5–20 min). Reels built from this post carry the same promotion.',
+      saved: 'Promotion saved — preview updated', failed: 'Could not change the promotion', full: 'This campaign has no post slots remaining',
+      noActive: 'Campaign is not active', onlyDraft: 'Promotion can be changed on drafts and ready posts only', noDefault: 'No default promotion' },
   };
   const t = (k) => (T[L()] || T.gu)[k] ?? k;
   let onIds = new Set();
 
-  /** Draft list: which posts carry an ad right now (placed post placements). */
+  /** Draft list: which posts carry a campaign the editor picked (non-default placements). */
   async function loadBadges(ids) {
     onIds = new Set();
     if (!ids?.length) return;
@@ -25,48 +25,50 @@ export function promoModule({ sb, $, $$, esc, toast, ic, can, L }) {
     (data || []).forEach((r) => onIds.add(Number(r.target)));
   }
   const badge = (p) => (onIds.has(Number(p.id)) ? '<span class="promo-badge" title="' + esc(t('title')) + '">' + ic('ads') + ' ' + esc(t('badge')) + '</span>' : '');
-
   const panel = (p) => (/^mandi/.test(p.template || '') ? '' : '<div class="promo-box mbox" id="promo-box" data-post="' + p.id + '"><div class="ai-h"><span class="ai-t">' + ic('ads') + ' ' + esc(t('title')) + ' <small class="mut">· ' + esc(t('en')) + '</small></span></div><div class="promo-b"><span class="ai-spin"></span></div></div>');
 
   async function state(id) { const { data, error } = await sb.rpc('post_promotion', { p_post: id }); if (error) throw error; return data; }
+  /** The band the post's poster carries for a state from post_promotion(). */
+  const bandOf = (s) => (s && s.choice !== 'none' ? s.band_url || null : null);
 
-  function paint(box, p, s) {
+  function paint(box, p, s, onBand) {
     const ed = can.edit() && ['draft', 'approved'].includes(p.status);
-    const camps = (s.campaigns || []);
-    const cur = s.campaign_id || null;
-    const def = cur || (camps.find((c) => c.posts_left > 0) || camps[0])?.id || null;
-    const opts = camps.map((c) => '<option value="' + c.id + '" ' + (c.id === def ? 'selected' : '') + '>' + esc(c.advertiser) + ' · ' + c.posts_left + ' ' + esc(t('left')) + ' · ' + c.reels_left + ' ' + esc(t('reelsLeft')) + '</option>').join('');
-    $('.promo-b', box).innerHTML = '<label class="switch promo-sw"><input type="checkbox" id="promo-on" ' + (s.on ? 'checked' : '') + ' ' + (ed && (camps.length || s.on) ? '' : 'disabled') + '><span></span><b>' + esc(t('title')) + '</b></label>'
-      + (camps.length > 1 ? '<label class="promo-pick"><span class="lt">' + esc(t('pick')) + '</span><select id="promo-camp" ' + (ed ? '' : 'disabled') + '>' + opts + '</select></label>'
-        : camps.length === 1 ? '<span class="chip">' + esc(camps[0].advertiser) + ' · ' + camps[0].posts_left + ' ' + esc(t('left')) + '</span>' : '<span class="chip">' + esc(t('none')) + '</span>')
-      + (s.on ? '<span class="chip promo-chip">' + ic('ads') + ' ' + esc(t('badge')) + (s.advertiser ? ' · ' + esc(s.advertiser) : '') + '</span>' : '');
-    const st = $('#promo-s', box);
-    if (st) { st.hidden = !s.on; st.innerHTML = s.on ? '<span class="mut">' + esc(t('pending')) + '</span>' : ''; }
-    const sel = $('#promo-camp', box), sw = $('#promo-on', box);
-    const run = async (on, camp) => {
-      $$('input, select', box).forEach((x) => (x.disabled = true));
+    const camps = s.campaigns || [], dflt = s.default || null;
+    const cur = s.choice === 'none' ? 'none' : s.choice === 'campaign' ? String(s.campaign_id) : 'default';
+    const opt = (val, title, sub, img, extra = '') => '<label class="promo-opt' + (cur === val ? ' on' : '') + '" data-v="' + esc(val) + '"><input type="radio" name="promo-pick" value="' + esc(val) + '" ' + (cur === val ? 'checked' : '') + ' ' + (ed ? '' : 'disabled') + '>'
+      + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy">' : '<span class="promo-noimg">' + ic('x') + '</span>') + '<span class="promo-tx"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span>' + extra + '</label>';
+    let html = '<div class="promo-list">';
+    if (dflt) html += opt('default', dflt.advertiser, t('def') + (dflt.is_builtin ? ' · ' + t('builtin') : ''), dflt.band_post_url, '<span class="chip promo-chip">' + esc(t('def')) + '</span>');
+    camps.filter((c) => !dflt || c.id !== dflt.id).forEach((c) => { html += opt(String(c.id), c.advertiser, c.posts_left + ' ' + t('left'), c.band_post_url); });
+    html += opt('none', t('none'), dflt ? '' : t('noDefault'), null) + '</div>';
+    $('.promo-b', box).innerHTML = html;
+    onBand?.(bandOf(s), s);
+    $$('input[name=promo-pick]', box).forEach((r) => r.addEventListener('change', async () => {
+      const v = r.value; if (v === cur) return;
+      $$('.promo-opt', box).forEach((x) => x.classList.toggle('on', x.dataset.v === v));
+      // instant preview with the picked band, then persist in the DB
+      const pick = v === 'none' ? null : v === 'default' ? dflt?.band_post_url : camps.find((c) => String(c.id) === v)?.band_post_url;
+      onBand?.(pick || null, null);
+      $$('input', box).forEach((x) => (x.disabled = true));
       try {
-        const { data, error } = await sb.rpc('set_post_promotion', { p_post: p.id, p_on: on, p_campaign: camp ?? null });
+        const { data, error } = await sb.rpc('set_post_promo', { p_post: p.id, p_choice: v });
         if (error) throw error;
-        if (on) onIds.add(p.id); else onIds.delete(p.id);
-        document.querySelectorAll('.pcard[data-id="' + p.id + '"] .pimg').forEach((im) => { im.querySelector('.promo-badge')?.remove(); if (on) im.insertAdjacentHTML('beforeend', badge(p)); });
-        toast('✓ ' + t(on ? 'on' : 'off'), 'ok');
-        paint(box, p, data);
+        if (data.choice === 'campaign') onIds.add(p.id); else onIds.delete(p.id);
+        document.querySelectorAll('.pcard[data-id="' + p.id + '"] .pimg').forEach((im) => { im.querySelector('.promo-badge')?.remove(); im.insertAdjacentHTML('beforeend', badge(p)); });
+        toast('✓ ' + t('saved'), 'ok');
+        paint(box, p, data, onBand);
       } catch (e) {
         const m = String(e.message || '');
-        toast(t('failed') + ': ' + (/no post slots/.test(m) ? t('full') : /not active/.test(m) ? t('noActive') : /no active campaign/.test(m) ? t('none') : /drafts and ready/.test(m) ? t('onlyDraft') : m), 'err');
-        try { paint(box, p, await state(p.id)); } catch { if (sw) sw.checked = !on; }
+        toast(t('failed') + ': ' + (/no post slots/.test(m) ? t('full') : /not active/.test(m) ? t('noActive') : /drafts and ready/.test(m) ? t('onlyDraft') : m), 'err');
+        try { paint(box, p, await state(p.id), onBand); } catch { /* keep */ }
       }
-    };
-    sw?.addEventListener('change', () => run(sw.checked, sw.checked ? (sel ? Number(sel.value) : def) : null));
-    // changing the campaign while on = move the promotion to that campaign
-    sel?.addEventListener('change', () => { if (sw.checked && Number(sel.value) !== cur) run(true, Number(sel.value)); });
+    }));
   }
 
-  async function mount(p) {
-    const box = $('#promo-box'); if (!box) return;
-    box.insertAdjacentHTML('beforeend', '<div class="ai-s" id="promo-s" hidden></div><p class="fnote promo-hint">' + esc(t('hint')) + '</p>');
-    try { paint(box, p, await state(p.id)); } catch (e) { $('.promo-b', box).innerHTML = '<span class="mut">' + esc(e.message || '') + '</span>'; }
+  async function mount(p, onBand) {
+    const box = $('#promo-box'); if (!box) { onBand?.(null, null, true); return; }
+    box.insertAdjacentHTML('beforeend', '<p class="fnote promo-hint">' + esc(t('hint')) + '</p>');
+    try { paint(box, p, await state(p.id), onBand); } catch (e) { $('.promo-b', box).innerHTML = '<span class="mut">' + esc(e.message || '') + '</span>'; }
   }
-  return { loadBadges, badge, panel, mount };
+  return { loadBadges, badge, panel, mount, state, bandOf };
 }

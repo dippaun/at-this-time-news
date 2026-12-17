@@ -142,3 +142,36 @@ export async function composePoster({ photo, headline, location, brand, seedKey 
   ctx.drawImage(await svgImg(el({ position: 'relative', width: W, height: H }, [pillTree(g, location || 'કાલાવડ')]), W, H), 0, 0);
   return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', 0.92));
 }
+
+
+// ---------------------------------------------------------------- AT THIS TIME MEDIA template (live preview, same layout as the server)
+// lib/atm-layout.mjs builds the poster tree for BOTH lib/render-v3.tsx (pipeline) and this live preview => the admin shows exactly what the
+// pipeline will render: photo + headline + date + location chip + the selected promotion band (or none).
+import { atmPostTree, atmDate, bandHeight } from '../lib/atm-layout.mjs';
+export { atmDate };
+const BRAND = new URL('../brand/', BASE).href;
+const dataUrlCache = new Map();
+async function urlToData(u) {
+  if (dataUrlCache.has(u)) return dataUrlCache.get(u);
+  const job = (async () => { const r = await fetch(u, { mode: 'cors', cache: 'force-cache' }); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + u); const b = await r.blob();
+    return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(new Error('read failed')); fr.readAsDataURL(b); }); })();
+  dataUrlCache.set(u, job); job.catch(() => dataUrlCache.delete(u)); return job;
+}
+const imgSize = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res([0, 0]); im.src = src; });
+function photoData(photo) {
+  const k = Math.min(1, 1200 / Math.max(photo.naturalWidth, 1));
+  const c = document.createElement('canvas'); c.width = Math.round(photo.naturalWidth * k); c.height = Math.round(photo.naturalHeight * k);
+  c.getContext('2d').drawImage(photo, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.9);
+}
+/** Slide 1 in Deep's AT THIS TIME MEDIA template. photo = loaded HTMLImageElement (CORS-clean); bandUrl = promotion band (null = no promotion). */
+export async function composeAtm({ photo, headline, location, publishedAt, bandUrl, handle }) {
+  await boot();
+  const [logo, cta, band] = await Promise.all([urlToData(BRAND + 'atm-logo.png'), urlToData(BRAND + 'cta-strip.png'), bandUrl ? urlToData(bandUrl) : null]);
+  const [bw, bh] = band ? await imgSize(band) : [0, 0];
+  const tree = atmPostTree({ photo: photoData(photo), headline: String(headline || '').trim(), location: location || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
+    band, bandH: band ? bandHeight(bw, bh) : 0, handle: handle || '@at_this_time_kalavad' });
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  c.getContext('2d').drawImage(await svgImg(tree, W, H), 0, 0, W, H);
+  return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', 0.92));
+}
