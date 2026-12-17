@@ -248,12 +248,17 @@ def gemini_lines(r, body, kal):
     key = os.environ.get('GEMINI_API_KEY')
     if not key: return None
     prompt = script_prompt(r, body)
-    models = [m for m in [os.environ.get('GEMINI_MODEL'), 'gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'] if m]
+    models = [m for m in [os.environ.get('GEMINI_MODEL'), 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest'] if m]
     rounds = list(dict.fromkeys(models))
     cache = os.path.join(os.environ.get('DATA_DIR', '.'), 'script-cache', f"{r['id']}.json")
     if os.path.exists(cache):
         try: return json.load(open(cache))
         except Exception: pass
+    o = claude_lines(prompt, r['id']) if os.environ.get('ANTHROPIC_API_KEY') else None   # Claude is the primary script writer; Gemini Paid Tier is the fallback
+    if o:
+        try: os.makedirs(os.path.dirname(cache), exist_ok=True); json.dump(o, open(cache, 'w'), ensure_ascii=False)
+        except Exception: pass
+        return o
     for k, model in enumerate(rounds * 3):   # three rounds: the free tier often answers 503/429 for a few seconds
         if k and k % len(rounds) == 0: time.sleep(10 * (k // len(rounds)))
         req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
@@ -266,7 +271,7 @@ def gemini_lines(r, body, kal):
             return o
         except Exception as e:
             print('Gemini script', model, 'failed for', r['id'], str(e)[:100])
-    return claude_lines(prompt, r['id'])
+    return None
 
 def script_prompt(r, body):
     return f"""You are the script writer of AT THIS TIME, a Gujarati TV news channel (Kalavad/Jamnagar). Write what our AI reporter SAYS for one story.
@@ -288,15 +293,21 @@ ARTICLE:
 def claude_lines(prompt, rid):
     key = os.environ.get('ANTHROPIC_API_KEY')
     if not key: return None
-    req = urllib.request.Request('https://api.anthropic.com/v1/messages', data=json.dumps({
-        'model': os.environ.get('ANTHROPIC_MODEL', 'claude-haiku-4-5-20251001'), 'max_tokens': 1500, 'temperature': 0.2,
-        'messages': [{'role': 'user', 'content': prompt + '\nReply with the JSON object only.'}]}).encode(),
-        headers={'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01'})
-    try:
-        t = json.load(urllib.request.urlopen(req, timeout=90))['content'][0]['text']
-        return json.loads(t[t.index('{'):t.rindex('}') + 1])
-    except Exception as e:
-        print('Claude script failed for', rid, str(e)[:100]); return None
+    # newest live Sonnet first (checked against /v1/models 2026-12-18), then Haiku 4.5
+    for model in dict.fromkeys([os.environ.get('ANTHROPIC_MODEL') or 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001']):
+        req = urllib.request.Request('https://api.anthropic.com/v1/messages', data=json.dumps({
+            'model': model, 'max_tokens': 3000, **({'temperature': 0.2} if re.search(r'claude-(3|[a-z]+-4)', model) else {}),   # Claude 5.x rejects temperature
+            'messages': [{'role': 'user', 'content': prompt + '\nReply with the JSON object only.'}]}).encode(),
+            headers={'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01'})
+        try:
+            t = ''.join(c.get('text', '') for c in json.load(urllib.request.urlopen(req, timeout=120))['content'])
+            return json.loads(t[t.index('{'):t.rindex('}') + 1])
+        except urllib.error.HTTPError as e:
+            print('Claude script', model, 'HTTP', e.code, 'for', rid)
+            if e.code in (401, 403, 429): return None
+        except Exception as e:
+            print('Claude script', model, 'failed for', rid, str(e)[:100])
+    return None
 
 GU_D = str.maketrans('૦૧૨૩૪૫૬૭૮૯', '0123456789')
 def nums(t): return re.findall(r'\d+(?:[.,]\d+)*', (t or '').translate(GU_D))
@@ -537,15 +548,11 @@ def _squeeze_pauses(src, dst, thr_db=-40.0, keep=None, lead=0.03, tail=0.04, hop
 
 
 def voice_segments(segs, work):
-    """One voice for the whole bulletin: Gemini for every segment, or (if any segment fails) edge-tts for all."""
+    """One voice for the whole bulletin: ElevenLabs (TTS_PROVIDER=auto default, when the key is set and the month has the characters)
+    for every segment, or (if any segment fails) edge-tts gu-IN-DhwaniNeural for all. Gemini TTS only with TTS_PROVIDER=gemini."""
     order = ['gemini', 'edge'] if os.environ.get('TTS_PROVIDER') == 'gemini' and os.environ.get('GEMINI_API_KEY') else ['edge']   # edge-tts gu-IN-DhwaniNeural is the default anchor voice (clearest in the listen test); TTS_PROVIDER=gemini opts into Gemini TTS
-    if os.environ.get('ELEVENLABS_API_KEY') and os.environ.get('TTS_PROVIDER') == 'elevenlabs':   # ElevenLabs only when the account has the characters
-        try:
-            sub = json.load(tts._el('/v1/user/subscription')); need = sum(len(' '.join(l)) for _, l in segs) * 1.1
-            left = sub.get('character_limit', 0) - sub.get('character_count', 0)
-            if left >= need: order = ['elevenlabs'] + order
-            else: print(f'ElevenLabs: {left} characters left < {int(need)} needed; using {order[0]}')
-        except Exception as e: print('ElevenLabs check failed', str(e)[:80])
+    if tts.el_ok(int(sum(len(' '.join(l)) for _, l in segs) * 1.1)):   # ElevenLabs is the primary anchor voice when the month has the characters
+        order = ['elevenlabs'] + order
     for prov in order:
         try: return [seg_audio(n, l, work, prov) for n, l in segs]
         except Exception as e: print(f'{prov} TTS failed ({str(e)[:120]}); trying the next provider')

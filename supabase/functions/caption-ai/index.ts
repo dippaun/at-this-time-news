@@ -1,6 +1,6 @@
 // caption-ai: "AI લખો" for the Kalavad admin editor.
 // Auth: caller must send a signed-in user's JWT AND have role editor/admin in public.profiles (viewers: 403, no JWT: 401).
-// Reads the draft + its full source text from the DB, calls Gemini with the key stored in Supabase Vault (never in the browser, never returned/logged),
+// Reads the draft + its full source text from the DB, calls Claude (primary) / Gemini Paid Tier (fallback) with the keys stored in Supabase Vault (never in the browser, never returned/logged),
 // rate-limits per user, writes an audit row and returns text only. Saving is done by the editor through normal RLS-protected updates.
 // Each button (mode) has its own task; every click sends a variant counter + the previous outputs of that mode ("do not repeat") and uses a
 // fresh temperature, so repeated clicks give a new variant. Results are never cached.
@@ -20,7 +20,7 @@ const cors = (o: string | null) => ({
 const MODES = ['generate', 'expand', 'shorter', 'formal', 'hashtags', 'translate'];
 const LIMITS = { perMinute: 8, perHour: 60, globalPerMinute: 14 }; // per user / all users (the pipeline shares the same free Gemini quota)
 // expand / detailed: try the stronger flash models first, fall back to flash-lite (free-tier quota is per model)
-const STRONG = ['gemini-3.5-flash', 'gemini-flash-latest', ...C.MODELS];
+const STRONG = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', ...C.MODELS]; // Gemini fallback order when Claude is unavailable
 
 Deno.serve(async (req) => {
   const h = cors(req.headers.get('origin'));
@@ -67,6 +67,8 @@ Deno.serve(async (req) => {
     if (!p) return json({ error: 'post not found' }, 404);
     const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`;
     const key = kv?.k as string | undefined;
+    const [ck] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'anthropic_api_key' limit 1`;
+    const claudeKey = (Deno.env.get('ANTHROPIC_API_KEY') || ck?.k) as string | undefined; // primary Gujarati writer; Gemini is the fallback
     const text = C.pickSource({ body: p.body, excerpt: p.excerpt, title: p.title, summary: p.summary, headline: p.headline });
     const [brand] = await sql`select value from public.app_settings where key = 'brand'`;
     const rows = await sql`select commodity, min_price as min, max_price as max, date::text as date from public.mandi_rates
@@ -80,14 +82,14 @@ Deno.serve(async (req) => {
       values (${u.user.id}, ${me.email}, 'caption.ai', 'post', ${String(postId)}, ${sql.json({ mode, variant, ...extra } as any)})`.catch(() => {});
     const temp = (base: number, attempt: number) => Math.min(1.3, base + 0.15 * ((variant + attempt) % 4));
     const strong = mode === 'expand' || mode === 'generate';
-    if (!key) return json({ error: 'ai_not_configured' }, 503);
+    if (!key && !claudeKey) return json({ error: 'ai_not_configured' }, 503);
 
     if (mode === 'translate') {
       const prev = avoid.map((x) => x.trim().toLowerCase());
       let english = '', model = '';
       for (let a = 0; a < 2; a++) {
         const { prompt, schema } = C.buildPrompt('translate', { ...inp, title: String(b.heading || p.headline || '').slice(0, 300), avoid: a ? [...avoid, english] : avoid, variant: variant + a });
-        const r = await C.geminiJson({ key, prompt, schema, temperature: temp(0.5, a), maxTokens: 400 });
+        const r = await C.aiJson({ claudeKey, key, prompt, schema, temperature: temp(0.5, a), maxTokens: 400 });
         english = C.scrubText(String(r.json.english || '').replace(/\s+/g, ' ').trim(), p.publisher || ''); model = r.model;
         if (!prev.includes(english.toLowerCase())) break;
       }
@@ -104,7 +106,7 @@ Deno.serve(async (req) => {
       let tags: string[] = [], model = '';
       for (let a = 0; a < 2; a++) {
         const { prompt, schema } = C.buildPrompt('hashtags', { ...inp, variant: variant + a }, cur.tags.join(' '));
-        const r = await C.geminiJson({ key, prompt, schema, temperature: temp(0.9, a), maxTokens: 900 });
+        const r = await C.aiJson({ claudeKey, key, prompt, schema, temperature: temp(0.9, a), maxTokens: 900 });
         model = r.model;
         const model_tags: string[] = Array.isArray(r.json.hashtags) ? r.json.hashtags : [];
         // rotate the model's list by the click counter so the filler order differs per click
@@ -130,7 +132,7 @@ Deno.serve(async (req) => {
     let extraAvoid = [...avoid];
     for (let a = 0; a < 3; a++) {
       const { prompt, schema } = C.buildPrompt(mode as C.Mode, { ...inp, avoid: extraAvoid, variant: variant + a }, mode === 'generate' && !current ? '' : current);
-      const { json: raw, model } = await C.geminiJson({ key, prompt, schema, maxTokens: 3500, temperature: temp(0.8, a), models: strong ? STRONG : undefined });
+      const { json: raw, model } = await C.aiJson({ claudeKey, key, prompt, schema, maxTokens: 3500, temperature: temp(0.8, a), models: strong ? STRONG : undefined });
       const sp = C.sanitizeParts(raw, inp, { headline: p.headline });
       if (!sp || !sp.parts.body.length) continue;
       const shaped = C.shapeForMode(sp.parts, mode as C.Mode, { ...inp, variant: variant + a });

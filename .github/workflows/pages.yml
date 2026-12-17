@@ -47,6 +47,8 @@ jobs:
       DATA_DIR: ${{ github.workspace }}/data
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.5-flash-lite
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # Claude = primary Gujarati writer (AI_PROVIDER auto: Claude -> Gemini Paid Tier -> extractive)
+      ANTHROPIC_MODEL: claude-sonnet-5-5
       AI_PROVIDER: auto
       FETCH_INTERVAL_MINUTES: '0'
       MAX_ITEMS_PER_RUN: '6'
@@ -188,6 +190,8 @@ jobs:
       DATA_DIR: ${{ github.workspace }}/data
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.5-flash-lite
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # Claude = primary Gujarati writer (AI_PROVIDER auto: Claude -> Gemini Paid Tier -> extractive)
+      ANTHROPIC_MODEL: claude-sonnet-5-5
       AI_PROVIDER: auto
       FETCH_INTERVAL_MINUTES: '0'
       MAX_ITEMS_PER_RUN: '6'

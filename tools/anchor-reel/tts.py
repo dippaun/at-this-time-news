@@ -1,8 +1,9 @@
 """Pluggable Gujarati TTS for the anchor reel.
 
-Provider order: ElevenLabs when ELEVENLABS_API_KEY is set (TTS_PROVIDER=elevenlabs|gemini|edge forces one),
-otherwise Microsoft Edge neural voices (free, no key). The daily bulletin uses gemini() per segment (free tier,
-GEMINI_API_KEY, voice GEMINI_VOICE=Kore) with edge as the fallback.
+TTS_PROVIDER=auto (default) | elevenlabs | edge | gemini.
+auto: ElevenLabs (paid, voice Kanika - Confident News Anchor, model eleven_v3 which covers Gujarati) when ELEVENLABS_API_KEY is set AND
+the month still has enough characters (Starter: 30k/month), otherwise / on any error edge-tts gu-IN-DhwaniNeural at EDGE_RATE (+22%)
+and EDGE_PITCH (+8Hz). gemini (Gemini TTS) is opt-in only.
 Writes <out>.mp3 and returns sentence timings [{t, d, text}] used for captions.
 The API key is read from the environment only and is never printed or written anywhere.
 """
@@ -127,17 +128,35 @@ def elevenlabs(text, out, voice=EL_VOICE, model=EL_MODEL):
     open(out, 'wb').write(data)
     return _proportional(text, _dur(out))
 
+EL_RESERVE = int(os.environ.get('ELEVENLABS_RESERVE', '500'))   # keep a few characters for tests / retries
+
+def provider():
+    """The configured TTS provider: auto (default) | elevenlabs | edge | gemini."""
+    p = (os.environ.get('TTS_PROVIDER') or 'auto').strip().lower()
+    return p if p in ('auto', 'elevenlabs', 'edge', 'gemini') else 'auto'
+
+def el_chars_left():
+    sub = json.load(_el('/v1/user/subscription'))
+    return int(sub.get('character_limit', 0)) - int(sub.get('character_count', 0))
+
+def el_ok(n_chars):
+    """True when ElevenLabs should voice n_chars now (auto/elevenlabs, key set, enough characters left this month)."""
+    if provider() not in ('auto', 'elevenlabs') or not os.environ.get('ELEVENLABS_API_KEY'): return False
+    try:
+        left = el_chars_left()
+        if left - EL_RESERVE >= n_chars: return True
+        print(f'ElevenLabs: {left} characters left < {n_chars} needed (+{EL_RESERVE} reserve); using edge-tts')
+    except Exception as e: print('ElevenLabs subscription check failed:', str(e)[:120])
+    return False
+
+def edge_fallback(text, out):
+    return edge(text, out, rate=os.environ.get('EDGE_RATE') or '+22%', pitch=os.environ.get('EDGE_PITCH') or '+8Hz')
+
 def synth(text, out):
-    prov = os.environ.get('TTS_PROVIDER') or ('elevenlabs' if os.environ.get('ELEVENLABS_API_KEY') else 'edge')
-    if prov == 'elevenlabs':
-        try:
-            sub = json.load(_el('/v1/user/subscription'))
-            left = sub.get('character_limit', 0) - sub.get('character_count', 0)
-            if left < len(text): raise RuntimeError(f'not enough ElevenLabs characters left ({left} < {len(text)})')
-            return elevenlabs(text, out), 'elevenlabs'
-        except Exception as e:
-            print('ElevenLabs failed, falling back to edge-tts:', str(e)[:200])
-    return edge(text, out), 'edge'
+    if el_ok(len(text)):
+        try: return elevenlabs(text, out), 'elevenlabs'
+        except Exception as e: print('ElevenLabs failed, falling back to edge-tts:', str(e)[:200])
+    return edge_fallback(text, out), 'edge'
 
 if __name__ == '__main__':
     # Audition: python tts.py audition  -> renders one Gujarati news line with every shortlisted ElevenLabs voice

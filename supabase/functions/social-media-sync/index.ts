@@ -6,13 +6,35 @@
 import postgres from 'npm:postgres@3.4.5';
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import * as F from './fetchers.js';
+import * as A from './apify.js';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 3, prepare: false, idle_timeout: 20 });
 const ORIGINS = ['https://dippaun.github.io', 'http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:4173'];
 const BUCKET = 'social-media';
-const MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest']; // Gemini Paid Tier 1 (fallback writer + news scoring)
+// Claude is the primary Gujarati news writer for "Make News Draft" (newest Sonnet, then Haiku); Gemini is the automatic fallback.
+const CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001'];
+/** API keys live in Supabase Vault (encrypted; set by the set-ai-key workflow via pipeline-sync) or the function's env. Never logged or returned. */
+async function vaultKey(name: string, env: string): Promise<string> {
+  const e = Deno.env.get(env); if (e) return e;
+  try { const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = ${name} limit 1`; return kv?.k || ''; } catch { return ''; }
+}
+async function claudeJson(key: string, prompt: string, maxTokens = 2000): Promise<any | null> {
+  for (const model of CLAUDE_MODELS) {
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(60000),
+        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({ model, max_tokens: maxTokens, ...(/claude-(3|[a-z]+-4)/.test(model) ? { temperature: 0.3 } : {}), messages: [{ role: 'user', content: prompt + '\nReturn ONLY the JSON object, no markdown fences, no commentary.' }] }) });
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok) { if (r.status === 401 || r.status === 403) return null; continue; }
+      const t = (j.content || []).map((c: any) => c.text || '').join(''); const m = t.match(/\{[\s\S]*\}/); if (!m) continue;
+      return { json: JSON.parse(m[0]), model };
+    } catch { /* next model */ }
+  }
+  return null;
+}
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
 async function sha256(s: string) {
@@ -45,7 +67,7 @@ async function storeMedia(it: any): Promise<string | null> {
 /** Gemini: is this a real local news item for Kalavad / Jamnagar district? score 0-100 + one-line reason. Falls back to the heuristic. */
 async function aiScore(items: any[]): Promise<Map<number, { score: number; reason: string }>> {
   const out = new Map<number, { score: number; reason: string }>(); if (!items.length) return out;
-  let key = ''; try { const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`; key = kv?.k || ''; } catch { /* no key */ }
+  const key = await vaultKey('gemini_api_key', 'GEMINI_API_KEY');
   if (!key) return out;
   const prompt = 'You are the news editor of a Gujarati local news portal for Kalavad town (Jamnagar district, Gujarat, India). '
     + 'For each social-media post below, rate 0-100 how good it is as a NEWS story for our readers (real local event/incident/public information in or near Kalavad, Jamnagar, Rajkot; '
@@ -73,22 +95,40 @@ type Result = { kind: 'account' | 'keyword'; account_id?: number; platform: stri
 
 async function fetchAll(only: number | null): Promise<Result[]> {
   const accts = await sql`select id, platform, handle from public.social_accounts where active and (${only}::bigint is null or id = ${only}) order by id`;
-  const words = only ? [] : await sql`select word from public.social_keywords where active order by id`;
+  const words: string[] = only ? [] : (await sql`select word from public.social_keywords where active order by id`).map((w: any) => w.word);
+  // Paid path (Apify) first: one batched run per platform; any account it cannot serve falls back to the free public fetchers below.
+  const token = await vaultKey('apify_api_token', 'APIFY_API_TOKEN');
+  const bud = await A.budget(token);
+  const by = (p: string) => accts.filter((a: any) => a.platform === p).map((a: any) => String(a.handle).toLowerCase());
+  const safe = async (f: () => Promise<Map<string, any>>, what: string) => { try { return await f(); } catch (e) { apifyNotes.push(what + ': ' + String((e as Error).message || e).slice(0, 140)); return new Map(); } };
+  const apifyNotes: string[] = [bud.note];
+  const [ig, fb, xx, tags] = bud.ok ? await Promise.all([
+    safe(() => A.instagramProfiles(token, by('instagram')), 'instagram'),
+    safe(() => A.facebookPages(token, by('facebook')), 'facebook'),
+    safe(() => A.xAccounts(token, by('x')), 'x'),
+    bud.tags && words.length ? safe(() => A.instagramHashtags(token, words), 'hashtags') : Promise.resolve(new Map()),
+  ]) : [new Map(), new Map(), new Map(), new Map()];
+  lastApify = { used: !!(bud.ok), notes: apifyNotes, budget: bud };
   const jobs: (() => Promise<Result>)[] = [];
   for (const a of accts) jobs.push(async () => {
-    const r = a.platform === 'instagram' ? await F.instagramAccount(a.handle) : a.platform === 'youtube' ? await F.youtubeAccount(a.handle) : F.needsLogin(a.platform);
+    const h = String(a.handle).toLowerCase();
+    const paid = (a.platform === 'instagram' ? ig : a.platform === 'facebook' ? fb : a.platform === 'x' ? xx : new Map()).get(h);
+    const r = paid && paid.status === 'ok' ? paid
+      : a.platform === 'instagram' ? await F.instagramAccount(a.handle) : a.platform === 'youtube' ? await F.youtubeAccount(a.handle) : F.needsLogin(a.platform);
     return { kind: 'account', account_id: Number(a.id), platform: a.platform, label: '@' + a.handle, ...r } as Result;
   });
-  // keyword search: YouTube is public; Instagram / X / Facebook keyword search needs a login (reported, not scraped)
-  for (const w of words) jobs.push(async () => ({ kind: 'keyword', platform: 'youtube', label: w.word, ...(await F.youtubeSearch(w.word)) } as Result));
+  // keyword search: YouTube (public, free) for every keyword + Instagram hashtags via Apify when the budget allows
+  for (const w of words) jobs.push(async () => ({ kind: 'keyword', platform: 'youtube', label: w, ...(await F.youtubeSearch(w)) } as Result));
+  for (const [t, r] of tags) jobs.push(async () => ({ kind: 'keyword', platform: 'instagram', label: '#' + t, ...r } as Result));
   return pool(jobs, 4, (f) => f());
 }
+let lastApify: any = null;
 
 async function runScan(results: Result[], trigger: string, by: string | null) {
   const words: string[] = (await sql`select word from public.social_keywords where active`).map((r: any) => r.word);
   const [run] = await sql`insert into public.social_scan_runs (trigger, requested_by) values (${trigger}, ${by}) returning id`;
   const now = Date.now(); const fresh: any[] = []; let found = 0;
-  const report: any = { sources: [], not_tracked: { instagram_keyword_search: 'needs login', x: 'needs login / paid API', facebook: 'needs login' } };
+  const report: any = { sources: [], apify: lastApify, not_tracked: lastApify?.used ? { x_keyword_search: 'off (budget)', facebook_keyword_search: 'off (budget)' } : { instagram_keyword_search: 'needs Apify', x: 'needs Apify', facebook: 'needs Apify' } };
   for (const r of results) {
     let kept = 0;
     for (const it of r.items || []) {
@@ -121,7 +161,7 @@ async function runScan(results: Result[], trigger: string, by: string | null) {
   const status = bad === 0 ? 'ok' : bad < report.sources.length ? 'partial' : 'error';
   report.ai_scored = ai.size;
   await sql`update public.social_scan_runs set finished_at = now(), status = ${status}, found = ${found}, new_items = ${newItems}, report = ${sql.json(report)} where id = ${run.id}`;
-  return { run: Number(run.id), status, found, new_items: newItems, ai_scored: ai.size, sources: report.sources };
+  return { run: Number(run.id), status, found, new_items: newItems, ai_scored: ai.size, apify: lastApify ? { used: lastApify.used, notes: lastApify.notes } : null, sources: report.sources };
 }
 
 
@@ -139,25 +179,40 @@ async function ogImage(url: string): Promise<string | null> {
     return m ? new URL(m[1].replace(/&amp;/g, '&'), url).href : null;
   } catch { return null; }
 }
-async function rewrite(text: string, place: string) {
-  let key = ''; try { const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`; key = kv?.k || ''; } catch { /* none */ }
+type Rewritten = { headline: string; summary: string; points: string[]; location: string; hashtags: string[]; model: string };
+async function rewrite(text: string, place: string): Promise<Rewritten> {
+  const key = await vaultKey('gemini_api_key', 'GEMINI_API_KEY'), ckey = await vaultKey('anthropic_api_key', 'ANTHROPIC_API_KEY');
   const clean = strip(text);
   const fallback = () => { const lines = clean.split(/\n+/).map((x) => x.trim()).filter(Boolean); const head = (lines.find((x) => x.length >= 12) || lines[0] || '').slice(0, 110);
-    return { headline: head, summary: lines.filter((x) => x !== head).join(' ').slice(0, 420) || head, points: [] as string[], location: place || 'કાલાવડ', hashtags: [] as string[] }; };
-  if (!key || clean.length < 8) return fallback();
-  const prompt = 'You write Gujarati local news for the AT THIS TIME KALAVAD news page (Kalavad, Jamnagar district, Gujarat). Rewrite the social-media post / lead below as a short factual news item in Gujarati. '
-    + 'Use ONLY facts in the text, never invent names, numbers or dates. NEVER mention the source account, page, channel, newspaper or that it came from social media. No emojis. '
-    + 'Return JSON {"headline": Gujarati headline max 70 characters, "summary": 2-3 Gujarati sentences, "points": 3-4 short Gujarati key facts, "location": place name in Gujarati (default કાલાવડ), "hashtags": 6 hashtags without # (Gujarati or English)}.\n\nPLACE HINT: '
+    return { headline: head, summary: lines.filter((x) => x !== head).join(' ').slice(0, 420) || head, points: [] as string[], location: place || 'કાલાવડ', hashtags: [] as string[], model: 'extractive' as string }; };
+  if ((!key && !ckey) || clean.length < 8) return fallback();
+  const prompt = 'You are the senior Gujarati news editor of the AT THIS TIME KALAVAD news page (Kalavad taluka, Jamnagar district, Gujarat, India). Rewrite the social-media post / lead below as a short, factual local news item. '
+    + 'LANGUAGE: crisp, natural, newspaper-standard Gujarati in Gujarati script only; no Hindi words or Devanagari, no Hinglish, no English words except proper names that have no Gujarati form; no emojis. '
+    + 'FACTS: use ONLY facts written in the TEXT. Never invent or change names, numbers, amounts, dates, times or places; if a detail is missing, leave it out. Spell Kalavad-taluka, Jamnagar and Rajkot place names correctly in Gujarati (કાલાવડ, જામનગર, રાજકોટ, ધ્રોલ, લાલપુર, નિકાવા). '
+    + 'SOURCE RULE: NEVER mention the source account, page, handle, channel, newspaper, website, link, or that it came from social media, in any field. '
+    + 'Return JSON {"headline": Gujarati headline max 70 characters, "summary": 2-3 Gujarati sentences, "points": 3-4 short Gujarati key facts (for the detail slide), "location": place name in Gujarati (default કાલાવડ), "hashtags": 6 hashtags without # (Gujarati or English)}.\n\nPLACE HINT: '
     + (place || 'કાલાવડ') + '\nTEXT:\n' + clean.slice(0, 3000);
-  for (const model of MODELS) {
+  // Fact check on the model output: Gujarati script only (no Devanagari / other Indic scripts) and every number must exist in the source text.
+  const digits = (t: string) => String(t || '').replace(/[\u0AE6-\u0AEF]/g, (c) => String(c.charCodeAt(0) - 0x0AE6));
+  const srcNums = new Set((digits(clean).match(/\d+(?:[.,]\d+)?/g) || []).map((n) => n.replace(/,/g, '')));
+  const okText = (t: string) => !/[\u0900-\u0A7F\u0B00-\u0DFF]/.test(t) && (digits(t).match(/\d+(?:[.,]\d+)?/g) || []).every((n) => srcNums.has(n.replace(/,/g, '')) || Number(n.replace(/,/g, '')) <= 10);
+  const accept = (o: any) => {
+    if (!o?.headline || !o?.summary) return null;
+    const pts: string[] = (Array.isArray(o.points) ? o.points : []).map((x: any) => strip(String(x)).slice(0, 160)).filter((x: string) => x && okText(x)).slice(0, 4);
+    if (!okText(o.headline + ' ' + o.summary)) return null;
+    return { headline: strip(o.headline).slice(0, 120), summary: strip(o.summary).slice(0, 700), points: pts,
+      location: strip(o.location || place || 'કાલાવડ').slice(0, 40) || 'કાલાવડ', hashtags: (Array.isArray(o.hashtags) ? o.hashtags : []).map((x: any) => String(x).replace(/[#\s]/g, '')).filter(Boolean).slice(0, 8) };
+  };
+  if (ckey) { // primary writer: Claude
+    for (let k = 0; k < 2; k++) { const c = await claudeJson(ckey, prompt); const ok = c && accept(c.json); if (ok) return { ...ok, model: c!.model }; if (!c) break; }
+  }
+  if (key) for (const model of MODELS) { // fallback writer: Gemini Paid Tier
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: 2000 } }), signal: AbortSignal.timeout(40000) });
       const j: any = await r.json().catch(() => ({})); if (!r.ok) continue;
-      const o = JSON.parse(j?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '{}');
-      if (!o.headline || !o.summary) continue;
-      return { headline: strip(o.headline).slice(0, 120), summary: strip(o.summary).slice(0, 700), points: (Array.isArray(o.points) ? o.points : []).map((x: any) => strip(String(x)).slice(0, 160)).filter(Boolean).slice(0, 4),
-        location: strip(o.location || place || 'કાલાવડ').slice(0, 40) || 'કાલાવડ', hashtags: (Array.isArray(o.hashtags) ? o.hashtags : []).map((x: any) => String(x).replace(/[#\s]/g, '')).filter(Boolean).slice(0, 8) };
+      const ok = accept(JSON.parse(j?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '{}'));
+      if (ok) return { ...ok, model };
     } catch { /* next model */ }
   }
   return fallback();
@@ -191,7 +246,7 @@ async function makeDraft(kind: string, id: number, uid: string, email: string) {
     if (kind === 'social') await tx`update public.social_items set status = 'drafted', post_id = ${pid}, updated_at = now() where id = ${id}`;
     else await tx`update public.local_leads set status = 'converted', post_id = ${pid}, updated_by = ${uid}, updated_at = now() where id = ${id}`;
     await tx`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details) values (${uid}, ${email}, ${kind === 'social' ? 'social.make_draft' : 'lead.make_draft'}, 'post', ${String(pid)}, ${tx.json({ item: id, kind })})`;
-    return { post_id: Number(pid), headline: c.headline, image: !!img };
+    return { post_id: Number(pid), headline: c.headline, image: !!img, writer: c.model };
   });
 }
 

@@ -1,5 +1,6 @@
 # Social Media tab: scan the tracked public accounts + keywords every 3 hours (Edge Function social-media-sync, action "scan").
-# Public pages only, no login. Found posts land in public.social_items; nothing is published (editors use "Make News Draft").
+# Paid path: Apify (token in Supabase Vault 'apify_api_token') for Instagram profiles + hashtags, Facebook pages and X accounts, with a monthly
+# budget guard; free public pages (no login) are the fallback. Found posts land in public.social_items; nothing is published (editors use "Make News Draft").
 # Secret: KALAVAD_SYNC_SECRET (sent as a header, never printed).
 name: social-media
 on:
@@ -21,5 +22,5 @@ jobs:
           code=$(curl -sS -o out.json -w '%{http_code}' -X POST "https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/social-media-sync" \
             -H "content-type: application/json" -H "x-sync-secret: $KALAVAD_SYNC_SECRET" --max-time 280 -d '{"action":"scan"}')
           echo "HTTP $code"
-          node -e "const j=require('./out.json');console.log(JSON.stringify({ok:j.ok,status:j.status,found:j.found,new_items:j.new_items,ai_scored:j.ai_scored,error:j.error}));(j.sources||[]).forEach(s=>console.log(s.platform,s.label,s.status,s.note))"
+          node -e "const j=require('./out.json');console.log(JSON.stringify({ok:j.ok,status:j.status,found:j.found,new_items:j.new_items,ai_scored:j.ai_scored,error:j.error}));(j.apify&&j.apify.notes||[]).forEach(n=>console.log('apify:',n));(j.sources||[]).forEach(s=>console.log(s.platform,s.label,s.status,s.fetched,s.kept,s.note))"
           [ "$code" = "200" ]

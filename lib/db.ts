@@ -60,7 +60,7 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
   template: 'auto',
   design: 'auto',
   maxPerRun: Number(process.env.MAX_ITEMS_PER_RUN || 10),
-  model: process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001',
+  model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
   aiProvider: (process.env.AI_PROVIDER as any) || 'auto',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   autoApproveScore: 0,

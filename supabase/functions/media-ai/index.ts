@@ -18,8 +18,8 @@ const cors = (o: string | null) => ({
   'access-control-allow-methods': 'POST, OPTIONS', vary: 'origin',
 });
 const LIMITS = { perMinute: 3, perHour: 20, globalPerMinute: 8 };
-const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-flash-latest']; // same free models as caption-ai
-const IMAGE_MODELS = ['gemini-2.5-flash-image', 'gemini-3.1-flash-image-preview'];
+const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest']; // Gemini Paid Tier 1 text models
+const IMAGE_MODELS = ['gemini-3.1-flash-image', 'gemini-3-pro-image']; // Gemini Paid Tier 1: fast + crisp first, Pro fallback
 const STYLE_SHORT = 'Real documentary news photograph, Canon EOS R5 35mm, natural daylight, authentic Saurashtra Gujarat village, muted true-to-life colours, film grain, candid. People only from behind or far away. No text, no signs, no logos. Not illustration, not 3D render, not CGI.';
 const STYLE = 'Real photograph, not an illustration: documentary photojournalism shot on a Canon EOS R5 with a 35mm lens, natural daylight, authentic Gujarat Saurashtra village / small-town setting, true-to-life muted colours, realistic textures, slight film grain, candid composition. Ordinary Indian villagers only seen from behind or far away, faces not visible. Absolutely no text, letters, signage, number plates, logos or watermarks. Not a cartoon, not a painting, not 3D render, not CGI, not stock-photo glossy, no fantasy lighting.';
 const clean = (s: string) => String(s || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim();

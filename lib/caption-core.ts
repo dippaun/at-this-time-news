@@ -15,7 +15,7 @@ export type CapInput = {
 };
 export type Mode = 'generate' | 'expand' | 'shorter' | 'formal' | 'hashtags' | 'translate';
 
-export const MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
+export const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest']; // Gemini Paid Tier 1 text models (fallback writer)
 const DEFAULT_HANDLE = '@at_this_time_kalavad';
 const DEFAULT_LOC = '📍 કાલાવડ, જામનગર';
 
@@ -201,6 +201,41 @@ export async function geminiJson(o: { key: string; prompt: string; schema: any; 
     }
   }
   throw last;
+}
+
+// ---------- Claude (primary Gujarati writer when an Anthropic key is configured) ----------
+// Newest live Sonnet first (checked against /v1/models on 2026-12-18), then the previous Sonnet, then Haiku. Gemini is the automatic fallback.
+export const CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001'];
+export async function claudeJson(o: { key: string; prompt: string; models?: string[]; temperature?: number; maxTokens?: number; timeoutMs?: number }): Promise<{ json: any; model: string }> {
+  let last: any;
+  for (const model of (o.models && o.models.length ? o.models : CLAUDE_MODELS)) {
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST', headers: { 'x-api-key': o.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({ model, max_tokens: Math.min(8000, Math.max(1500, (o.maxTokens ?? 2000) * 2)), ...(/claude-(3|[a-z]+-4)/.test(model) ? { temperature: Math.min(1, o.temperature ?? 0.35) } : {}), // Claude 5.x rejects temperature
+          messages: [{ role: 'user', content: o.prompt + '\nReturn ONLY the JSON object (no markdown fences, no commentary).' }] }),
+        signal: AbortSignal.timeout(o.timeoutMs ?? 60000),
+      });
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok) throw new GeminiError(String(j?.error?.message || `HTTP ${r.status}`).slice(0, 200), r.status);
+      const text = (j.content || []).map((c: any) => c.text || '').join('');
+      const m = text.match(/\{[\s\S]*\}/); if (!m) throw new GeminiError('no JSON in response', 0);
+      return { json: JSON.parse(m[0]), model };
+    } catch (e: any) {
+      last = e;
+      if (e.status === 401 || e.status === 403) break; // bad key / no credit: stop, the caller falls back to Gemini
+    }
+  }
+  throw last;
+}
+/** Claude first (if claudeKey), then Gemini (if key). Same return shape as geminiJson. */
+export async function aiJson(o: { claudeKey?: string; key?: string; prompt: string; schema: any; models?: string[]; temperature?: number; maxTokens?: number; before?: () => Promise<void>; timeoutMs?: number }): Promise<{ json: any; model: string }> {
+  if (o.claudeKey) {
+    try { return await claudeJson({ key: o.claudeKey, prompt: o.prompt, temperature: o.temperature, maxTokens: o.maxTokens, timeoutMs: o.timeoutMs }); }
+    catch (e) { if (!o.key) throw e; }
+  }
+  if (!o.key) throw new GeminiError('no AI key configured', 0);
+  return geminiJson({ ...o, key: o.key });
 }
 
 // ---------- validation of model output ----------

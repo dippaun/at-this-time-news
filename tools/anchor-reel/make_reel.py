@@ -57,7 +57,7 @@ def from_db(sid):
 def gemini_script(facts):
     key = os.environ.get('GEMINI_API_KEY')
     if not key: return None
-    model = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash')
+    model = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
     prompt = f"""You write Gujarati TV news anchor scripts for AT THIS TIME KALAVAD (Kalavad/Jamnagar).
 Use ONLY the facts below. Do not add facts, names of accused/private persons, guesses or opinions.
 Never mention any newspaper, channel, website or 'reports say'.

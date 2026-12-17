@@ -20,12 +20,16 @@ Deno.serve(async (req) => {
   let body: any; try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
 
   try {
-    if (body.action === 'set_ai_key') { // stores the Gemini key for the caption-ai function in Supabase Vault (encrypted); never returned or logged
+    if (body.action === 'set_ai_key') { // stores an AI / scraping API key for the Edge Functions in Supabase Vault (encrypted); never returned or logged
+      const NAMES: Record<string, string> = { gemini_api_key: 'Gemini key (caption-ai, media-ai, social-media-sync)', anthropic_api_key: 'Claude key (Gujarati writer: caption-ai, social-media-sync)',
+        apify_api_token: 'Apify token (social-media-sync: Instagram / Facebook / X)', elevenlabs_api_key: 'ElevenLabs key (anchor voice)' };
+      const name = String(body.name || 'gemini_api_key');
+      if (!NAMES[name]) return json({ error: 'bad name' }, 400);
       const k = String(body.key || '');
-      if (k.length < 20 || k.length > 200) return json({ error: 'bad key' }, 400);
-      const [ex] = await sql`select id from vault.secrets where name = 'gemini_api_key'`;
-      if (ex) await sql`select vault.update_secret(${ex.id}, ${k}, 'gemini_api_key', 'Gemini key used by the caption-ai Edge Function')`;
-      else await sql`select vault.create_secret(${k}, 'gemini_api_key', 'Gemini key used by the caption-ai Edge Function')`;
+      if (k.length < 20 || k.length > 300) return json({ error: 'bad key' }, 400);
+      const [ex] = await sql`select id from vault.secrets where name = ${name}`;
+      if (ex) await sql`select vault.update_secret(${ex.id}, ${k}, ${name}, ${NAMES[name]})`;
+      else await sql`select vault.create_secret(${k}, ${name}, ${NAMES[name]})`;
       return json({ ok: true, stored: true });
     }
 

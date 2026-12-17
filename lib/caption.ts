@@ -4,7 +4,7 @@
  * Stored as posts.caption (full text) + posts.flags.cap {hook, body, points, cta, hashtags, mode, model}.
  */
 import { db, kvGet, kvSet, log, getWorkspace } from './db';
-import { throttleGemini } from './summarize';
+import { throttleGemini, claudeUnderCap, countClaude } from './summarize';
 import { loadKeywords } from './keywords';
 import * as C from './caption-core';
 
@@ -32,11 +32,12 @@ export async function richCaption(wsId: number, it: any, s: { headline: string; 
   const { rates, date } = kalavadRates(wsId);
   const inp: C.CapInput = { title: it.title, text, focus: it.focus, place: it.place || it.kplace || 'કાલાવડ', handle: ws?.settings.handle || '@at_this_time_kalavad', location: locationFor(it), rates, ratesDate: date, yard: 'કાલાવડ યાર્ડ', seed: postId || it.id, publisher: it.publisher };
   const thin = () => { const b = C.thinCaption(inp, s.headline, s.summary); return { caption: b.caption, parts: b.parts, flag: { ...b.parts, mode: 'thin' as const, srcLen: text.length, at: Date.now() } }; };
-  const key = process.env.GEMINI_API_KEY;
-  if (!key || text.length < MIN_AI_TEXT || Date.now() < Number(kvGet('caption_down_until') || 0)) return thin();
+  const key = process.env.GEMINI_API_KEY, claudeKey = claudeUnderCap() ? process.env.ANTHROPIC_API_KEY : undefined; // Claude within the daily cap, else Gemini
+  if ((!key && !claudeKey) || text.length < MIN_AI_TEXT || Date.now() < Number(kvGet('caption_down_until') || 0)) return thin();
   try {
     const { prompt, schema } = C.buildPrompt('generate', inp);
-    const { json, model } = await C.geminiJson({ key, prompt, schema, before: throttleGemini });
+    if (claudeKey) countClaude();
+    const { json, model } = await C.aiJson({ claudeKey, key, prompt, schema, before: throttleGemini }); // Claude first, Gemini Paid Tier fallback
     const sp = C.sanitizeParts(json, inp, { headline: s.headline });
     if (!sp || (!sp.parts.body.length)) return thin();
     const b = C.finish(sp.parts, inp);
@@ -50,7 +51,7 @@ export async function richCaption(wsId: number, it: any, s: { headline: string; 
 
 /** Upgrade existing Kalavad drafts whose caption is still the thin one and whose source text is long enough. A few per run. */
 export async function backfillRichCaptions(wsId: number, max = Number(process.env.CAPTION_BACKFILL_PER_RUN || 5)): Promise<number> {
-  if (!process.env.GEMINI_API_KEY || max <= 0 || Date.now() < Number(kvGet('caption_down_until') || 0)) return 0;
+  if ((!process.env.GEMINI_API_KEY && !process.env.ANTHROPIC_API_KEY) || max <= 0 || Date.now() < Number(kvGet('caption_down_until') || 0)) return 0;
   const d = db();
   const rows = d.prepare(`SELECT p.id, p.headline, p.summary, p.caption, p.flags, i.* , p.id AS pid FROM posts p JOIN items i ON i.id=p.item_id
     WHERE p.ws_id=? AND i.tag<>'' AND i.kprimary=1 AND p.status<>'rejected' ORDER BY p.id DESC LIMIT 200`).all(wsId) as any[];

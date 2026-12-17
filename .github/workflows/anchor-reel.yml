@@ -1,8 +1,8 @@
 # AI-anchor reel: ONE story (story_id), a bulletin of explicit stories (stories=1,2,3; dispatched by the pages cycle,
 # never on the cron itself), or - with both empty - the daily Kalavad bulletin (latest strict-Kalavad stories, BULLETIN_MODE=top for the
 # old mixed top stories). Bulletins use the v3 'crimson poster' layout with the AI reporter as a bottom-left PiP (BULLETIN_STYLE=v2: old look).
-# Output: 1080x1920 MP4 artifact (+ stills, contact sheet, fact-check). Bulletins: Gemini TTS (free tier) with edge-tts
-# fallback; single-story reels: ElevenLabs when the ELEVENLABS_API_KEY secret exists, else edge-tts.
+# Output: 1080x1920 MP4 artifact (+ stills, contact sheet, fact-check). Voice (bulletins and single stories): ElevenLabs when the
+# ELEVENLABS_API_KEY secret exists and the month has characters left (TTS_PROVIDER=auto), else edge-tts gu-IN-DhwaniNeural.
 # Stable URLs: a `tag` publishes the MP4 as a release asset (releases/download/<tag>/reel.mp4); every bulletin also
 # replaces releases/download/anchor-bulletin-latest/bulletin.mp4.
 name: anchor-reel
@@ -36,12 +36,14 @@ jobs:
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
       REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
-      # Voice = first-reel voice gu-IN-DhwaniNeural, one call per part, +8Hz brighter; rate +22% and pauses squeezed to 0.13 s (story gap 0.2 s) for fast, fluent delivery. Never ElevenLabs/Gemini unless a repo variable asks for it.
-      TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'edge' }}
+      # Voice: auto = ElevenLabs (Kanika - Confident News Anchor, eleven_v3, Gujarati) while the Starter month has characters left; otherwise / on
+      # any error edge-tts gu-IN-DhwaniNeural, one call per part, rate +22%, +8Hz. Repo variable TTS_PROVIDER=edge|elevenlabs|gemini forces one.
+      TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'auto' }}
       EDGE_RATE: '+22%'
       EDGE_PITCH: '+8Hz'
       ANCHOR_FLOW: ${{ vars.REEL_ANCHOR_FLOW || '1' }}   # news-anchor cadence (transitions, per-line prosody, pauses); 0 = old flat read
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # optional script fallback (unset = Gemini, then extractive)
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # primary script writer (Claude Sonnet); unset/failing = Gemini Paid Tier, then extractive
+      ANTHROPIC_MODEL: claude-sonnet-5-5
       BULLETIN_EXACT: ${{ inputs.request_id != '' && '1' || '' }}   # admin selection: exactly these stories, in this order, no backfill
       KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}       # only for reporting request status (never printed)
       REQ_URL: https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-requests

@@ -14,8 +14,12 @@ export type AiConfig = { provider: 'auto' | Provider; geminiModel: string; claud
 const CATEGORIES = ['Agriculture', 'Industry', 'Weather', 'Politics', 'Crime', 'Business', 'Sports', 'Health', 'Education', 'Gujarat'];
 export const GEMINI_DEFAULT = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 // Tried in order if the configured model is retired / overloaded
-const GEMINI_FALLBACKS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
-const GEMINI_MIN_GAP_MS = Number(process.env.GEMINI_MIN_GAP_MS || 7000); // ≈8 requests/minute, under free-tier RPM
+const GEMINI_FALLBACKS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
+// Claude: newest live Sonnet (checked against /v1/models 2026-12-18), then Haiku 4.5 if that model is unavailable
+export const CLAUDE_DEFAULT = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
+const CLAUDE_FALLBACKS = ['claude-sonnet-5', 'claude-haiku-4-5-20251001'];
+const LEGACY_CLAUDE = /^claude-(3|haiku-4-5)/; // (Claude 5.x models reject `temperature`: it is only sent to 3.x / 4.x models) // old workspace defaults saved in settings are upgraded to CLAUDE_DEFAULT
+const GEMINI_MIN_GAP_MS = Number(process.env.GEMINI_MIN_GAP_MS || 1500); // Paid Tier 1 has a much higher RPM than the free tier (was 7000)
 
 const KEY: Record<'gemini' | 'claude', string | undefined> = {
   gemini: process.env.GEMINI_API_KEY,
@@ -46,7 +50,7 @@ function chain(provider: string): Provider[] {
   if (provider === 'gemini') return ['gemini', 'extractive'];
   if (provider === 'claude') return ['claude', 'extractive'];
   if (provider === 'extractive') return ['extractive'];
-  return ['gemini', 'claude', 'extractive'];
+  return ['claude', 'gemini', 'extractive']; // auto: Claude is the primary Gujarati writer, Gemini Paid Tier the fallback
 }
 
 function buildPrompt(it: In, lang: 'en' | 'gu') {
@@ -158,17 +162,30 @@ async function gemini(it: In, lang: 'en' | 'gu', model: string): Promise<Summary
   throw last;
 }
 
-// ---- Claude (optional) ----
-async function claude(it: In, lang: 'en' | 'gu', model: string): Promise<Summary> {
+// ---- Claude (primary Gujarati writer) ----
+async function claudeCall(it: In, lang: 'en' | 'gu', model: string): Promise<Summary> {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': KEY.claude as string, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: 700, temperature: 0.3, messages: [{ role: 'user', content: buildPrompt(it, lang) }] }),
-    signal: AbortSignal.timeout(30000),
+    body: JSON.stringify({ model, max_tokens: 2500, ...(/claude-(3|[a-z]+-4)/.test(model) ? { temperature: 0.3 } : {}), messages: [{ role: 'user', content: buildPrompt(it, lang) + '\nReturn ONLY the JSON object (no markdown fences, no commentary).' }] }),
+    signal: AbortSignal.timeout(60000),
   });
   const j: any = await r.json().catch(() => ({}));
   if (!r.ok) throw new AiError(j?.error?.message || `HTTP ${r.status}`, r.status);
-  return toSummary(parseJson(j.content?.map((c: any) => c.text || '').join('') || ''), it, 'claude', model);
+  const out = toSummary(parseJson(j.content?.map((c: any) => c.text || '').join('') || ''), it, 'claude', model);
+  if (lang === 'gu' && /[\u0900-\u0A7F\u0B00-\u0DFF]/.test(`${out.headline} ${out.summary} ${out.caption}`)) throw new Error('Mixed-script Gujarati output');
+  return out;
+}
+async function claude(it: In, lang: 'en' | 'gu', model: string): Promise<Summary> {
+  const first = !model || LEGACY_CLAUDE.test(model) ? CLAUDE_DEFAULT : model;
+  let last: any;
+  for (const m of [...new Set([first, ...CLAUDE_FALLBACKS])]) {
+    try { return await claudeCall(it, lang, m); } catch (e: any) {
+      last = e;
+      if (e.status === 401 || e.status === 403 || e.status === 429) break; // key / credit / rate problem: back off, Gemini takes over
+    }
+  }
+  throw last;
 }
 
 const STOP = new Set(('a an the of in on at to for from by with and or is are was were be been has have had will would can could this that these those it its as into over after before about after near amid says said new news latest live today update updates gujarat\'s than more most also up out not no yes his her their our your we you they he she them who what when where why how per via - — | : ; , . ! ? ’s s ' +
@@ -237,11 +254,33 @@ export function scrubSource(sm: Summary, publisher: string): Summary {
   };
 }
 
-/** Provider chain: Gemini (free tier) -> Claude (if it has credit) -> extractive. Never throws. */
+/** Provider chain (auto): Claude (primary) -> Gemini Paid Tier -> extractive. Never throws. */
+// Claude budget guard (pipeline default): Claude writes the keyword-watch stories (Kalavad desk, it.tag set) up to CLAUDE_DAILY_MAX calls per
+// UTC day; everything else, and anything over the cap, goes to Gemini Paid Tier. CLAUDE_ALL=1 lets Claude write every story.
+const CLAUDE_DAILY_MAX = Number(process.env.CLAUDE_DAILY_MAX || 60);
+export function claudeUnderCap(): boolean {
+  const day = new Date().toISOString().slice(0, 10);
+  const [d, n] = String(kvGet('claude_day_count') || '').split(':');
+  return (d === day ? Number(n) || 0 : 0) < CLAUDE_DAILY_MAX;
+}
+function claudeAllowed(it: In): boolean {
+  if (!(it as any).tag && process.env.CLAUDE_ALL !== '1') return false;
+  const day = new Date().toISOString().slice(0, 10);
+  const [d, n] = String(kvGet('claude_day_count') || '').split(':');
+  return (d === day ? Number(n) || 0 : 0) < CLAUDE_DAILY_MAX;
+}
+export function countClaude() {
+  const day = new Date().toISOString().slice(0, 10);
+  const [d, n] = String(kvGet('claude_day_count') || '').split(':');
+  kvSet('claude_day_count', `${day}:${(d === day ? Number(n) || 0 : 0) + 1}`);
+}
+
 export async function summarize(it: In, lang: 'en' | 'gu', cfg: AiConfig, wsId: number): Promise<Summary> {
   for (const p of chain(cfg.provider)) {
     if (p === 'extractive') break;
     if (!provStatus(p).available) continue;
+    if (p === 'claude' && cfg.provider !== 'claude' && !claudeAllowed(it)) continue;
+    if (p === 'claude') countClaude();
     try {
       const s = p === 'gemini' ? await gemini(it, lang, cfg.geminiModel || GEMINI_DEFAULT) : await claude(it, lang, cfg.claudeModel);
       kvSet(`${p}_last_ok`, String(Date.now()));

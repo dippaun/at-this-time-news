@@ -1,7 +1,7 @@
 /**
  * An image for every story.
  *   1. Publisher image (og:image / feed) cached locally.
- *   2. Gemini image generation (if the key has image quota).
+ *   2. Gemini Paid Tier image generation (gemini-3.1-flash-image, then gemini-3-pro-image).
  *   3. Pollinations.ai (free, keyless) — bottom watermark strip is cropped.
  *   4. Branded gradient (rendered by the UI / frames) as the very last resort.
  * Generated once per story, cached in data/media/gen-<itemId>.jpg, and items.image_url is pointed at /api/media/<file>.
@@ -15,7 +15,7 @@ import { fetchWithTimeout, sha } from './fetcher';
 import { throttleGemini, GEMINI_DEFAULT } from './summarize';
 
 const g = globalThis as any;
-const GEMINI_IMAGE_MODELS = (process.env.GEMINI_IMAGE_MODELS || 'gemini-2.5-flash-image,gemini-3.1-flash-image-preview').split(',').map((s) => s.trim()).filter(Boolean);
+const GEMINI_IMAGE_MODELS = (process.env.GEMINI_IMAGE_MODELS || 'gemini-3.1-flash-image,gemini-3-pro-image') // Gemini Paid Tier 1: fast + crisp first, Pro fallback.split(',').map((s) => s.trim()).filter(Boolean);
 const STYLE_SHORT = 'Real documentary news photograph, Canon EOS R5 35mm, natural daylight, authentic Saurashtra Gujarat village, muted true-to-life colours, film grain, candid. People only from behind or far away. No text, no signs, no logos. Not illustration, not 3D render, not CGI.';
 const STYLE = 'Real photograph, not an illustration: documentary photojournalism shot on a Canon EOS R5 with a 35mm lens, natural daylight, authentic Gujarat Saurashtra village / small-town setting, true-to-life muted colours, realistic textures, slight film grain, candid composition. Ordinary Indian villagers only seen from behind or far away, faces not visible. Absolutely no text, letters, signage, number plates, logos or watermarks. Not a cartoon, not a painting, not 3D render, not CGI, not stock-photo glossy, no fantasy lighting.';
 
@@ -99,8 +99,8 @@ async function geminiImage(prompt: string): Promise<Buffer | null> {
       if (part) { kvSet('gemini_image_last_ok', String(Date.now())); return Buffer.from(part.inlineData.data, 'base64'); }
     } catch (e: any) { kvSet('gemini_image_last_error', `${model}: ${String(e?.message || e).slice(0, 80)}`); }
   }
-  // Free tier has no image quota (429): back off for 6h instead of hammering it.
-  kvSet('gemini_image_down_until', String(Date.now() + 6 * 3600e3));
+  // Every image model failed (quota / outage): back off for 30 min (Paid Tier 1; the free tier needed 6 h) instead of hammering it.
+  kvSet('gemini_image_down_until', String(Date.now() + 30 * 60e3));
   return null;
 }
 

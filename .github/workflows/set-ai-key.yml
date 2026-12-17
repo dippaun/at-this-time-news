@@ -1,5 +1,6 @@
-# One-off / on-demand: copies the repo secret GEMINI_API_KEY into Supabase Vault (encrypted) so the caption-ai Edge Function can call Gemini.
-# Uses the pipeline-sync shared secret. Nothing is echoed; response body is discarded, only the HTTP status is printed.
+# On demand: copies the repo secrets GEMINI_API_KEY, ANTHROPIC_API_KEY and APIFY_API_TOKEN into Supabase Vault (encrypted) so the Edge Functions
+# (caption-ai, media-ai, social-media-sync) can call Gemini Paid Tier, Claude and Apify. Uses the pipeline-sync shared secret.
+# Nothing is echoed; response bodies are discarded, only the HTTP status per key is printed. Run it again after rotating any of these keys.
 name: set-ai-key
 on: workflow_dispatch
 permissions: { contents: read }
@@ -7,17 +8,22 @@ jobs:
   set:
     runs-on: ubuntu-latest
     steps:
-      - name: Store Gemini key in Supabase Vault
+      - name: Store AI / scraping keys in Supabase Vault
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN }}
           KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
         run: |
           set +x
-          [ -n "$GEMINI_API_KEY" ] && [ -n "$KALAVAD_SYNC_SECRET" ] || { echo "missing repo secret(s)"; exit 1; }
-          code=$(python3 - <<'PY' | curl -sS -o /dev/null -w '%{http_code}' -X POST https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" --data-binary @-
-          import json, os
-          print(json.dumps({"action": "set_ai_key", "key": os.environ["GEMINI_API_KEY"]}))
-          PY
-          )
-          echo "pipeline-sync set_ai_key -> HTTP $code"
-          [ "$code" = "200" ]
+          [ -n "$KALAVAD_SYNC_SECRET" ] || { echo "missing KALAVAD_SYNC_SECRET"; exit 1; }
+          fail=0
+          for pair in GEMINI_API_KEY:gemini_api_key ANTHROPIC_API_KEY:anthropic_api_key APIFY_API_TOKEN:apify_api_token; do
+            var=${pair%%:*}; name=${pair##*:}
+            if [ -z "${!var}" ]; then echo "$var: not set, skipped"; continue; fi
+            code=$(VAR="$var" NAME="$name" python3 -c 'import json,os; print(json.dumps({"action":"set_ai_key","name":os.environ["NAME"],"key":os.environ[os.environ["VAR"]]}))' \
+              | curl -sS -o /dev/null -w '%{http_code}' -X POST https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" --data-binary @-)
+            echo "$name -> HTTP $code"
+            [ "$code" = "200" ] || fail=1
+          done
+          exit $fail
