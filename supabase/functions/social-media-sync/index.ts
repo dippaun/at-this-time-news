@@ -99,9 +99,12 @@ async function fetchAll(only: number | null): Promise<Result[]> {
   // Paid path (Apify) first: one batched run per platform; any account it cannot serve falls back to the free public fetchers below.
   const token = await vaultKey('apify_api_token', 'APIFY_API_TOKEN');
   const bud = await A.budget(token);
+  // look-back window = time since the last scan that used Apify (+1 h overlap): each post is fetched (and paid for) about once
+  const [last] = await sql`select extract(epoch from now() - max(started_at))::float as s from public.social_scan_runs where status in ('ok', 'partial') and (report->'apify'->>'used')::boolean`;
+  const win = A.setWindow(last?.s ? last.s / 3600 + 1 : 48);
   const by = (p: string) => accts.filter((a: any) => a.platform === p).map((a: any) => String(a.handle).toLowerCase());
   const safe = async (f: () => Promise<Map<string, any>>, what: string) => { try { return await f(); } catch (e) { apifyNotes.push(what + ': ' + String((e as Error).message || e).slice(0, 140)); return new Map(); } };
-  const apifyNotes: string[] = [bud.note];
+  const apifyNotes: string[] = [bud.note + '; window ' + win + ' h'];
   const [ig, fb, xx, tags] = bud.ok ? await Promise.all([
     safe(() => A.instagramProfiles(token, by('instagram')), 'instagram'),
     safe(() => A.facebookPages(token, by('facebook')), 'facebook'),

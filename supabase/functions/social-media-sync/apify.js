@@ -10,10 +10,14 @@ export const ACTORS = {
   fbPosts: 'apify~facebook-posts-scraper',        // page URLs -> latest posts
   xPosts: 'apidojo~tweet-scraper',                // @handles -> latest tweets
 };
+let windowHours = 48;
+/** Set the look-back window from the last Apify scan (hours). */
+export function setWindow(hours) { windowHours = Math.max(3, Math.min(LIMITS.maxWindowHours, Math.ceil(Number(hours) || LIMITS.maxWindowHours))); return windowHours; }
+const newerThan = () => windowHours + ' hours';
 export const LIMITS = {
   perProfile: 6,          // newest posts per tracked account
   perTag: 5,              // newest posts per tracked keyword (Instagram hashtag)
-  newerThan: '2 days',    // only fresh posts: older ones are already in social_items, so we do not pay for them again
+  maxWindowHours: 48,     // look-back window: since the last Apify scan (+1 h overlap), at least 3 h, at most 48 h, so each post is paid for ~once
   runChargeUsd: 0.12,     // hard cap per actor run
   tagsBelow: 0.8,         // hashtag runs only while the month's usage is under 80% of the plan limit
   allBelow: 0.92,         // above 92% every Apify run is skipped (free public fetchers only)
@@ -59,7 +63,7 @@ function igItem(x) {
 /** Instagram accounts in ONE run. -> Map(handle -> { status, items, note }) ; throws if the whole run fails (caller falls back). */
 export async function instagramProfiles(token, handles) {
   const out = new Map(); if (!handles.length) return out;
-  const rows = await run(token, ACTORS.igPosts, { directUrls: handles.map((h) => 'https://www.instagram.com/' + h + '/'), resultsType: 'posts', resultsLimit: LIMITS.perProfile, onlyPostsNewerThan: LIMITS.newerThan, addParentData: false });
+  const rows = await run(token, ACTORS.igPosts, { directUrls: handles.map((h) => 'https://www.instagram.com/' + h + '/'), resultsType: 'posts', resultsLimit: LIMITS.perProfile, onlyPostsNewerThan: newerThan(), addParentData: false });
   for (const h of handles) out.set(h, { status: 'ok', items: [], note: '' });
   for (const x of rows) {
     const h = String(x.ownerUsername || (String(x.inputUrl || '').match(/instagram\.com\/([^/?#]+)/i) || [])[1] || '').toLowerCase();
@@ -67,7 +71,7 @@ export async function instagramProfiles(token, handles) {
     if (x.error && x.error !== 'no_items') { slot.status = 'error'; slot.note = 'Apify: ' + String(x.errorDescription || x.error).slice(0, 120); continue; }
     const it = igItem(x); if (it) slot.items.push(it);
   }
-  for (const [, s] of out) if (s.status === 'ok') s.note = 'Apify Instagram: ' + s.items.length + ' posts in the last ' + LIMITS.newerThan;
+  for (const [, s] of out) if (s.status === 'ok') s.note = 'Apify Instagram: ' + s.items.length + ' posts in the last ' + newerThan();
   return out;
 }
 
@@ -76,21 +80,21 @@ export const tagOf = (w) => String(w || '').toLowerCase().replace(/[^\p{L}\p{M}\
 export async function instagramHashtags(token, words) {
   const out = new Map(); const tags = [...new Set(words.map(tagOf).filter((t) => t.length >= 3))];
   if (!tags.length) return out;
-  const rows = await run(token, ACTORS.igTags, { hashtags: tags, resultsType: 'posts', resultsLimit: LIMITS.perTag, onlyPostsNewerThan: LIMITS.newerThan });
+  const rows = await run(token, ACTORS.igTags, { hashtags: tags, resultsType: 'posts', resultsLimit: LIMITS.perTag, onlyPostsNewerThan: newerThan() });
   for (const t of tags) out.set(t, { status: 'ok', items: [], note: '' });
   for (const x of rows) {
     const src = decodeURIComponent(String(x.inputUrl || x.url || '')); const t = tagOf((src.match(/\/tags\/([^/?#]+)/) || [])[1] || '');
     const it = igItem(x); if (!it) continue;
     const slot = out.get(t) || [...out.entries()].find(([k]) => (it.caption || '').toLowerCase().includes(k))?.[1]; if (slot) slot.items.push(it);
   }
-  for (const [, s] of out) s.note = 'Apify Instagram #tag: ' + s.items.length + ' posts in the last ' + LIMITS.newerThan;
+  for (const [, s] of out) s.note = 'Apify Instagram #tag: ' + s.items.length + ' posts in the last ' + newerThan();
   return out;
 }
 
 /** Facebook pages in ONE run. */
 export async function facebookPages(token, handles) {
   const out = new Map(); if (!handles.length) return out;
-  const rows = await run(token, ACTORS.fbPosts, { startUrls: handles.map((h) => ({ url: 'https://www.facebook.com/' + h })), resultsLimit: LIMITS.perProfile, onlyPostsNewerThan: LIMITS.newerThan });
+  const rows = await run(token, ACTORS.fbPosts, { startUrls: handles.map((h) => ({ url: 'https://www.facebook.com/' + h })), resultsLimit: LIMITS.perProfile, onlyPostsNewerThan: newerThan() });
   for (const h of handles) out.set(h, { status: 'ok', items: [], note: '' });
   for (const x of rows) {
     const src = String(x.facebookUrl || x.inputUrl || x.pageUrl || '').toLowerCase();
@@ -101,14 +105,14 @@ export async function facebookPages(token, handles) {
     out.get(h).items.push({ platform: 'facebook', handle: h, author: x.pageName || x.user?.name || h, external_id: id, permalink: url, caption: String(x.text || ''),
       media_type: m.__typename === 'Video' || x.isVideo ? 'video' : thumb ? 'image' : 'text', media_url: thumb, thumb_url: thumb, posted_at: iso(x.time || x.timestamp) });
   }
-  for (const [, s] of out) s.note = 'Apify Facebook: ' + s.items.length + ' posts in the last ' + LIMITS.newerThan;
+  for (const [, s] of out) s.note = 'Apify Facebook: ' + s.items.length + ' posts in the last ' + newerThan();
   return out;
 }
 
 /** X (Twitter) accounts in ONE run. */
 export async function xAccounts(token, handles) {
   const out = new Map(); if (!handles.length) return out;
-  const since = new Date(Date.now() - 2 * 86400e3).toISOString().slice(0, 10);
+  const since = new Date(Date.now() - windowHours * 3600e3).toISOString().slice(0, 10);
   const rows = await run(token, ACTORS.xPosts, { searchTerms: handles.map((h) => 'from:' + h + ' since:' + since), maxItems: LIMITS.perProfile * handles.length, sort: 'Latest' });
   for (const h of handles) out.set(h, { status: 'ok', items: [], note: '' });
   for (const x of rows) {
@@ -117,6 +121,6 @@ export async function xAccounts(token, handles) {
     slot.items.push({ platform: 'x', handle: h, author: x.author?.name || h, external_id: String(x.id), permalink: x.url, caption: String(x.fullText || x.text || ''),
       media_type: med.type === 'video' ? 'video' : thumb ? 'image' : 'text', media_url: thumb, thumb_url: thumb, posted_at: iso(x.createdAt) });
   }
-  for (const [, s] of out) s.note = 'Apify X: ' + s.items.length + ' posts in the last 2 days';
+  for (const [, s] of out) s.note = 'Apify X: ' + s.items.length + ' posts in the last ' + newerThan();
   return out;
 }
