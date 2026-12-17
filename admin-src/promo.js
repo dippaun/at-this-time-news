@@ -27,6 +27,17 @@ export function promoModule({ sb, $, $$, esc, toast, ic, can, L }) {
   const badge = (p) => (onIds.has(Number(p.id)) ? '<span class="promo-badge" title="' + esc(t('title')) + '">' + ic('ads') + ' ' + esc(t('badge')) + '</span>' : '');
   const panel = (p) => (/^mandi/.test(p.template || '') ? '' : '<div class="promo-box mbox" id="promo-box" data-post="' + p.id + '"><div class="ai-h"><span class="ai-t">' + ic('ads') + ' ' + esc(t('title')) + ' <small class="mut">· ' + esc(t('en')) + '</small></span></div><div class="promo-b"><span class="ai-spin"></span></div></div>');
 
+  // Live band per post (public.post_bands): every Kalavad card draws Slide 1 / 2 in the browser with exactly this band, so a promotion change
+  // (default switched, campaign deleted, per-post pick) shows on every card at the next render, no static export needed.
+  const bands = new Map(); let dfltBand = null;
+  async function loadBands(ids) {
+    const want = [...new Set((ids || []).map(Number).filter(Boolean))]; if (!want.length) return;
+    const { data, error } = await sb.rpc('post_bands', { p_ids: want }); if (error) throw error;
+    dfltBand = data?.default || null; want.forEach((id) => bands.set(id, (data?.bands || {})[String(id)] ?? null));
+  }
+  /** undefined = not loaded yet; null = no promotion; string = band URL */
+  const bandFor = (id) => (bands.has(Number(id)) ? bands.get(Number(id)) : undefined);
+  const setBand = (id, b) => bands.set(Number(id), b || null);
   async function state(id) { const { data, error } = await sb.rpc('post_promotion', { p_post: id }); if (error) throw error; return data; }
   /** The band the post's poster carries for a state from post_promotion(). */
   const bandOf = (s) => (s && s.choice !== 'none' ? s.band_url || null : null);
@@ -54,6 +65,7 @@ export function promoModule({ sb, $, $$, esc, toast, ic, can, L }) {
         const { data, error } = await sb.rpc('set_post_promo', { p_post: p.id, p_choice: v });
         if (error) throw error;
         if (data.choice === 'campaign') onIds.add(p.id); else onIds.delete(p.id);
+        setBand(p.id, bandOf(data));
         document.querySelectorAll('.pcard[data-id="' + p.id + '"] .pimg').forEach((im) => { im.querySelector('.promo-badge')?.remove(); im.insertAdjacentHTML('beforeend', badge(p)); });
         toast('✓ ' + t('saved'), 'ok');
         paint(box, p, data, onBand);
@@ -70,5 +82,5 @@ export function promoModule({ sb, $, $$, esc, toast, ic, can, L }) {
     box.insertAdjacentHTML('beforeend', '<p class="fnote promo-hint">' + esc(t('hint')) + '</p>');
     try { paint(box, p, await state(p.id), onBand); } catch (e) { $('.promo-b', box).innerHTML = '<span class="mut">' + esc(e.message || '') + '</span>'; }
   }
-  return { loadBadges, badge, panel, mount, state, bandOf };
+  return { loadBadges, badge, panel, mount, state, bandOf, loadBands, bandFor, setBand };
 }

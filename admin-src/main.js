@@ -248,7 +248,50 @@ const mediaPending = (p) => { const mo = p.media_override; return !!(mo && mo.ur
  *  While a replaced photo is not in a deployed poster yet, slide 1 starts as the branded placeholder and is re-framed client-side
  *  (admin-src/poster-frame.js: the new photo inside the same poster frame) by hydrateReframes. */
 const frameList = (p) => { POSTS.set(p.id, p); return [mediaPending(p) ? PENDING_FRAME : p.frame_url || PENDING_FRAME, detailSlide(p) || PENDING_FRAME]; };
-const trk = (p) => { const f = frameList(p), ph = mediaPending(p) ? overridePhoto(p) : null;
+/** DYNAMIC slides: every Kalavad news post (all tabs, dashboard, editor) is drawn LIVE in the browser from its DB row (headline, summary, photo /
+ *  replaced media) + the promotion band the DB gives it right now (public.post_bands: per-post pick > none > default). Same layout as the server
+ *  (lib/atm-layout.mjs via poster-frame.js), so a promotion change, a deleted campaign or a new draft shows on every card at once: no static JPG,
+ *  no export wait, no 404 for a revision the deploy has not published yet. Mandi cards (own creative) and non-Kalavad posts keep their files. */
+const isDyn = (p) => !!p && !/^mandi/.test(p.template || '') && p.story?.kalavad !== false;
+const DYN_BLANK = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><rect width="1080" height="1350" fill="#D9D9D9"/><rect y="610" width="1080" height="740" fill="#DF0909"/><rect x="46" y="84" width="988" height="1000" rx="40" fill="#fff"/><rect x="105" y="190" width="890" height="420" rx="18" fill="#ECECEC"/></svg>');
+const dynCache = new Map(); let dynChain = Promise.resolve();
+const dynQueue = (fn) => { const r = dynChain.then(fn); dynChain = r.catch(() => {}); return r; };
+const dynPhoto = (p, img) => (img?.dataset.photo !== undefined ? img.dataset.photo || null : overridePhoto(p) || p.story?.image_url || null);
+function drawDyn(p, n, band, photoUrl) {
+  const when = p.story?.published_at || p.created_at, loc = p.location || p.story?.place || 'કાલાવડ';
+  const k = [p.id, n, p.headline, n === 2 ? (p.summary || '') + (p.story?.body || '') : photoUrl, band || '-', loc, when].join('|');
+  if (dynCache.has(k)) return dynCache.get(k);
+  const job = dynQueue(async () => {
+    const m = await import(/* @vite-ignore */ PF_URL);
+    const blob = n === 1
+      ? await m.composeAtm({ photo: photoUrl ? await loadImg(photoUrl, true) : null, headline: p.headline, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle })
+      : await m.composeAtmDetail({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, tag: p.keyword, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle });
+    return URL.createObjectURL(blob);
+  });
+  dynCache.set(k, job); job.catch(() => dynCache.delete(k)); return job;
+}
+async function paintDyn(img) {
+  const p = POSTS.get(Number(img.dataset.post)); if (!p || !img.isConnected) return;
+  let band = img.dataset.band;
+  if (band === undefined) { if (promo().bandFor(p.id) === undefined) await promo().loadBands([p.id]).catch(() => {}); band = promo().bandFor(p.id) || ''; img.dataset.band = band; }
+  const n = Number(img.dataset.dyn), ph = dynPhoto(p, img), tag = band + '|' + (img.dataset.photo ?? '') + '|' + (img.dataset.hl || '');
+  if (img.dataset.painted === tag) return; img.dataset.painting = tag;
+  try {
+    const u = await drawDyn(img.dataset.hl ? { ...p, headline: img.dataset.hl } : p, n, band || null, ph);
+    if (img.isConnected && img.dataset.painting === tag) { img.src = u; img.dataset.painted = tag; img.classList.remove('broken'); }
+  } catch (e) { console.warn('dynamic slide', p.id, n, e?.message || e); }
+}
+const dynIO = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { dynIO.unobserve(e.target); void paintDyn(e.target); } }), { rootMargin: '600px 600px' }) : null;
+function hydrateDyn(scope) {
+  const imgs = $$('img[data-dyn]', scope || document); if (!imgs.length) return;
+  const need = [...new Set(imgs.map((i) => Number(i.dataset.post)).filter((id) => promo().bandFor(id) === undefined))];
+  (need.length ? promo().loadBands(need).catch(() => {}) : Promise.resolve()).then(() => imgs.forEach((i) => { if (i.dataset.painted) return; if (dynIO && !i.closest('#modal')) dynIO.observe(i); else void paintDyn(i); }));
+}
+/** Repaint one dynamic slide with a new band / photo / headline (editor). */
+function repaint(img, o = {}) { if (!img?.dataset.dyn) return; if ('band' in o) img.dataset.band = o.band || ''; if ('photo' in o) img.dataset.photo = o.photo || ''; if ('hl' in o) img.dataset.hl = o.hl || ''; delete img.dataset.painted; return paintDyn(img); }
+new MutationObserver((ms) => { if (ms.some((m) => m.addedNodes.length)) hydrateDyn(document); }).observe(document.documentElement, { childList: true, subtree: true });
+const trk = (p) => { if (isDyn(p)) { POSTS.set(p.id, p); return '<div class="trk">' + [1, 2].map((n) => '<img src="' + DYN_BLANK + '" data-dyn="' + n + '" data-post="' + p.id + '" alt="" draggable="false">').join('') + '</div>'; }
+  const f = frameList(p), ph = mediaPending(p) ? overridePhoto(p) : null;
   return '<div class="trk">' + f.map((u, i) => '<img src="' + esc(u) + '" ' + (i === 0 && ph ? 'data-reframe="' + esc(ph) + '" ' : '') + 'data-post="' + p.id + '"' + (i > 0 && u === detailSlide(p) ? ' data-detail="1"' : '') + ' alt="" loading="lazy" draggable="false">').join('') + '</div>'; };
 /** Slide not exported yet (the admin sync can point at a newer rev/updated_at than the live deploy, e.g. a post
  *  created or re-rendered after the last export): keep the slide and show the last deployed render of that post
@@ -278,7 +321,7 @@ async function recoverSlide(img) {
   img.src = PENDING_FRAME; img.dataset.recovered = 'pending';   // never fall back to the raw photo
 }
 /** The new photo inside the post's own poster frame (client-side, see poster-frame.js). Returns a blob: URL, or null (caller keeps the placeholder). */
-const PF_URL = new URL('poster-frame.js?v=pf4', import.meta.url).href;
+const PF_URL = new URL('poster-frame.js?v=pf5', import.meta.url).href;
 const KALAVAD_BRAND = { brandName: 'AT THIS TIME', brandTag: 'KALAVAD', handle: '@at_this_time_kalavad' };
 const GU_DAYS = ['રવિવાર', 'સોમવાર', 'મંગળવાર', 'બુધવાર', 'ગુરુવાર', 'શુક્રવાર', 'શનિવાર'];
 /** The poster's date line (lib/render.tsx dateLine): dd/mm/yyyy + Gujarati weekday, IST, of the story's publish time. */
@@ -314,25 +357,14 @@ function reframe(p, photoUrl, baseHint) {
 /** Draft editor: slide 1 is redrawn in the browser with the SAME layout as the server poster (lib/atm-layout.mjs), so the promotion
  *  picked under "Promotion" and headline edits show at once. The deployed poster follows on the next pipeline run. Mandi / Jasdan posts keep their own poster. */
 function livePreview(p) {
-  const car = $('#car'), img = car && $('.trk img', car);
-  if (!img || /^mandi/.test(p.template || '') || p.story?.kalavad === false) return { band() {} };
-  const photoUrl = overridePhoto(p) || p.story?.image_url || null;
-  let band = null, timer = 0, seq = 0, photoP = null, started = false;
-  const draw = async () => {
-    const my = ++seq;
-    try {
-      const m = await import(/* @vite-ignore */ PF_URL);
-      photoP ||= photoUrl ? loadImg(photoUrl, true) : Promise.resolve(null);
-      const photo = await photoP, hl = $('textarea[name=headline]')?.value ?? p.headline;
-      const blob = await m.composeAtm({ photo, headline: hl, location: p.location, publishedAt: p.story?.published_at || p.created_at, bandUrl: band, handle: KALAVAD_BRAND.handle });
-      if (my !== seq || !img.isConnected) return;
-      const old = img.dataset.liveUrl; img.dataset.liveUrl = img.src = URL.createObjectURL(blob); if (old) URL.revokeObjectURL(old);
-      img.dataset.recovered = 'live'; img.classList.remove('broken');
-      if (!$('.live-chip', car)) car.insertAdjacentHTML('beforeend', '<span class="live-chip">' + esc(t('livePv')) + '</span>');
-    } catch (e) { console.warn('live preview', e?.message || e); }
-  };
-  $('textarea[name=headline]')?.addEventListener('input', () => { if (!started) return; clearTimeout(timer); timer = setTimeout(draw, 350); });
-  return { band(b) { band = b || null; started = true; void draw(); } };
+  const car = $('#car'), imgs = car ? $$('.trk img[data-dyn]', car) : [];
+  if (!imgs.length) return { band() {} };
+  let timer = 0;
+  const chip = () => { if (!$('.live-chip', car)) car.insertAdjacentHTML('beforeend', '<span class="live-chip">' + esc(t('livePv')) + '</span>'); };
+  $('textarea[name=headline]')?.addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => imgs.forEach((im) => repaint(im, { hl: e.target.value })), 350); });
+  chip();
+  // the promotion picked under "Promotion": both slides repaint at once with that band; the grid cards get it too (promo().setBand)
+  return { band(b) { imgs.forEach((im) => repaint(im, { band: b || '' })); } };
 }
 function hydrateReframes(scope) {
   $$('img[data-reframe]', scope).forEach((img) => {
@@ -362,7 +394,8 @@ function bindCarousel(root, onTap) {
   go(0);
 }
 const cnav = () => `<button class="cnav l" data-car="-1" aria-label="prev">${ic('left')}</button><button class="cnav r" data-car="1" aria-label="next">${ic('right')}</button>`;
-function miniPost(p) { const f = frameList(p)[0] || ''; return `<div class="dm" data-id="${p.id}"><img src="${esc(f)}" alt="" loading="lazy"><div class="cap gu">${esc(p.headline)}</div></div>`; }
+function miniPost(p) { if (isDyn(p)) { POSTS.set(p.id, p); return `<div class="dm" data-id="${p.id}"><img src="${DYN_BLANK}" data-dyn="1" data-post="${p.id}" alt=""><div class="cap gu">${esc(p.headline)}</div></div>`; }
+  const f = frameList(p)[0] || ''; return `<div class="dm" data-id="${p.id}"><img src="${esc(f)}" alt="" loading="lazy"><div class="cap gu">${esc(p.headline)}</div></div>`; }
 function auditList(rows) {
   if (!rows.length) return `<div class="empty">${esc(t('noData'))}</div>`;
   const label = (a) => ({ 'post.approved': '✓ approved', 'post.rejected': '✕ rejected', 'post.draft': '↺ back to draft', 'post.published': '★ published', 'post.edit': '✎ edited' }[a] || a);
@@ -446,9 +479,10 @@ const VIEWS = {
       if (f.q) { const k = f.q.replace(/[,()%]/g, ' '); q = q.or(`headline.ilike.%${k}%,caption.ilike.%${k}%`); }
       const { data, error } = await q.order('created_at', { ascending: false }).limit(120);
       if (error) throw error; if (!live()) return;
-      S.list = data.map((p) => p.id); await promo().loadBadges(S.list).catch(() => {}); if (!S.list.includes(S.sel)) S.sel = S.list[0] ?? null;
+      S.list = data.map((p) => p.id); await Promise.all([promo().loadBadges(S.list).catch(() => {}), promo().loadBands(S.list).catch(() => {})]); if (!S.list.includes(S.sel)) S.sel = S.list[0] ?? null;
       $('#plist', v).innerHTML = data.length ? data.map(postCard).join('') : `<div class="empty big">${esc(t('noData'))}</div>`;
-      $$('.pcard', v).forEach(bindCard); rm().bind(v); selectCard(S.sel, false);
+      $$('.pcard', v).forEach(bindCard); rm().bind(v); selectCard(S.sel, false); hydrateDyn(v);
+      const om = location.hash.match(/[?&]open=(\d+)/); if (om) { history.replaceState(null, '', '#/drafts'); openPost(Number(om[1])); }   // 'Open in Drafts' from Social Media / Google Location Traffic
       if (can.edit() && !localStorage.getItem('att-railhint')) { $('.rail', v)?.classList.add('hint'); localStorage.setItem('att-railhint', '1'); }
     }
     S.reload = () => { loadList(); loadCounts(); }; S.counts = loadCounts;
@@ -561,9 +595,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function postCard(p) {
   const fr = frameList(p), pending = p.admin_version > p.admin_synced_version, ed = can.edit() && p.status !== 'published';
   return `<article class="pcard" data-id="${p.id}" data-status="${esc(p.status)}" tabindex="0">
-    <div class="pimg">${trk(p)}${statusChip(p.status)}${promo().badge(p)}${rm().box(p)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
+    <div class="pimg">${trk(p)}${statusChip(p.status)}${promo().badge(p)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
     <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>${val().box(p, '', can.edit())}
-      <div class="meta">${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div></div>
+      <div class="meta">${rm().box(p)}${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div></div>
     ${ed && !isNC(p) ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
       : (ed && isNC(p) ? ''
       : `<div class="vonly">${ic('lock')} ${esc(t('viewOnly'))}</div>`)}</article>`;
@@ -645,7 +679,7 @@ async function openPost(id) {
   const cap = $('textarea[name=caption]'); const paintCap = () => { $('#mcap').innerHTML = `<b>${esc(String(handle).replace(/^@/, ''))}</b>${hashHtml(cap.value)}`; const n = [...cap.value].length, c = $('#ccount'); if (c) { c.textContent = `${n}/2200`; c.classList.toggle('over', n > 2200); } };
   cap?.addEventListener('input', paintCap); paintCap();
   const live = livePreview(p);
-  promo().mount(p, (band, _s, noPanel) => { if (!noPanel) live.band(band); });
+  promo().mount(p, (band, _s, noPanel) => { if (noPanel) return; live.band(band); $$('.pcard[data-id="' + p.id + '"] img[data-dyn], .dm[data-id="' + p.id + '"] img[data-dyn]').forEach((im) => repaint(im, { band: band || '' })); });
   if (!ed) return;
   bindAI(id, p, paintCap);
   bindMedia(id, p);
@@ -765,7 +799,8 @@ function bindMedia(id, p) {
   const box = $('#mbox'); if (!box) return; const st = $('#m-s'), pv = $('#m-prev'); let busy = false, variant = 0, timer = null;
   const say = (html, cls = '') => { st.hidden = !html; st.className = `ai-s ${cls}`; st.innerHTML = html; };
   const lock = (on) => { busy = on; $$('button, input', box).forEach((x) => (x.disabled = on)); box.classList.toggle('busy', on); };
-  const slide1 = async (url) => { const c = $('#car'); const img = $('.trk img', c);   // url = the new photo, framed into the poster; null = back to the current poster
+  const slide1 = async (url) => { const c = $('#car'); const img = $('.trk img', c);
+    if (img?.dataset.dyn) { POSTS.set(id, { ...p, ...S.curPost }); await repaint(img, { photo: url || (p.story?.image_url || '') }); const tr0 = $('.trk', c); if (tr0) tr0.style.transform = 'translateX(0)'; return; }   // url = the new photo, framed into the poster; null = back to the current poster
     if (img && url) { POSTS.set(id, { ...p, ...S.curPost }); img.loading = 'eager'; img.dataset.reframe = url; img.dataset.post = String(id); delete img.dataset.rfBusy; img.classList.remove('broken'); hydrateReframes(c); }
     else if (img) { img.removeAttribute('data-reframe'); delete img.dataset.recovered; delete img.dataset.rfBusy; img.src = p.frame_url || PENDING_FRAME; img.classList.remove('broken'); } const tr = $('.trk', c); if (tr) tr.style.transform = 'translateX(0)'; $$('.dots i', c).forEach((d, j) => d.classList.toggle('on', j === 0)); c?.classList.remove('replaced'); void c?.offsetWidth; c?.classList.add('replaced'); };
   const save = async (mo, msg) => {

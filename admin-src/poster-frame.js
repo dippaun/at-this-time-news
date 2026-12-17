@@ -169,9 +169,44 @@ export async function composeAtm({ photo, headline, location, publishedAt, bandU
   await boot();
   const [logo, cta, band] = await Promise.all([urlToData(BRAND + 'atm-logo.png'), urlToData(BRAND + 'cta-strip.png'), bandUrl ? urlToData(bandUrl) : null]);
   const [bw, bh] = band ? await imgSize(band) : [0, 0];
+  if (!photo) photo = await brandSlate(location);
   const tree = atmPostTree({ photo: photoData(photo), headline: String(headline || '').trim(), location: location || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
     band, bandH: band ? bandHeight(bw, bh) : 0, handle: handle || '@at_this_time_kalavad' });
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   c.getContext('2d').drawImage(await svgImg(tree, W, H), 0, 0, W, H);
   return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', 0.92));
+}
+
+
+// ---------------------------------------------------------------- Dynamic slides (admin cards + editor): Slide 2 = detail card, same layout as lib/render-v3.tsx renderDetailV3
+import { atmDetailTree } from '../lib/atm-layout.mjs';
+const cleanPt = (x) => String(x || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').replace(/^[\s•\-–*✅▪️◾●]+/, '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim();
+/** The same key points the pipeline prints on the detail card (lib/render-v3.tsx detailPoints). */
+export function detailPoints(d) {
+  const sentences = (t) => String(t || '').split(/(?<=[.!?।])\s+|\n+/).map(cleanPt).filter((x) => x.length > 6);
+  const pts = (d.points || []).map(cleanPt).filter((x) => x.length > 6);
+  const key = (x) => x.replace(/[^\u0A80-\u0AFF\w]/g, '').slice(0, 24);
+  for (const x of [...sentences(d.summary), ...String(d.body || '').split(/\n+/).flatMap(sentences)]) { if (pts.length >= 4) break; if (!pts.some((p) => key(p) === key(x))) pts.push(x); }
+  return pts.slice(0, 5).map((x) => (x.length > 150 ? x.slice(0, 147).replace(/\s+\S*$/, '') + '…' : x));
+}
+export async function composeAtmDetail({ headline, summary, body, keywords, tag, location, publishedAt, bandUrl, handle }) {
+  await boot();
+  const [logo, cta, band] = await Promise.all([urlToData(BRAND + 'atm-logo.png'), urlToData(BRAND + 'cta-strip.png'), bandUrl ? urlToData(bandUrl) : null]);
+  const [bw, bh] = band ? await imgSize(band) : [0, 0];
+  const pts = detailPoints({ summary, body });
+  const chips = [...new Set([tag, ...(keywords || [])].map((x) => String(x || '').replace(/^#/, '').trim()).filter((x) => x && x.length <= 18 && /[\u0A80-\u0AFF]/.test(x)))].slice(0, pts.length <= 3 ? 4 : 0);
+  const tree = atmDetailTree({ headline: String(headline || '').trim(), points: pts, chips, location: location || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
+    band, bandH: band ? bandHeight(bw, bh) : 0, handle: handle || '@at_this_time_kalavad' });
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  c.getContext('2d').drawImage(await svgImg(tree, W, H), 0, 0, W, H);
+  return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', 0.9));
+}
+/** No usable photo: a branded slate (logo on the AT THIS TIME red) instead of an empty photo window. */
+async function brandSlate(location) {
+  const c = document.createElement('canvas'); c.width = 1200; c.height = 760; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 1200, 760); gr.addColorStop(0, '#DF0909'); gr.addColorStop(1, '#7A0508'); g.fillStyle = gr; g.fillRect(0, 0, 1200, 760);
+  try { const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = BRAND + 'atm-logo.png'; });
+    const w = 760, h = w * im.naturalHeight / im.naturalWidth; g.fillStyle = '#fff'; g.beginPath(); g.roundRect(600 - w / 2 - 30, 330 - h / 2 - 24, w + 60, h + 48, 40); g.fill(); g.drawImage(im, 600 - w / 2, 330 - h / 2, w, h); } catch { /* text only */ }
+  g.fillStyle = '#fff'; g.font = '700 54px "Hind Vadodara", sans-serif'; g.textAlign = 'center'; g.fillText(String(location || 'કાલાવડ'), 600, 560);
+  const im = new Image(); im.src = c.toDataURL('image/jpeg', 0.9); await im.decode(); return im;
 }

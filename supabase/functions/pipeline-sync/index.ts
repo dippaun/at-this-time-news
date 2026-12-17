@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
             story_id = excluded.story_id, keywords = excluded.keywords, category = excluded.category, focus = excluded.focus, lang = excluded.lang, template = excluded.template,
             score = excluded.score, keyword = excluded.keyword, location = excluded.location, frame_url = excluded.frame_url, reel_frame_url = excluded.reel_frame_url,
             slides = excluded.slides, rev = excluded.rev, summarizer = excluded.summarizer, caption_parts = coalesce(excluded.caption_parts, p.caption_parts), media_applied = excluded.media_applied, validation = case when p.admin_version > p.admin_synced_version then p.validation else excluded.validation end, active = true, pipeline_updated_at = excluded.pipeline_updated_at, synced_at = now()`;
-        if (body.full && posts.length) await tx`update public.posts set active = false where active and left(coalesce(template, ''), 6) <> 'mandi_' and not (id = any(${posts.map((p: any) => Number(p.id))}::bigint[]))`;   // mandi_* drafts are made in the admin (mandi-share), not by the pipeline
+        if (body.full && posts.length) await tx`update public.posts set active = false where active and left(coalesce(template, ''), 6) <> 'mandi_' and id < 5000000000 and not (id = any(${posts.map((p: any) => Number(p.id))}::bigint[]))`;   // admin-made drafts (mandi-share, Social Media / Location Traffic instant drafts; ids >= 5e9) are not pipeline rows
         if (reels.length) await tx`
           insert into public.reels (tag, url, poster, title, story_ids, created_at, synced_at)
           select tag, url, poster, title, coalesce(story_ids,'[]'), created_at, now() from jsonb_to_recordset(${tx.json(reels)}::jsonb)

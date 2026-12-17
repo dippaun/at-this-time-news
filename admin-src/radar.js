@@ -24,6 +24,19 @@ function loadLeaflet() {
 const plain = (h) => { const d = document.createElement('div'); d.innerHTML = String(h || '').replace(/<[^>]*>?/g, ' '); return (d.textContent || '').replace(/\s+/g, ' ').trim(); };
 const COLORS = { place_new: '#16a34a', place_closed: '#dc2626', place_reopened: '#0ea5e9', place_trending: '#f59e0b', news: '#7c3aed', video: '#db2777', alert: '#b91c1c', official: '#0369a1' };
 
+
+/** Make Draft: the Edge Function writes the draft post into Supabase at once (our Gujarati wording, the photo, AT THIS TIME MEDIA frame + DB promotion drawn live). */
+async function instantDraft(sb, toast, L, kind, id, btn) {
+  const gu = L() === 'gu'; if (btn) { btn.disabled = true; btn.dataset.t = btn.textContent; btn.textContent = gu ? 'ડ્રાફ્ટ બને છે…' : 'Creating draft…'; }
+  try {
+    const { data, error } = await sb.functions.invoke('social-media-sync', { body: { action: 'make_draft', kind, id } });
+    if (error) { let m = error.message; try { const j = await error.context?.json?.(); m = j?.message || j?.error || m; } catch {} throw new Error(m); }
+    const go = () => { location.hash = '#/drafts?open=' + data.post_id; };
+    toast((gu ? '✓ ડ્રાફ્ટ કતારમાં ઉમેર્યું: #' : '✓ Added to Draft queue: #') + data.post_id, 'ok', { label: gu ? 'ડ્રાફ્ટ ખોલો →' : 'Open in Drafts →', fn: go });
+    return data;
+  } catch (e) { toast(String(e.message || e), 'err'); if (btn) { btn.disabled = false; btn.textContent = btn.dataset.t; } return null; }
+}
+
 export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
   const tx = () => TX[L()] || TX.en;
   const f = { type: '', village: '', status: 'new', from: '', to: '', baseline: false, limit: 60 };
@@ -61,6 +74,7 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
   const sel = (id, lbl, opts, cur) => '<label class="rf"><span>' + esc(lbl) + '</span><select id="' + id + '">' + opts.map(([val, t]) => '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></label>';
 
   async function load(v) {
+    if (!v || !v.isConnected) return; // view left (e.g. "Open in Drafts" clicked) before the refresh ran
     const x = tx();
     let q = sb.from('local_leads').select('*').order('score', { ascending: false }).order('detected_at', { ascending: false }).limit(2000);
     if (!f.baseline) q = q.eq('baseline', false);
@@ -70,7 +84,7 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
     if (f.from) q = q.gte('detected_at', f.from + 'T00:00:00+05:30');
     if (f.to) q = q.lte('detected_at', f.to + 'T23:59:59+05:30');
     const { data, error } = await q;
-    const list = $('#radar-list', v);
+    const list = $('#radar-list', v); if (!list) return;
     if (error) { list.innerHTML = '<p class="muted">' + esc(error.message) + '</p>'; return; }
     const all = sortRows(data || []); const rows = all.slice(0, f.limit);
     const cnt = $('#rf-count', v); if (cnt) cnt.textContent = all.length + ' ' + x.shown;
@@ -90,6 +104,7 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
       '<div class="lc-act">' + (l.source_url ? '<a class="btn sm" href="' + esc(l.source_url) + '" target="_blank" rel="noopener">' + esc(x.source) + (l.source_name ? ': ' + esc(l.source_name) : '') + '</a>' : '') +
       (l.maps_url && l.maps_url !== l.source_url ? '<a class="btn sm" href="' + esc(l.maps_url) + '" target="_blank" rel="noopener">Google Maps</a>' : '') +
       (l.lat ? '<button class="btn sm" data-focus="' + l.id + '">' + esc(x.map) + '</button>' : '') +
+      (l.post_id ? '<a class="btn sm primary" href="#/drafts?open=' + l.post_id + '">' + esc(L() === 'gu' ? 'ડ્રાફ્ટ ખોલો →' : 'Open in Drafts →') + '</a>' : '') +
       (can.edit() && l.status !== 'converted' ? (l.status !== 'approved' ? '<button class="btn sm" data-act="approve" data-id="' + l.id + '">' + esc(x.approve) + '</button>' : '') +
         (l.status !== 'dismissed' ? '<button class="btn sm" data-act="dismiss" data-id="' + l.id + '">' + esc(x.dismiss) + '</button>' : '') +
         '<button class="btn sm primary" data-act="draft" data-id="' + l.id + '">' + esc(x.draft) + '</button>' : '') + '</div></div>';
@@ -99,9 +114,8 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
     if (!can.edit()) return;
     const x = tx();
     if (a === 'draft') {
-      const { error } = await sb.rpc('lead_create_draft', { p_lead: id });
-      if (error) return toast(error.message, 'err');
-      toast(x.drafted);
+      const d = await instantDraft(sb, toast, L, 'lead', id, document.querySelector('[data-act="draft"][data-id="' + id + '"]'));
+      if (!d) return;
     } else {
       const { error } = await sb.from('local_leads').update({ status: a === 'approve' ? 'approved' : 'dismissed' }).eq('id', id);
       if (error) return toast(error.message, 'err');

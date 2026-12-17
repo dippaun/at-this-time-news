@@ -16,6 +16,19 @@ const TX = {
     needs: 'needs login', report: 'Scan report', delQ: 'Delete this account?', minScore: 'Min score', srcNote: 'Source links are internal to the admin' },
 };
 
+
+/** Make Draft: the Edge Function writes the draft post into Supabase at once (our Gujarati wording, the photo, AT THIS TIME MEDIA frame + DB promotion drawn live). */
+async function instantDraft(sb, toast, L, kind, id, btn) {
+  const gu = L() === 'gu'; if (btn) { btn.disabled = true; btn.dataset.t = btn.textContent; btn.textContent = gu ? 'ડ્રાફ્ટ બને છે…' : 'Creating draft…'; }
+  try {
+    const { data, error } = await sb.functions.invoke('social-media-sync', { body: { action: 'make_draft', kind, id } });
+    if (error) { let m = error.message; try { const j = await error.context?.json?.(); m = j?.message || j?.error || m; } catch {} throw new Error(m); }
+    const go = () => { location.hash = '#/drafts?open=' + data.post_id; };
+    toast((gu ? '✓ ડ્રાફ્ટ કતારમાં ઉમેર્યું: #' : '✓ Added to Draft queue: #') + data.post_id, 'ok', { label: gu ? 'ડ્રાફ્ટ ખોલો →' : 'Open in Drafts →', fn: go });
+    return data;
+  } catch (e) { toast(String(e.message || e), 'err'); if (btn) { btn.disabled = false; btn.textContent = btn.dataset.t; } return null; }
+}
+
 export function socialModule({ sb, $, $$, esc, toast, ic, can, L }) {
   const tx = () => TX[L()] || TX.en;
   const f = { platform: '', status: 'new', sort: 'best', min: 0, limit: 48 };
@@ -128,8 +141,7 @@ export function socialModule({ sb, $, $$, esc, toast, ic, can, L }) {
     grid.innerHTML = (data || []).length ? data.map((it) => card(it, x)).join('') + ((count || 0) > f.limit ? '<button class="btn" id="sf-more">' + esc(x.more) + '</button>' : '') : '<div class="panel"><p class="muted">' + esc(x.none) + '</p></div>';
     $('#sf-more', v)?.addEventListener('click', () => { f.limit += 48; load(v); });
     $$('[data-make]', grid).forEach((b) => b.addEventListener('click', async () => {
-      b.disabled = true; const { error } = await sb.rpc('social_make_draft', { p_item: Number(b.dataset.make) });
-      if (error) { b.disabled = false; return toast(error.message, 'err'); } toast(x.queued); load(v);
+      const d = await instantDraft(sb, toast, L, 'social', Number(b.dataset.make), b); if (d) load(v);
     }));
     $$('[data-dis]', grid).forEach((b) => b.addEventListener('click', async () => {
       const { error } = await sb.from('social_items').update({ status: b.dataset.to }).eq('id', Number(b.dataset.dis)); if (error) return toast(error.message, 'err'); load(v);
@@ -149,7 +161,8 @@ export function socialModule({ sb, $, $$, esc, toast, ic, can, L }) {
       + (it.news_reason ? '<small class="muted sm-why">' + esc(it.news_reason) + '</small>' : '')
       + ((it.matched_keywords || []).length ? '<div class="sm-kw">' + it.matched_keywords.map((k) => '<span class="chip">' + esc(k) + '</span>').join('') + '</div>' : '')
       + '<div class="lc-act"><a class="btn sm" href="' + esc(it.permalink) + '" target="_blank" rel="noopener">' + esc(x.open) + ' ↗</a>'
-      + (it.status === 'drafted' ? '<span class="chip st-converted">' + esc(x.drafted) + (pm ? ' · ' + esc(x.post) + ' #' + pm[1] : it.job?.status === 'queued' ? ' · …' : '') + '</span>' : '')
+      + (it.status === 'drafted' ? '<span class="chip st-converted">' + esc(x.drafted) + (it.post_id ? '' : pm ? ' · ' + esc(x.post) + ' #' + pm[1] : it.job?.status === 'queued' ? ' · …' : '') + '</span>' : '')
+      + (it.post_id ? '<a class="btn sm primary" href="#/drafts?open=' + it.post_id + '">' + esc(L() === 'gu' ? 'ડ્રાફ્ટ ખોલો →' : 'Open in Drafts →') + '</a>' : '')
       + (ed && it.status === 'new' ? '<button class="btn sm" data-dis="' + it.id + '" data-to="dismissed">' + esc(x.dismiss) + '</button><button class="btn sm primary" data-make="' + it.id + '">' + esc(x.make) + '</button>' : '')
       + (ed && it.status === 'dismissed' ? '<button class="btn sm" data-dis="' + it.id + '" data-to="new">' + esc(x.restore) + '</button>' : '') + '</div></div></article>';
   }

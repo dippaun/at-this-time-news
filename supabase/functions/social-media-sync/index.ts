@@ -124,6 +124,77 @@ async function runScan(results: Result[], trigger: string, by: string | null) {
   return { run: Number(run.id), status, found, new_items: newItems, ai_scored: ai.size, sources: report.sources };
 }
 
+
+// ---------------------------------------------------------------- Instant drafts (Social Media "Make News Draft", Google Location Traffic "Create draft")
+// Creates the stories + posts rows RIGHT AWAY (ids from private.mandi_share_seq, like the admin mandi drafts): status 'draft', our wording in Gujarati,
+// the item's photo (or video thumbnail) copied into our Storage. The source account / page is never named in the post; the source link stays in
+// stories.link (admin only). The admin draws Slide 1 + 2 live in the AT THIS TIME MEDIA frame with the post's DB promotion, so it shows in Drafts at once.
+const strip = (t: string) => String(t || '').replace(/https?:\/\/\S+/g, ' ').replace(/[#@][\w\u0A80-\u0AFF_.]+/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+async function ogImage(url: string): Promise<string | null> {
+  try {
+    if (!/^https:\/\//.test(url) || /google\.[a-z.]+\/maps|maps\.app\.goo/.test(url)) return null;
+    const r = await fetch(url, { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(15000) }); if (!r.ok) return null;
+    const h = (await r.text()).slice(0, 400000);
+    const m = h.match(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)(?::src)?["'][^>]*content=["']([^"']+)["']/i) || h.match(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']og:image["']/i);
+    return m ? new URL(m[1].replace(/&amp;/g, '&'), url).href : null;
+  } catch { return null; }
+}
+async function rewrite(text: string, place: string) {
+  let key = ''; try { const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`; key = kv?.k || ''; } catch { /* none */ }
+  const clean = strip(text);
+  const fallback = () => { const lines = clean.split(/\n+/).map((x) => x.trim()).filter(Boolean); const head = (lines.find((x) => x.length >= 12) || lines[0] || '').slice(0, 110);
+    return { headline: head, summary: lines.filter((x) => x !== head).join(' ').slice(0, 420) || head, points: [] as string[], location: place || 'કાલાવડ', hashtags: [] as string[] }; };
+  if (!key || clean.length < 8) return fallback();
+  const prompt = 'You write Gujarati local news for the AT THIS TIME KALAVAD news page (Kalavad, Jamnagar district, Gujarat). Rewrite the social-media post / lead below as a short factual news item in Gujarati. '
+    + 'Use ONLY facts in the text, never invent names, numbers or dates. NEVER mention the source account, page, channel, newspaper or that it came from social media. No emojis. '
+    + 'Return JSON {"headline": Gujarati headline max 70 characters, "summary": 2-3 Gujarati sentences, "points": 3-4 short Gujarati key facts, "location": place name in Gujarati (default કાલાવડ), "hashtags": 6 hashtags without # (Gujarati or English)}.\n\nPLACE HINT: '
+    + (place || 'કાલાવડ') + '\nTEXT:\n' + clean.slice(0, 3000);
+  for (const model of MODELS) {
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: 2000 } }), signal: AbortSignal.timeout(40000) });
+      const j: any = await r.json().catch(() => ({})); if (!r.ok) continue;
+      const o = JSON.parse(j?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '{}');
+      if (!o.headline || !o.summary) continue;
+      return { headline: strip(o.headline).slice(0, 120), summary: strip(o.summary).slice(0, 700), points: (Array.isArray(o.points) ? o.points : []).map((x: any) => strip(String(x)).slice(0, 160)).filter(Boolean).slice(0, 4),
+        location: strip(o.location || place || 'કાલાવડ').slice(0, 40) || 'કાલાવડ', hashtags: (Array.isArray(o.hashtags) ? o.hashtags : []).map((x: any) => String(x).replace(/[#\s]/g, '')).filter(Boolean).slice(0, 8) };
+    } catch { /* next model */ }
+  }
+  return fallback();
+}
+async function makeDraft(kind: string, id: number, uid: string, email: string) {
+  let src: any, text = '', place = '', link = '', img: string | null = null, at: string | null = null, via = 'social';
+  if (kind === 'social') {
+    [src] = await sql`select * from public.social_items where id = ${id}`; if (!src) throw new Error('item not found');
+    if (src.post_id) return { post_id: Number(src.post_id), existed: true };
+    text = src.caption; link = src.permalink; at = src.posted_at ? new Date(src.posted_at).toISOString() : null; img = src.stored_media_url || (await storeMedia(src));
+    if (!img) throw new Error('this post has no image we can use');
+  } else {
+    [src] = await sql`select * from public.local_leads where id = ${id}`; if (!src) throw new Error('lead not found');
+    if (src.post_id) return { post_id: Number(src.post_id), existed: true };
+    via = 'local-radar'; text = [src.title, src.summary].filter(Boolean).join('\n'); place = src.village || ''; link = src.source_url || src.maps_url || '';
+    const t0 = src.published_at || src.detected_at; at = t0 ? new Date(t0).toISOString() : null;
+    const og = link ? await ogImage(link) : null; if (og) img = await storeMedia({ platform: 'web', external_id: 'lead-' + id, thumb_url: og, media_type: 'image' });
+  }
+  const c = await rewrite(text, place);
+  const loc = c.location || 'કાલાવડ';
+  const tags = [...new Set(['Kalavad', 'કાલાવડ', 'Jamnagar', ...c.hashtags])].slice(0, 10).map((x) => '#' + x);
+  const caption = '📰 ' + c.headline + '\n\n' + c.summary + (c.points.length ? '\n\n' + c.points.map((p) => '▪️ ' + p).join('\n') : '')
+    + '\n\n🔔 રોજ તાજા સ્થાનિક સમાચાર માટે @at_this_time_kalavad ને ફોલો કરો\n💬 તમારો અભિપ્રાય કોમેન્ટમાં જણાવો\n📍 ' + loc + ', જામનગર\n\n' + tags.join(' ');
+  const body = c.points.join('\n');
+  return await sql.begin(async (tx: any) => {
+    const [{ sid }] = await tx`select nextval('private.mandi_share_seq') as sid`; const [{ pid }] = await tx`select nextval('private.mandi_share_seq') as pid`;
+    await tx`insert into public.stories (id, title, excerpt, body, link, publisher, image_url, published_at, tag, place, kalavad, kscore, focus, category, via, public_url)
+      values (${sid}, ${c.headline}, ${c.summary}, ${body}, ${link || null}, null, ${img}, ${at || new Date().toISOString()}, 'kalavad', ${loc}, true, 60, 'local', 'general', ${via}, null)`;
+    await tx`insert into public.posts (id, story_id, headline, summary, caption, hashtags, keywords, category, focus, lang, template, score, status, keyword, location, frame_url, reel_frame_url, slides, rev, summarizer, active, created_at, pipeline_updated_at)
+      values (${pid}, ${sid}, ${c.headline}, ${c.summary}, ${caption}, ${tx.json(tags)}, ${tx.json([loc])}, 'general', 'local', 'gu', 'news', 60, 'draft', ${loc}, ${loc}, null, null, '[]'::jsonb, 1, ${via + '-draft'}, true, now(), now())`;
+    if (kind === 'social') await tx`update public.social_items set status = 'drafted', post_id = ${pid}, updated_at = now() where id = ${id}`;
+    else await tx`update public.local_leads set status = 'converted', post_id = ${pid}, updated_by = ${uid}, updated_at = now() where id = ${id}`;
+    await tx`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details) values (${uid}, ${email}, ${kind === 'social' ? 'social.make_draft' : 'lead.make_draft'}, 'post', ${String(pid)}, ${tx.json({ item: id, kind })})`;
+    return { post_id: Number(pid), headline: c.headline, image: !!img };
+  });
+}
+
 Deno.serve(async (req) => {
   const o = req.headers.get('origin');
   const h = { 'access-control-allow-origin': o && ORIGINS.includes(o) ? o : ORIGINS[0], 'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type, x-sync-secret', 'access-control-allow-methods': 'POST, OPTIONS', vary: 'origin' };
@@ -131,7 +202,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: h });
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
 
-  let viaSecret = false, by: string | null = null;
+  let viaSecret = false, by: string | null = null, byEmail = '';
   const secret = req.headers.get('x-sync-secret') || '';
   if (secret) {
     const [row] = await sql`select sha256 from private.sync_secret where id = 1`;
@@ -143,9 +214,9 @@ Deno.serve(async (req) => {
     const admin = createClient(URL_, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: u, error } = await admin.auth.getUser(token);
     if (error || !u?.user) return json({ error: 'not signed in' }, 401);
-    const [me] = await sql`select role from public.profiles where id = ${u.user.id}`;
+    const [me] = await sql`select role, email from public.profiles where id = ${u.user.id}`;
     if (!me || !['editor', 'admin'].includes(me.role)) return json({ error: 'editors and admins only' }, 403);
-    by = u.user.id;
+    by = u.user.id; byEmail = me.email || '';
   }
   let b: any; try { b = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
   try {
@@ -156,6 +227,11 @@ Deno.serve(async (req) => {
       }
       const only = Number.isInteger(Number(b.account_id)) && b.account_id ? Number(b.account_id) : null;
       return json({ ok: true, ...(await runScan(await fetchAll(only), viaSecret ? 'schedule' : 'manual', by)) });
+    }
+    if (b.action === 'make_draft' && by) {
+      const kind = b.kind === 'lead' ? 'lead' : 'social', id = Number(b.id);
+      if (!Number.isInteger(id) || id <= 0) return json({ error: 'bad id' }, 400);
+      return json({ ok: true, ...(await makeDraft(kind, id, by, byEmail)) });
     }
     if (b.action === 'ingest' && viaSecret) { // results fetched from the GitHub Actions runner (different IP), same rules
       const results: Result[] = (Array.isArray(b.results) ? b.results : []).slice(0, 80).map((r: any) => ({ kind: r.kind === 'keyword' ? 'keyword' : 'account', account_id: Number(r.account_id) || undefined, platform: String(r.platform || ''), label: String(r.label || '').slice(0, 80), status: String(r.status || 'error').slice(0, 20), note: String(r.note || '').slice(0, 300), items: (Array.isArray(r.items) ? r.items : []).slice(0, 30) }));

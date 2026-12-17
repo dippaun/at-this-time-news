@@ -189,7 +189,7 @@ textarea.shimmer{background-image:linear-gradient(100deg,transparent 30%,rgba(25
 .ig-cap{white-space:pre-wrap}.ig-cap.flash{animation:capflash .9s ease}@keyframes capflash{0%{background:rgba(227,30,36,.28)}100%{background:transparent}}
 .ai-s[hidden]{display:none}
 /* reel maker: select posts -> ordered reel request (reelmaker.js) */
-.rsel{position:absolute;left:10px;bottom:12px;z-index:4;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;cursor:pointer;background:rgba(6,7,11,.62);backdrop-filter:blur(10px);border:1.5px solid rgba(255,255,255,.55);transition:.18s var(--ease)}
+.rsel{position:absolute;left:10px;top:44px;z-index:4;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;cursor:pointer;background:rgba(6,7,11,.62);backdrop-filter:blur(10px);border:1.5px solid rgba(255,255,255,.55);transition:.18s var(--ease)}
 .rsel input{position:absolute;opacity:0;inset:0;cursor:pointer}.rsel i{display:grid;place-items:center;opacity:0;transform:scale(.6);transition:.18s var(--ease)}.rsel .ic{width:18px;height:18px;stroke-width:3}
 .rsel:hover{border-color:#fff}.rsel.on{background:var(--red);border-color:var(--red2);box-shadow:0 0 0 4px var(--redg)}.rsel.on i{opacity:1;transform:none}
 .pcard:has(.rsel.on){outline:2px solid var(--red);outline-offset:2px}
@@ -387,3 +387,6 @@ input.typing-in,input.typing-in[readonly]{opacity:1;border-color:rgba(168,85,247
 .sm-score{display:grid;gap:4px}.sm-score small{color:var(--mut);font-size:11.5px}.sm-score i{display:block;height:6px;border-radius:6px}.sm-why{font-size:11.5px}
 .sm-kw{display:flex;flex-wrap:wrap;gap:5px}.sm-kw .chip{height:20px;font-size:10.5px}
 @media (max-width:900px){.sm-cols{grid-template-columns:1fr}.sm-kpis{grid-template-columns:repeat(2,1fr)}.promo-opt{grid-template-columns:auto 96px 1fr}.promo-opt img,.promo-noimg{width:96px;height:24px}.promo-opt .promo-chip{display:none}}
+
+/* reel-pick checkbox sits in the card footer (it covered the poster logo / promotion band) */
+.meta .rsel{position:relative;left:auto;top:auto;bottom:auto;width:26px;height:26px;border-radius:8px;flex:none;margin-right:4px;background:rgba(255,255,255,.06)}
