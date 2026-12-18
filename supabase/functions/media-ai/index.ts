@@ -2,7 +2,8 @@
 // Auth: signed-in user's JWT AND role editor/admin in public.profiles (viewer 403, none 401). Rate-limited per user + globally.
 // 1. Gemini (key from Supabase Vault, never returned or logged) turns the story's facts into ONE story-specific photo prompt
 //    (same instructions the pipeline uses: the exact subject of THIS story in Saurashtra/Gujarat, no text/logos/identifiable faces).
-// 2. Image: Gemini image models first (usually no free quota), then Pollinations (free). 3. Upload to Storage post-media/ai/.
+// 2. Image: POSTER_MODE=template (default): free stock photo (Unsplash/Pexels/Wikimedia Commons), then optional FLUX (fal.ai / Cloudflare).
+//    POSTER_MODE=legacy_gemini: Gemini image models first, then Pollinations. 3. Upload to Storage post-media/ai/.
 // Returns a preview URL only. Accepting it is a normal RLS update of posts.media_override by the editor; the pipeline applies it.
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import postgres from 'npm:postgres@3.4.5';
@@ -82,6 +83,186 @@ async function pollinations(prompt: string, seed: number): Promise<{ bytes: Uint
   return null;
 }
 
+// ---------- POSTER_MODE=template: free-first photo chain (no Gemini image models, no Pollinations) ----------
+// a) Unsplash (UNSPLASH_ACCESS_KEY) -> Pexels (PEXELS_API_KEY) -> Wikimedia Commons (no key)
+// b) optional FLUX.1 [schnell] on fal.ai (FAL_KEY) or Cloudflare Workers AI (CF_API_TOKEN + CF_ACCOUNT_ID)
+// c) nothing found => error (the editor keeps the current photo / branded frame).
+// Keywords come from the Gemini text prompt when available, else from the story headline/category (works with Rs 0 Gemini balance).
+type Photo = { bytes: Uint8Array; type: string };
+const UA_BOT = 'AtThisTimeNewsBot/1.0 (https://dippaun.github.io/at-this-time-news/; local news portal)';
+const BAD_TITLE = /map|flag|logo|symbol|diagram|chart|icon|emblem|stamp|coat of arms|seal|poster|signature|screenshot|\.pdf|\.svg|\.gif|\.tif|cover|plan\b|watermark|banner/i;
+const GOOD_LIC = /^(CC0|Public domain|PD[- ]|CC BY(-SA)?[ -]?\d|CC BY(-SA)? \d|Attribution|GFDL|OGL)/i;
+const STOP = new Set(('a an the of in on at by for with and or to from is are was were be this that these those its their his her documentary news photograph photo image '
+  + 'realistic real picture shot view wide close up scene showing shows seen background gujarat gujarati india indian saurashtra kalavad jamnagar district natural daylight day '
+  + 'text signs logos watermark people person only behind far away no not').split(' '));
+/** Gujarati / English story words -> English stock-search keywords (used when the Gemini text prompt is unavailable). */
+const TOPIC_KW: [RegExp, string][] = [
+  [/કપાસ|cotton/i, 'cotton field harvest'], [/મગફળી|groundnut|peanut/i, 'groundnut harvest'], [/જીરું|જીરા|cumin/i, 'cumin seeds market'],
+  [/ડુંગળી|onion/i, 'onion market sacks'], [/લસણ|garlic/i, 'garlic bulbs market'], [/ઘઉં|wheat/i, 'wheat field'], [/બાજર|millet/i, 'millet crop field'],
+  [/યાર્ડ|એપીએમસી|માર્કેટિંગ|apmc|mandi|હરાજી/i, 'agricultural market yard sacks'],
+  [/વરસાદ|માવઠો|કમોસમી|rain|monsoon/i, 'rain farm field'], [/વાવાઝોડ|cyclone/i, 'storm clouds village'], [/ઠંડી|cold/i, 'foggy winter morning field'],
+  [/ખેડૂત|ખેતી|પાક|farmer|farm|crop/i, 'farmer crop field gujarat'], [/પશુ|ગાય|ભેંસ|cattle|dairy|દૂધ/i, 'cattle dairy village gujarat'],
+  [/દારૂ|બુટલેગ|liquor|bootleg|દરોડ/i, 'police seized liquor bottles'], [/ચોરી|theft|ચોર/i, 'police investigation india'],
+  [/પોલીસ|police|ધરપકડ|arrest|ઝડપા|પકડ/i, 'police vehicle india'], [/અકસ્માત|accident|ટક્કર/i, 'road accident highway india'],
+  [/આગ|fire/i, 'fire brigade truck india'], [/કોર્ટ|court|તપાસ|સમિતિ|investigation|committee/i, 'court building india'],
+  [/લગ્ન|marriage|wedding/i, 'indian wedding hands'], [/ગરબા|garba|રાસ|raas|મનોરથ/i, 'garba dance gujarat'],
+  [/મેળો|મેળા|mela|fair|પ્રદર્શન|exhibition/i, 'fair stalls handicraft india'], [/સન્માન|સમારંભ|કાર્યક્રમ|સ્નેહમિલન|ceremony|award/i, 'award ceremony stage india'],
+  [/શાળા|વિદ્યાર્થી|વિદ્યાર્થિની|school|student|પરીક્ષા/i, 'school students classroom india'],
+  [/હોસ્પિટલ|આરોગ્ય|hospital|health|આરોગ્ય કેમ્પ/i, 'hospital corridor india'], [/મંદિર|temple|તહેવાર|festival/i, 'temple festival gujarat'],
+  [/ક્રિકેટ|રમત|cricket|sport|મેડલ|medal/i, 'cricket ground india'], [/પાણી|ડેમ|water|dam|તળાવ/i, 'dam reservoir gujarat'],
+  [/રોડ|હાઇવે|road|highway|બ્રિજ|bridge/i, 'highway road gujarat'], [/વીજ|electricity|power line/i, 'electricity power lines rural india'],
+  [/ચૂંટણી|election|સરકાર|government|પંચાયત|panchayat|નગરપાલિકા|municipality/i, 'government office building gujarat'],
+  [/બજાર|market|ભાવ|price/i, 'market street india'], [/ગ્રામ|ગામ|village/i, 'village gujarat'],
+];
+const CAT_KW: Record<string, string> = {
+  agri: 'farm field crops gujarat', Agriculture: 'farm field crops gujarat', Weather: 'clouds sky village gujarat', Crime: 'police vehicle india',
+  Education: 'school classroom india', Health: 'hospital india', Politics: 'government building india', Sports: 'sports ground india',
+  Business: 'market street india', industry: 'factory india',
+};
+function topicKeywords(head: string, title: string, focus: string, category: string): string[] {
+  const t = `${head} ${title}`;
+  const hits = TOPIC_KW.filter(([re]) => re.test(t)).map(([, kw]) => kw);
+  const out = [...new Set(hits)];
+  const cat = CAT_KW[focus] || CAT_KW[category];
+  if (cat && !out.includes(cat)) out.push(cat);
+  if (!out.length) out.push('village gujarat india');
+  return out;
+}
+function promptKeywords(prompt: string): string[] {
+  const words = String(prompt || '').toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w));
+  const uniq = [...new Set(words)];
+  return uniq.length ? [uniq.slice(0, 4).join(' '), uniq.slice(0, 2).join(' ')].filter((q) => q.length > 2) : [];
+}
+function imgKind(b: Uint8Array): { w: number; h: number } | null {
+  if (b.length < 30) return null;
+  if (b[0] === 0x89 && b[1] === 0x50) return { w: (b[16] << 24 | b[17] << 16 | b[18] << 8 | b[19]) >>> 0, h: (b[20] << 24 | b[21] << 16 | b[22] << 8 | b[23]) >>> 0 };
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1]; if (m === 0xff) { i++; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] };
+      i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+    }
+  }
+  return null;
+}
+const mimeOf = (b: Uint8Array) => (b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : '');
+function usable(b: Uint8Array): boolean {
+  const s = imgKind(b); if (!s || !mimeOf(b) || b.length < 8000) return false;
+  const ar = s.w / s.h; return s.w >= 600 && s.h >= 380 && ar >= 0.5 && ar <= 2.6;
+}
+async function dl(u: string): Promise<Photo | null> {
+  try {
+    const r = await fetch(u, { headers: { 'user-agent': UA_BOT, accept: 'image/*' }, signal: timeout(20000) });
+    if (!r.ok) { await r.body?.cancel().catch(() => {}); return null; }
+    const b = new Uint8Array(await r.arrayBuffer());
+    return usable(b) ? { bytes: b, type: mimeOf(b) } : null;
+  } catch { return null; }
+}
+/** Pick the `variant`-th acceptable candidate (wrapping), preferring landscape photos; repeated Remake clicks get a different photo. */
+function pickOrder<T>(list: T[], variant: number): T[] {
+  if (!list.length) return [];
+  const k = ((variant % list.length) + list.length) % list.length;
+  return [...list.slice(k), ...list.slice(0, k)];
+}
+async function unsplashPhoto(q: string, variant: number): Promise<Photo | null> {
+  const key = Deno.env.get('UNSPLASH_ACCESS_KEY'); if (!key) return null;
+  try {
+    const r = await fetch(`https://api.unsplash.com/search/photos?query=${encodeURIComponent(q)}&per_page=15&orientation=landscape&content_filter=high`,
+      { headers: { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' }, signal: timeout(15000) });
+    if (!r.ok) { diag.push(`unsplash ${r.status}`); return null; }
+    const j: any = await r.json();
+    for (const p of pickOrder<any>(j.results || [], variant)) { const ph = await dl(p.urls?.regular || p.urls?.full || ''); if (ph) return ph; }
+  } catch { diag.push('unsplash error'); }
+  return null;
+}
+async function pexelsPhoto(q: string, variant: number): Promise<Photo | null> {
+  const key = Deno.env.get('PEXELS_API_KEY'); if (!key) return null;
+  try {
+    const r = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=15&orientation=landscape`, { headers: { Authorization: key }, signal: timeout(15000) });
+    if (!r.ok) { diag.push(`pexels ${r.status}`); return null; }
+    const j: any = await r.json();
+    for (const p of pickOrder<any>(j.photos || [], variant)) { const ph = await dl(p.src?.large2x || p.src?.large || ''); if (ph) return ph; }
+  } catch { diag.push('pexels error'); }
+  return null;
+}
+async function commonsPhoto(q: string, variant: number): Promise<Photo | null> {
+  let j: any = null;
+  for (let a = 0; a < 3 && !j; a++) { // Commons search occasionally answers "cirrussearch-too-busy"
+    if (a) await new Promise((res) => setTimeout(res, 1500 * a));
+    try {
+      const r = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=25&gsrsearch=${encodeURIComponent(`${q} filetype:bitmap`)}&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=1280`,
+        { headers: { 'user-agent': UA_BOT, accept: 'application/json' }, signal: timeout(15000) });
+      if (!r.ok) { diag.push(`commons ${r.status}`); continue; }
+      const x: any = await r.json();
+      if (!x.error) { j = x; continue; }
+      diag.push('commons busy');
+      // generator=search is busy: plain list=search (worked when generator was busy) + imageinfo by titles
+      try {
+        const s1 = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&format=json&list=search&srnamespace=6&srlimit=25&srsearch=${encodeURIComponent(`${q} filetype:bitmap`)}`,
+          { headers: { 'user-agent': UA_BOT, accept: 'application/json' }, signal: timeout(15000) });
+        const y: any = s1.ok ? await s1.json() : null;
+        const hits = (y?.query?.search || []) as any[];
+        if (hits.length) {
+          const s2 = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=1280&titles=${encodeURIComponent(hits.map((h) => h.title).join('|'))}`,
+            { headers: { 'user-agent': UA_BOT, accept: 'application/json' }, signal: timeout(15000) });
+          const z: any = s2.ok ? await s2.json() : null;
+          if (z?.query?.pages) {
+            const order = new Map(hits.map((h, i) => [h.title, i]));
+            for (const pg of Object.values(z.query.pages) as any[]) pg.index = (order.get(pg.title) ?? 99) + 1;
+            j = z; diag.push('commons list=search fallback');
+          }
+        } else if (y && !y.error) j = { query: { pages: {} } };
+      } catch { /* retry generator */ }
+    } catch { diag.push('commons error'); }
+  }
+  if (!j) return null;
+  const pages = (Object.values(j.query?.pages || {}) as any[]).sort((a, b) => (a.index || 0) - (b.index || 0)).filter((p) => {
+    const ii = p.imageinfo?.[0]; if (!ii || !['image/jpeg', 'image/png'].includes(ii.mime) || ii.width < 800 || ii.height < 450) return false;
+    return GOOD_LIC.test(String(ii.extmetadata?.LicenseShortName?.value || '')) && !BAD_TITLE.test(String(p.title || ''));
+  });
+  const land = pages.filter((p) => p.imageinfo[0].width >= p.imageinfo[0].height), port = pages.filter((p) => p.imageinfo[0].width < p.imageinfo[0].height);
+  for (const p of pickOrder([...land, ...port], variant).slice(0, 6)) {
+    const ii = p.imageinfo[0];
+    const ph = (await dl(ii.thumburl || ii.url)) || (ii.url !== ii.thumburl ? await dl(ii.url) : null);
+    if (ph) return ph;
+  }
+  return null;
+}
+async function stockPhoto(queries: string[], variant: number): Promise<{ img: Photo; via: string } | null> {
+  for (const q of [...new Set(queries)].filter((x) => x && x.length > 2)) {
+    for (const [via, fn] of [['unsplash', unsplashPhoto], ['pexels', pexelsPhoto], ['commons', commonsPhoto]] as const) {
+      const img = await fn(q, variant).catch(() => null);
+      if (img) { diag.push(`${via} "${q}"`); return { img, via }; }
+    }
+  }
+  return null;
+}
+const NO_TEXT = 'photorealistic documentary photograph, natural light, no text, no letters, no words, no numbers, no signs, no logos, no watermark, no captions';
+async function fluxPhoto(prompt: string): Promise<{ img: Photo; via: string } | null> {
+  const p = `${String(prompt || 'rural Gujarat landscape').slice(0, 300)}. ${NO_TEXT}`;
+  const fal = Deno.env.get('FAL_KEY');
+  if (fal) {
+    try {
+      const r = await fetch('https://fal.run/fal-ai/flux/schnell', { method: 'POST', signal: timeout(60000), headers: { authorization: `Key ${fal}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: p, image_size: { width: 1280, height: 1024 }, num_images: 1, num_inference_steps: 4, enable_safety_checker: true }) });
+      if (r.ok) { const j: any = await r.json(); const img = j.images?.[0]?.url ? await dl(j.images[0].url) : null; if (img) return { img, via: 'fal-flux' }; }
+      diag.push(`fal ${r.status}`);
+    } catch { diag.push('fal error'); }
+  }
+  const cf = Deno.env.get('CF_API_TOKEN'), acc = Deno.env.get('CF_ACCOUNT_ID');
+  if (cf && acc) {
+    try {
+      const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${acc}/ai/run/@cf/black-forest-labs/flux-1-schnell`, { method: 'POST', signal: timeout(60000),
+        headers: { authorization: `Bearer ${cf}`, 'content-type': 'application/json' }, body: JSON.stringify({ prompt: p, steps: 4 }) });
+      if (r.ok) { const j: any = await r.json(); if (j.result?.image) { const b = Uint8Array.from(atob(j.result.image), (c) => c.charCodeAt(0)); if (b.length > 8000) return { img: { bytes: b, type: mimeOf(b) || 'image/jpeg' }, via: 'cloudflare-flux' }; } }
+      diag.push(`cloudflare ${r.status}`);
+    } catch { diag.push('cloudflare error'); }
+  }
+  return null;
+}
+
 Deno.serve(async (req) => {
   const h = cors(req.headers.get('origin'));
   const json = (b: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(b), { status, headers: { ...h, ...extra, 'content-type': 'application/json' } });
@@ -120,9 +301,18 @@ Deno.serve(async (req) => {
     const head = clean(p.headline || p.title || '');
     const facts = clean(`${p.summary || ''} ${String((p.body && p.body.length > (p.excerpt || '').length ? p.body : p.excerpt) || '')}`);
     const t0 = Date.now();
-    const prompt = (key && (await aiPrompt(key, head, facts, variant))) || fallbackPrompt(p.focus || '', p.category || '');
+    const aiP = key ? await aiPrompt(key, head, facts, variant) : null;
+    const prompt = aiP || fallbackPrompt(p.focus || '', p.category || '');
     let img: { bytes: Uint8Array; type: string } | null = null, via = 'pollinations', model = '';
     if (key && b.gemini_image !== false) { const g = await geminiImage(key, prompt); if (g) { img = g; via = 'gemini'; model = g.model; } }
+    if (!img && !legacyGeminiImages()) {
+      // template mode: free stock (Unsplash -> Pexels -> Wikimedia Commons), then optional FLUX; never Pollinations.
+      const queries = [...(aiP ? promptKeywords(aiP) : []), ...topicKeywords(head, clean(p.title || ''), p.focus || '', p.category || '')];
+      const st = await stockPhoto(queries, variant);
+      if (st) { img = st.img; via = st.via; }
+      if (!img) { const fx = await fluxPhoto(aiP || queries[0] || ''); if (fx) { img = fx.img; via = fx.via; } }
+      if (!img) return json({ error: 'image_unavailable', message: 'No clean free photo found for this story; try again or upload a photo', diag }, 502);
+    }
     if (!img) {
       img = await pollinations(prompt, (postId * 7919 + Date.now()) % 1000000007);
       if (img) { // crop Pollinations' bottom-right watermark strip (8%) and re-encode as JPEG
