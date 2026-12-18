@@ -178,7 +178,8 @@ jobs:
       - name: Upload reel.mp4 + poster.jpg to Supabase Storage (video/mp4 for iOS inline playback)
         id: supa_upload
         if: inputs.tag != '' && env.KALAVAD_SYNC_SECRET != ''
-        env: { TAG: ${{ inputs.tag }} }
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           upload_one() {
             local file="$1" ct="$2"
