@@ -1,7 +1,9 @@
 /**
  * An image for every story.
  *   1. Publisher image (og:image / feed) cached locally.
- *   2. Gemini Paid Tier image generation (gemini-3.1-flash-image, then gemini-3-pro-image).
+ *   2. Gemini Paid Tier image generation (gemini-3.1-flash-image, then gemini-3-pro-image) — ONLY when POSTER_MODE=legacy_gemini.
+ *      Default POSTER_MODE=template: no Gemini image call; free stock photo (Unsplash/Pexels/Wikimedia Commons by keywords),
+ *      then optional FLUX (fal.ai / Cloudflare) when configured, else Pollinations as before (see lib/poster-photo.ts).
  *   3. Pollinations.ai (free, keyless) — bottom watermark strip is cropped.
  *   4. Branded gradient (rendered by the UI / frames) as the very last resort.
  * Generated once per story, cached in data/media/gen-<itemId>.jpg, and items.image_url is pointed at /api/media/<file>.
@@ -13,6 +15,8 @@ import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, isLocal, writeJpeg } from './medi
 import { photoGate } from './photogate';
 import { fetchWithTimeout, sha } from './fetcher';
 import { throttleGemini, GEMINI_DEFAULT, resetBackoffsOnKeyChange } from './summarize';
+import { legacyGeminiImages } from './poster-mode';
+import { stockPhoto, fluxPhoto } from './poster-photo';
 
 const g = globalThis as any;
 // Gemini Paid Tier 1: gemini-3.1-flash-image (fast + crisp) first, gemini-3-pro-image fallback.
@@ -85,6 +89,8 @@ async function gap(ms: number, key: 'poll') {
 }
 
 async function geminiImage(prompt: string): Promise<Buffer | null> {
+  // Feature flag: Gemini image models are only reachable in legacy mode (rollback switch). Default 'template' => never called.
+  if (!legacyGeminiImages()) return null;
   const key = process.env.GEMINI_API_KEY;
   resetBackoffsOnKeyChange();
   if (!key || Date.now() < Number(kvGet('gemini_image_down_until') || 0)) return null;
@@ -135,6 +141,13 @@ export async function generateImage(itemId: number, prompt: string, title = '', 
   fs.rmSync(out, { force: true });
   const gem = await geminiImage(prompt);
   if (gem && (await writeJpeg(gem, out))) { if (photoGate(out, 'ai').ok) return { url: LOCAL_PREFIX + file, via: 'gemini' }; fs.rmSync(out, { force: true }); }
+  if (!legacyGeminiImages()) {
+    // POSTER_MODE=template (default): free royalty-free photo for the prompt's keywords, then optional low-cost FLUX (only if configured).
+    const stock = await stockPhoto(prompt).catch(() => null);
+    if (stock && (await writeJpeg(stock.bytes, out))) { if (photoGate(out, 'real').ok) return { url: LOCAL_PREFIX + file, via: stock.via }; fs.rmSync(out, { force: true }); }
+    const flux = await fluxPhoto(prompt).catch(() => null);
+    if (flux && (await writeJpeg(flux.bytes, out))) { if (photoGate(out, 'ai').ok) return { url: LOCAL_PREFIX + file, via: flux.via }; fs.rmSync(out, { force: true }); }
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
     const pol = await pollinations(prompt, itemId + attempt * 7919);
     if (pol && (await writeJpeg(pol, out, 0.075))) {

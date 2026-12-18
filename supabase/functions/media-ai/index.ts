@@ -51,7 +51,10 @@ async function aiPrompt(key: string, head: string, text: string, variant: number
   }
   return null;
 }
+// POSTER_MODE=legacy_gemini re-enables the Gemini image models; default 'template' never calls them (Edge Function secret POSTER_MODE).
+const legacyGeminiImages = () => String(Deno.env.get('POSTER_MODE') || 'template').trim().toLowerCase() === 'legacy_gemini';
 async function geminiImage(key: string, prompt: string): Promise<{ bytes: Uint8Array; type: string; model: string } | null> {
+  if (!legacyGeminiImages()) return null;
   for (const m of IMAGE_MODELS) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: timeout(45000),
