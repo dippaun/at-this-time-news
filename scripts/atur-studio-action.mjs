@@ -86,10 +86,249 @@ async function resolvePhotoForPost(post, customQuery, customUrl) {
   );
 }
 
+
+// ---------------- Gujarati TV-news anchor script (modelled on TV9 Gujarati / ABP Asmita / Sandesh News bulletins) ----------------
+const ANCHOR_INTRO = 'નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડમાં આપનું સ્વાગત છે.';
+const ANCHOR_OUTRO = 'કાલાવડ તાલુકાના તાજા અને વિશ્વસનીય સમાચાર માટે જોડાયેલા રહો, એટ ધીસ ટાઈમ કાલાવડ સાથે.';
+
+const GU_ABBR = [
+  [/ગ્રા\.\s*પં\.(\s*)ના/g, 'ગ્રામ પંચાયત$1ના'], [/ગ્રા\.\s*પં\./g, 'ગ્રામ પંચાયત'],
+  [/જિ\.\s*પં\.(\s*)ના/g, 'જિલ્લા પંચાયત$1ના'], [/જિ\.\s*પં\./g, 'જિલ્લા પંચાયત'],
+  [/તા\.\s*પં\.(\s*)ના/g, 'તાલુકા પંચાયત$1ના'], [/તા\.\s*પં\./g, 'તાલુકા પંચાયત'],
+  [/(^|[\s,(])રૂ\.\s*/g, '$1રૂપિયા '], [/₹\s*/g, 'રૂપિયા '],
+  [/(^|[\s,(])તા\.\s*(?=[\d૦-૯])/g, '$1તારીખ '],
+  [/(^|[\s,(])જિ\.\s*/g, '$1જિલ્લા '], [/(^|[\s,(])તા\.\s*/g, '$1તાલુકા '],
+  [/(^|[\s,(])નં\.\s*/g, '$1નંબર '], [/(^|[\s,(])ડૉ\.\s*/g, '$1ડોક્ટર '],
+  [/\bRTI\b/gi, 'આરટીઆઈ'], [/આર\.\s*ટી\.\s*આઈ\.?/g, 'આરટીઆઈ'],
+  [/\bFIR\b/gi, 'એફઆઈઆર'], [/\bPI\b/g, 'પોલીસ ઇન્સ્પેક્ટર'], [/\bPSI\b/g, 'પોલીસ સબ ઇન્સ્પેક્ટર'],
+  [/\bAT THIS TIME KALAVAD\b/gi, 'એટ ધીસ ટાઈમ કાલાવડ'], [/\bAT THIS TIME\b/gi, 'એટ ધીસ ટાઈમ'],
+  [/%/g, ' ટકા'], [/&/g, ' અને '],
+];
+
+const PUBLISHERS = /\b(Aajkaal ?Daily|Aajkaal|Divya ?Bhaskar|Sandesh( News)?|Gujarat Samachar|TV9( Gujarati)?|ABP Asmita|VTV( Gujarati| Digital)?|Zee 24 Kalak|GSTV|News18( Gujarati)?|BBC( News)?( Gujarati)?|Akila|Nobat|Khabarchhe|Abtak ?Media)\b|આજકાલ( ડેલી)?|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|ટીવી ?9|એબીપી અસ્મિતા|ઝી 24 કલાક/gi;
+
+const cleanStoryText = (t) => normalizeForGujaratiTts(String(t || '').replace(/^\s*કાલાવડ વિસ્તારમાંથી તાજા સમાચાર\s*[:：]\s*/, ''));
+
+/** Make text safe for natural Gujarati TTS: expand abbreviations/symbols, drop publishers, newspaper punctuation. */
+export function normalizeForGujaratiTts(text) {
+  let t = sanitizePublicGujarati(text).replace(PUBLISHERS, ' ');
+  for (const [re, rep] of GU_ABBR) t = t.replace(re, rep);
+  return t
+    .replace(/[\u0A80-\u0AFF]+\.[\u0A80-\u0AFF]+\.?/g, (m) => m) // keep unknown dotted forms as-is
+    .replace(/\.{2,}|…/g, ',')
+    .replace(/\s*[:;|]\s*/g, ', ')
+    .replace(/[\[\](){}"'“”‘’`*_#]/g, ' ')
+    .replace(/(\s[-–—]\s*|(?<=\S)[-–—]\s+)/g, ', ')
+    .replace(/\s+,/g, ',')
+    .replace(/,(?:\s*,)+/g, ',')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,]+|[\s,]+$/g, '')
+    .trim();
+}
+
+const guWords = (t) => String(t || '').split(/\s+/).filter((w) => /[\u0A80-\u0AFFa-zA-Z0-9૦-૯]/.test(w)).length;
+
+
+async function claudeJson(model, key, prompt, maxTokens = 1200) {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0.2, messages: [{ role: 'user', content: prompt }] }),
+    signal: AbortSignal.timeout(90000),
+  });
+  if (!r.ok) throw new Error(`Claude ${model} HTTP ${r.status}`);
+  const t = (await r.json())?.content?.[0]?.text || '';
+  const sub = t.slice(t.indexOf('{'));
+  try { return JSON.parse(sub.slice(0, sub.lastIndexOf('}') + 1)); } catch { /* fall through: first balanced object */ }
+  let depth = 0, inStr = false, esc = false;
+  for (let i = 0; i < sub.length; i++) {
+    const c = sub[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return JSON.parse(sub.slice(0, i + 1));
+  }
+  throw new Error('Claude reply was not JSON');
+}
+
+const cleanLines = (arr) => (Array.isArray(arr) ? arr : [])
+  .map((l) => normalizeForGujaratiTts(String(l)).replace(/[,\s]+$/, ''))
+  .filter(Boolean)
+  .filter((l) => !/નમસ્કાર|સ્વાગત છે|જોડાયેલા રહો/.test(l))
+  .map((l) => (/[।.!?]$/.test(l) ? l : l + '।'));
+
+// Empty 'linked to X' filler that adds no fact.
+const FILLER_LINE = /સાથે\s+સંકળાયેલ|સંકળાયેલો આ મામલો|સંકળાયેલું છે\s*[।.]?$|^હવે આ સમાચાર|^જોઈએ વિગત|^આ સમાચાર વિગતે/;
+
+/** Kalavad-taluka stories open with "કાલાવડ તાલુકાના <village> ગામ...", not the district dateline or a bare village. */
+function placeInKalavadTaluka(lines, sourceText) {
+  if (!lines.length) return lines;
+  const first = lines[0];
+  if (/કાલાવડ તાલુકા/.test(first)) return lines;
+  const m = first.match(/^(જામનગર જિલ્લાના |જામનગરના |જામનગર, )?([\u0A80-\u0AFF]+ ગામ)/);
+  if (m && m[2] !== 'કાલાવડ ગામ') return [`કાલાવડ તાલુકાના ${m[2]}` + first.slice(m[0].length), ...lines.slice(1)];
+  return lines;
+}
+
+/** Drop near-duplicate story lines (same fact said twice), comparing content-word stems. */
+function dropDuplicateLines(lines) {
+  const stems = (l) => new Set((l.match(/[\u0A80-\u0AFF]{3,}/g) || []).map((w) => w.slice(0, 4)));
+  const kept = [];
+  for (const l of lines) {
+    const a = stems(l);
+    const dup = kept.some((k) => {
+      const b = stems(k);
+      if (!a.size || !b.size) return false;
+      const inter = [...a].filter((x) => b.has(x)).length;
+      return inter / Math.min(a.size, b.size) >= 0.7;
+    });
+    if (!dup) kept.push(l);
+  }
+  return kept;
+}
+
+/** Fact-check: drop or rewrite story lines that state anything not supported by the source text. */
+async function reviewAnchorLines(model, key, lines, sourceText) {
+  try {
+    const o = await claudeJson(model, key, `You are a strict Gujarati news fact-checker. SOURCE is everything we know about a story. Check each SCRIPT line.
+A line is UNSUPPORTED if it states any fact, consequence, damage, action, reaction, investigation step, link, number, place or opinion that is not stated in SOURCE (natural rephrasing of SOURCE facts is fine; neutral anchor phrasing that adds no new claim is fine). A leading city in SOURCE like "જામનગર," is only a dateline.
+For each unsupported line, either rewrite it so it only says what SOURCE says, or drop it (empty string). Keep supported lines unchanged. Also DROP (empty string) any line that repeats a fact already stated in an earlier line, even in different words, unless it adds a new detail. If the first story line does not name the specific village/area of the story or does not say કાલાવડ (when the story is from Kalavad taluka), rewrite it so it starts with the specific place, e.g. "કાલાવડ તાલુકાના નાગપુર ગામમાં...". Keep the order. Keep natural spoken Gujarati TV-anchor style, no abbreviations, no English, no colons or ellipses.
+Return JSON only: {"lines": ["..."]}
+
+SOURCE: ${sourceText}
+
+SCRIPT LINES:
+${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`);
+    const out = cleanLines(o.lines);
+    return out.length ? out : lines;
+  } catch (e) {
+    console.error('anchor script review skipped:', String(e?.message || e).slice(0, 120));
+    return lines;
+  }
+}
+
+async function expandOrTrimAnchorLines(model, key, lines, sourceText, words) {
+  try {
+    const o = await claudeJson(model, key, `Revise these Gujarati TV news anchor story lines (intro and outro are added separately and are about 22 words). The whole script including intro and outro must be 65-90 Gujarati words; it is now ${words}.
+${words < 62 ? 'It is TOO SHORT: add one or two natural anchor sentences that rephrase or frame ONLY facts in SOURCE (who, where, what). Add NO new facts, consequences, reactions or numbers. Good ways to add length without new facts: a framing line such as "<place>નું આ <વિષય>, છેલ્લા કેટલાક સમયથી ચર્ચામાં છે." only when SOURCE calls it ચકચારી/ચર્ચા. NEVER repeat a fact that is already said in another line, not even in different words; if nothing new can be said, keep it short rather than repeating.' : 'It is TOO LONG: shorten without losing the main facts.'}
+Natural spoken Gujarati, short sentences ending with "।", no abbreviations, no English, no colons, no ellipses, no repetition.
+Return JSON only: {"lines": ["..."]}
+
+SOURCE: ${sourceText}
+
+LINES:
+${lines.join('\n')}`);
+    const out = cleanLines(o.lines);
+    return out.length ? out : null;
+  } catch (e) {
+    console.error('anchor script length fix skipped:', String(e?.message || e).slice(0, 120));
+    return null;
+  }
+}
+
+async function claudeAnchorScript(post, note) {
+  const key = (process.env.ANTHROPIC_API_KEY || '').trim();
+  if (!key) return null;
+  const headline = cleanStoryText(post.headline || post.story_title || '');
+  const summary = cleanStoryText(post.summary || post.story_excerpt || '');
+  const body = cleanStoryText(post.story_body || '');
+  const sourceText = [headline, summary, body].join(' ');
+  const loc = post.location || post.story_place || 'કાલાવડ';
+  const prompt = `You are the senior Gujarati news anchor script writer of "એટ ધીસ ટાઈમ કાલાવડ" (AT THIS TIME KALAVAD), a Kalavad taluka news channel. Write the spoken voice-over script for a 25-35 second vertical news reel, exactly in the style of Gujarati TV news anchors on TV9 Gujarati, ABP Asmita and Sandesh News: crisp, authoritative, natural, warm-but-serious spoken Gujarati bulletin language.
+
+Return JSON only: {"lines": ["...", "...", ...]}
+
+STRUCTURE:
+1. First line EXACTLY: "${ANCHOR_INTRO}"
+2. Then 3-5 story lines (the body of the bulletin).
+3. Last line EXACTLY: "${ANCHOR_OUTRO}"
+Total 65-90 Gujarati words including intro and outro.
+
+STORY RULES:
+- Use ONLY facts stated in the STORY below. Never invent numbers, names, dates, places, causes, quotes or outcomes. If the story is only a headline, rephrase that headline into natural spoken sentences and add no new facts.
+- The first story line must state the main news: the specific village/area + what happened. Mention "કાલાવડ તાલુકાના" where the place is in Kalavad taluka.
+- Rewrite newspaper headlines into full, natural SPOKEN sentences with verbs (e.g. "...ની તજવીજ હાથ ધરવામાં આવી છે."). NEVER copy the headline verbatim. Never start with a place followed by a colon.
+- Short sentences, one idea each, 8-16 words, active and clear; commas where an anchor breathes; every line ends with "।" or ".".
+- No ellipses (...), no colons, no semicolons, no brackets, no dashes, no abbreviations, no symbols. Write abbreviations fully (ગ્રામ પંચાયત, રૂપિયા, તારીખ, જિલ્લા). Write numbers as Gujarati words when they are small (e.g. ચારસો એકત્રીસ), or plain digits otherwise.
+- Do not name private persons, victims or accused; use roles.
+- Stay neutral and factual: no opinions, no sensational filler, no "આજે/ગઈકાલે" relative days.
+- Never mention any newspaper, channel, website, app or publisher (e.g. AajkaalDaily, Divya Bhaskar, Sandesh). Never write English words; the channel name is always "એટ ધીસ ટાઈમ કાલાવડ".
+- Do not repeat the same sentence or fact twice.
+- A leading place like "જામનગર," or "રાજકોટ," is only the newspaper dateline. Never turn it into a fact (never say the matter is "linked to Jamnagar").
+- LENGTH WITHOUT INVENTING: if the facts are thin, reach 65-90 words with natural anchor phrasing that adds NO new facts, e.g. framing the topic, restating who is involved and where in a second natural way, or a neutral line on what the story is about. Never add consequences, damage, relief work, reactions, investigations or numbers that are not written in the STORY.
+- If a headline is cut off (ends with ... or a half word), simply leave that cut-off part out.
+- STRUCTURE REFERENCE (rhythm only, never copy its content): intro greeting, then the main news with the specific place first, then who is involved and what is being done, then one short neutral closing line about the story, then the sign-off.
+  Aim for about 60-80 words so the voice-over lasts 25-35 seconds.
+${note ? `\nEDITOR NOTE (follow if it does not break the rules above): ${note}\n` : ''}
+STORY:
+Headline: ${headline}
+Summary: ${summary && summary !== headline ? summary : '(none)'}
+Body: ${body && body !== headline && body !== summary ? body.slice(0, 3500) : '(none)'}
+Place: ${loc}`;
+  for (const model of [...new Set([process.env.ANTHROPIC_MODEL, 'claude-sonnet-4-6', 'claude-sonnet-5', 'claude-haiku-4-5-20251001'].filter(Boolean))]) {
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model, max_tokens: 1200, temperature: 0.3, messages: [{ role: 'user', content: prompt }] }),
+        signal: AbortSignal.timeout(90000),
+      });
+      if (!r.ok) { console.error(`anchor script: Claude ${model} HTTP ${r.status}`); continue; }
+      const t = (await r.json())?.content?.[0]?.text || '';
+      const o = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+      const lines = (Array.isArray(o.lines) ? o.lines : String(o.script || '').split(/(?<=[।.])\s+/))
+        .map((l) => normalizeForGujaratiTts(String(l)).replace(/[,\s]+$/, ''))
+        .filter(Boolean)
+        .filter((l) => !/નમસ્કાર|સ્વાગત છે|જોડાયેલા રહો/.test(l));
+      if (!lines.length) continue;
+      let fixed = lines.map((l) => (/[।.!?]$/.test(l) ? l : l + '।'));
+      fixed = dropDuplicateLines(await reviewAnchorLines(model, key, fixed, sourceText)).filter((l) => !FILLER_LINE.test(l));
+      let script = [ANCHOR_INTRO, ...fixed, ANCHOR_OUTRO].join(' ');
+      let words = guWords(script);
+      let best = { fixed, words };
+      for (let attempt = 0; attempt < 3 && (words < 58 || words > 95); attempt++) {
+
+        const again = await expandOrTrimAnchorLines(model, key, fixed, sourceText, words);
+        if (!again) break;
+        const cand = dropDuplicateLines(await reviewAnchorLines(model, key, again, sourceText)).filter((l) => !FILLER_LINE.test(l));
+        const candWords = guWords([ANCHOR_INTRO, ...cand, ANCHOR_OUTRO].join(' '));
+        // keep the candidate closest to the 58-90 word window
+        const dist = (w) => (w < 58 ? 58 - w : w > 90 ? w - 90 : 0);
+        if (cand.length && dist(candWords) <= dist(best.words)) { fixed = cand; best = { fixed, words: candWords }; }
+        words = guWords([ANCHOR_INTRO, ...fixed, ANCHOR_OUTRO].join(' '));
+      }
+      fixed = placeInKalavadTaluka(fixed, sourceText);
+      script = [ANCHOR_INTRO, ...fixed, ANCHOR_OUTRO].join(' ');
+      words = guWords(script);
+      return { script, via: `claude:${model}` };
+    } catch (e) {
+      console.error(`anchor script: Claude ${model} failed:`, String(e?.message || e).slice(0, 160));
+    }
+  }
+  return null;
+}
+
+/** Rule-based spoken fallback when Claude is unavailable: headline -> spoken sentence, no duplicates/publishers. */
+function fallbackAnchorScript(post) {
+  const headline = normalizeForGujaratiTts(post.headline || post.story_title || '');
+  let summary = normalizeForGujaratiTts(post.summary || post.story_excerpt || '');
+  if (summary === headline || headline.includes(summary)) summary = '';
+  const spoken = headline.replace(/^([^,]{2,30}),\s*/, '$1માં, ') + (/[।.]$/.test(headline) ? '' : '।');
+  return { script: [ANCHOR_INTRO, spoken, summary ? summary + (/[।.]$/.test(summary) ? '' : '।') : '', ANCHOR_OUTRO].filter(Boolean).join(' '), via: 'fallback' };
+}
+
+async function buildAnchorScript(post, note) {
+  const c = await claudeAnchorScript(post, note);
+  const out = c || fallbackAnchorScript(post);
+  out.words = guWords(out.script);
+  return out;
+}
+
 async function generateKanikaVoiceover(scriptText, outMp3) {
   const apiKey = (process.env.ELEVENLABS_API_KEY || '').trim();
   if (!apiKey) throw new Error('ELEVENLABS_API_KEY is not set');
-  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${KANIKA_VOICE_ID}`, {
+  // Same request as the proven anchor-reel pipeline (tools/anchor-reel/tts.py): eleven_v3 + Kanika, broadcast settings.
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${KANIKA_VOICE_ID}?output_format=mp3_44100_128`, {
     method: 'POST',
     headers: {
       'xi-api-key': apiKey,
@@ -99,9 +338,9 @@ async function generateKanikaVoiceover(scriptText, outMp3) {
     body: JSON.stringify({
       text: scriptText,
       model_id: EL_MODEL,
-      voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+      voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true },
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(90000),
   });
   if (!r.ok) {
     const msg = (await r.text().catch(() => '')).slice(0, 200);
@@ -110,6 +349,18 @@ async function generateKanikaVoiceover(scriptText, outMp3) {
   const buf = Buffer.from(await r.arrayBuffer());
   fs.writeFileSync(outMp3, buf);
   return buf;
+}
+
+/** Broadcast mastering: trim long edge silence, EBU R128 loudnorm to -16 LUFS / -1.5 dBTP, 44.1 kHz stereo. */
+function masterVoiceover(inMp3, outWav) {
+  execFileSync('ffmpeg', [
+    '-y', '-loglevel', 'error', '-i', inMp3,
+    '-af',
+    'silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.15,' +
+    'areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.3,areverse,' +
+    'loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,aformat=channel_layouts=stereo,adelay=250|250,apad=pad_dur=0.6',
+    '-ar', '44100', '-ac', '2', '-c:a', 'pcm_s16le', outWav,
+  ]);
 }
 
 function probeDurationSec(filePath) {
@@ -199,16 +450,18 @@ async function main() {
     try {
       const headline = sanitizePublicGujarati(post.headline || post.story_title || '');
       const detail = sanitizePublicGujarati(post.summary || post.story_excerpt || '');
-      const script = [
-        'નમસ્કાર, AT THIS TIME KALAVAD માં આપનું સ્વાગત છે.',
-        headline + '.',
-        detail && detail !== headline ? detail.slice(0, 320) : '',
-        'તાજા અને વિશ્વસનીય સમાચાર માટે AT THIS TIME KALAVAD સાથે જોડાયેલા રહો.',
-      ].filter(Boolean).join(' ');
+      const built = await buildAnchorScript(post, NOTE);
+      const script = built.script;
+      console.error(`anchor script (${built.via}, ${built.words} words): ${script}`);
 
       const audioPath = path.join(tmpDir, 'voiceover.mp3');
-      const audioBuf = await generateKanikaVoiceover(script, audioPath);
-      const duration = Math.max(8, Math.ceil(probeDurationSec(audioPath) + 0.6));
+      await generateKanikaVoiceover(script, audioPath);
+      const masteredPath = path.join(tmpDir, 'voiceover-master.wav');
+      masterVoiceover(audioPath, masteredPath);
+      const mp3Path = path.join(tmpDir, 'voiceover-master.mp3');
+      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', masteredPath, '-c:a', 'libmp3lame', '-b:a', '192k', '-ar', '44100', '-ac', '2', mp3Path]);
+      const audioBuf = fs.readFileSync(mp3Path);
+      const duration = Math.max(8, Math.ceil(probeDurationSec(mp3Path) + 0.3));
 
       // Render high-res official Slide 1 & Slide 2 (Baloo Bhai 2 + Hind Vadodara via poster-template.mjs)
       const resolved = await resolvePhotoForPost(post, '', '');
@@ -239,14 +492,14 @@ async function main() {
         '-y', '-loglevel', 'error',
         '-loop', '1', '-t', String(half + 1), '-i', s1Path,
         '-loop', '1', '-t', String(secondDur), '-i', s2Path,
-        '-i', audioPath,
+        '-i', masteredPath,
         '-filter_complex',
         `[0:v]scale=1080:1350,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=#0B0B0D,fps=30,format=yuv420p[v0];` +
         `[1:v]scale=1080:1350,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=#0B0B0D,fps=30,format=yuv420p[v1];` +
         `[v0][v1]xfade=transition=fade:duration=0.7:offset=${half - 0.7}[v]`,
         '-map', '[v]', '-map', '2:a',
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p',
-        '-c:a', 'aac', '-b:a', '128k',
+        '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2',
         '-shortest', '-movflags', '+faststart',
         reelPath,
       ]);
@@ -275,6 +528,12 @@ async function main() {
         script: `${script}\n\n[Audio MP3: ${upAudio.public_url}]`,
       });
 
+      if (process.env.ATUR_REEL_SAVE_DIR) {
+        fs.mkdirSync(process.env.ATUR_REEL_SAVE_DIR, { recursive: true });
+        fs.copyFileSync(reelPath, path.join(process.env.ATUR_REEL_SAVE_DIR, `reel-${POST_ID}.mp4`));
+        fs.copyFileSync(mp3Path, path.join(process.env.ATUR_REEL_SAVE_DIR, `reel-${POST_ID}.mp3`));
+        fs.writeFileSync(path.join(process.env.ATUR_REEL_SAVE_DIR, `reel-${POST_ID}.txt`), script + '\n');
+      }
       const summaryNote = `Audio + 9:16 Reel ready (${duration}s): ${upVideo.public_url}`;
       if (REQUEST_ID) await callAturBridge({ op: 'update_request', request_id: REQUEST_ID, status: 'done', result_note: summaryNote }).catch(() => {});
       console.log(JSON.stringify({
