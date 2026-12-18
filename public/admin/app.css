@@ -390,3 +390,13 @@ input.typing-in,input.typing-in[readonly]{opacity:1;border-color:rgba(168,85,247
 
 /* reel-pick checkbox sits in the card footer (it covered the poster logo / promotion band) */
 .meta .rsel{position:relative;left:auto;top:auto;bottom:auto;width:26px;height:26px;border-radius:8px;flex:none;margin-right:4px;background:rgba(255,255,255,.06)}
+
+/* Reels tab inline edit / share / create picker */
+.rq-actions{flex-wrap:wrap;gap:6px;margin-top:6px}
+.rq-edit{margin-top:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid var(--line);display:grid;gap:10px}
+.rq-edit textarea{resize:vertical;min-height:84px;font-size:13px;line-height:1.45}
+.rpick-list{max-height:52vh;overflow:auto;display:grid;gap:6px;margin:8px 0}
+.rpick-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid var(--line);cursor:pointer}
+.rpick-item.on{border-color:var(--red);background:rgba(227,30,36,.1)}
+.rpick-item input{width:18px;height:18px;min-height:0;flex:none;accent-color:var(--red)}
+.rpick-item span{flex:1;font-size:14px;line-height:1.35}

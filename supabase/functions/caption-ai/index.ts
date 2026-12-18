@@ -17,7 +17,7 @@ const cors = (o: string | null) => ({
   'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
   'access-control-allow-methods': 'POST, OPTIONS', vary: 'origin',
 });
-const MODES = ['generate', 'expand', 'shorter', 'formal', 'hashtags', 'translate'];
+const MODES = ['generate', 'expand', 'shorter', 'formal', 'hashtags', 'translate', 'reel_caption'];
 const LIMITS = { perMinute: 8, perHour: 60, globalPerMinute: 14 }; // per user / all users (the pipeline shares the same free Gemini quota)
 // expand / detailed: try the stronger flash models first, fall back to flash-lite (free-tier quota is per model)
 const STRONG = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', ...C.MODELS]; // Gemini fallback order when Claude is unavailable
@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
   let b: any; try { b = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
   const mode = String(b.mode || 'generate');
   const postId = Number(b.post_id);
-  if (!MODES.includes(mode) || !Number.isInteger(postId)) return json({ error: 'bad request' }, 400);
+  if (!MODES.includes(mode) || (mode !== 'reel_caption' && !Number.isInteger(postId))) return json({ error: 'bad request' }, 400);
   const variant = Math.abs(Math.floor(Number(b.variant) || 0)) % 1000;
   const avoid: string[] = (Array.isArray(b.avoid) ? b.avoid : []).map((x: unknown) => String(x || '').slice(0, 3000)).filter(Boolean).slice(-3);
 
@@ -62,7 +62,43 @@ Deno.serve(async (req) => {
   sql`delete from private.ai_calls where at < now() - interval '2 days'`.catch(() => {});
 
   try {
-    const [p] = await sql`select p.id, p.headline, p.summary, p.caption, p.focus, p.keyword, p.location, s.title, s.body, s.excerpt, s.publisher, s.place
+    if (mode === 'reel_caption') {
+    const title = String(b.title || 'કાલાવડ સમાચાર બુલેટિન').slice(0, 300);
+    const script = String(b.script || '').slice(0, 4000);
+    const heads = (Array.isArray(b.headlines) ? b.headlines : []).map((x: unknown) => String(x || '').slice(0, 200)).filter(Boolean).slice(0, 8);
+    const [k1, k2] = await Promise.all([
+      sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'anthropic_api_key' limit 1`,
+      sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`,
+    ]);
+    const claudeKey = k1[0]?.k || Deno.env.get('ANTHROPIC_API_KEY') || '';
+    const key = k2[0]?.k || Deno.env.get('GEMINI_API_KEY') || '';
+    if (!claudeKey && !key) return json({ error: 'ai_unavailable', message: 'AI key not configured' }, 502);
+    const prompt = `You are the Gujarati social media editor for AT THIS TIME KALAVAD (@at_this_time_kalavad).
+Write a crisp, engaging Instagram Reel caption in natural Gujarati for this Kalavad news bulletin reel.
+RULES:
+- Use ONLY facts from TITLE, HEADLINES, and SCRIPT below. Never invent facts, dates, or names.
+- Never mention any newspaper, TV channel, website, social media page, or source name.
+- Format: 1 punchy hook line with 🎥 emoji, 2-4 concise bullet points (▪️), specific village/locality line (📍), follow CTA for @at_this_time_kalavad, and 8-10 relevant hashtags (#Kalavad #કાલાવડ #AtThisTimeKalavad #Jamnagar #KalavadNews #SaurashtraNews ...).
+- Keep total length 350-900 characters. Variant #${variant + 1}.
+TITLE: ${title}
+HEADLINES:
+${heads.map((h: string) => '- ' + h).join('\n') || '(none)'}
+SCRIPT:
+${script || '(none)'}
+Return JSON: {"caption": "full Gujarati Instagram Reel caption"}`;
+    try {
+      const r = await C.aiJson({ claudeKey, key, prompt, schema: { type: 'object', properties: { caption: { type: 'string' } }, required: ['caption'] }, temperature: 0.7, maxTokens: 1400 });
+      const caption = C.scrubText(String(r.json.caption || '').trim(), '');
+      if (!caption) return json({ error: 'ai_empty' }, 502);
+      await sql`insert into public.ai_calls (user_id, post_id, mode, model, chars) values (${u.user.id}, null, 'reel_caption', ${r.model}, ${caption.length})`.catch(() => {});
+      return json({ mode: 'reel_caption', caption, model: r.model });
+    } catch (e) {
+      console.error('reel_caption error', String((e as Error).message).slice(0, 200));
+      return json({ error: 'ai_unavailable', message: 'AI is unavailable right now' }, 502);
+    }
+  }
+
+  const [p] = await sql`select p.id, p.headline, p.summary, p.caption, p.focus, p.keyword, p.location, s.title, s.body, s.excerpt, s.publisher, s.place
       from public.posts p left join public.stories s on s.id = p.story_id where p.id = ${postId}`;
     if (!p) return json({ error: 'post not found' }, 404);
     const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`;
