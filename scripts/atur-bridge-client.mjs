@@ -12,16 +12,14 @@ export const ATUR_BRIDGE_URL =
   process.env.ATUR_BRIDGE_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/atur-bridge';
 
 export function getBridgeSecret() {
-  const explicit = (process.env.ATUR_BRIDGE_SIGNING_SECRET || '').trim();
+  const explicit = (process.env.ATUR_BRIDGE_WORKER_SECRET || '').trim();
   if (explicit.length >= 16) return explicit;
-  const p = '/tmp/atur-bridge-secret.txt';
+  const p = '/home/box/.atur-bridge-worker.key';
   if (fs.existsSync(p)) {
     const v = fs.readFileSync(p, 'utf8').trim();
     if (v.length >= 16) return v;
   }
-  const fromRoutine = (process.env.ROUTINE_WEBHOOK_SECRET_182F66EBAA30 || '').trim();
-  if (fromRoutine.length >= 16) return fromRoutine;
-  throw new Error('Missing ATUR_BRIDGE_SIGNING_SECRET / /tmp/atur-bridge-secret.txt / ROUTINE_WEBHOOK_SECRET_182F66EBAA30');
+  throw new Error('Missing ATUR_BRIDGE_WORKER_SECRET / /home/box/.atur-bridge-worker.key');
 }
 
 export async function callAturBridge(payload, timeoutMs = 45000) {

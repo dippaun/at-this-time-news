@@ -30,6 +30,19 @@ async function getSigningSecret(): Promise<string> {
   return v;
 }
 
+// Worker calls (Atur scripts -> atur-bridge) use atur_bridge_worker_secret; fall back to the signing secret if it is not set.
+async function getWorkerSecrets(): Promise<string[]> {
+  const out: string[] = [];
+  const envW = (Deno.env.get('ATUR_BRIDGE_WORKER_SECRET') || '').trim();
+  if (envW.length >= 16) out.push(envW);
+  const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'atur_bridge_worker_secret' limit 1`;
+  const w = String(kv?.k || '').trim();
+  if (w.length >= 16 && !out.includes(w)) out.push(w);
+  try { const s = await getSigningSecret(); if (!out.includes(s)) out.push(s); } catch { /* worker secret alone is enough */ }
+  if (!out.length) throw new Error('worker secret not configured');
+  return out;
+}
+
 async function hmacSha256Hex(secret: string, message: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -289,9 +302,12 @@ Deno.serve(async (req) => {
       const t = Number(m[1]);
       const v1 = m[2].toLowerCase();
       if (Math.abs(Math.floor(Date.now() / 1000) - t) > 300) return json({ error: 'signature expired' }, 401);
-      const secret = await getSigningSecret();
-      const expected = await hmacSha256Hex(secret, `${t}.${rawBody}`);
-      if (!safeEq(v1, expected)) return json({ error: 'invalid signature' }, 401);
+      let okSig = false;
+      for (const secret of await getWorkerSecrets()) {
+        const expected = await hmacSha256Hex(secret, `${t}.${rawBody}`);
+        if (safeEq(v1, expected)) okSig = true;
+      }
+      if (!okSig) return json({ error: 'invalid signature' }, 401);
       return await handleWorker(body, json);
     } catch (e: any) {
       return json({ error: String(e?.message || e) }, 500);
