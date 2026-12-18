@@ -512,8 +512,8 @@ const VIEWS = {
         </div>` : ''}
         </div></div>`;
     }).join('') || `<div class="empty big">${esc(t('noData'))}</div>`}</div>`;
-    $('.rv', v).forEach((el) => el.addEventListener('click', () => {
-      $('.rv video', v).forEach((x) => { x.pause(); x.remove(); }); $('.rv .play', v).forEach((p) => (p.style.display = ''));
+    $$('.rv', v).forEach((el) => el.addEventListener('click', () => {
+      $$('.rv video', v).forEach((x) => { x.pause(); x.remove(); }); $$('.rv .play', v).forEach((p) => (p.style.display = ''));
       const vid = document.createElement('video'); vid.src = el.dataset.url; if (el.dataset.poster) vid.poster = el.dataset.poster;
       vid.controls = true; vid.autoplay = true; vid.playsInline = true; vid.preload = 'metadata';
       vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
@@ -521,12 +521,12 @@ const VIEWS = {
     }));
     const byTag = Object.fromEntries(rows.map((r) => [r.tag, r]));
     const capOf = (tag) => { const bx = $(`[data-geditbox="${CSS.escape(tag)}"]`, v); const ta = bx && $('[data-gcap]', bx); return ta ? ta.value.trim() : (byTag[tag]?.caption || R.defaultCaption(byTag[tag]?.title || tag)); };
-    $('[data-gedit]', v).forEach((b) => (b.onclick = () => { const bx = $(`[data-geditbox="${CSS.escape(b.dataset.gedit)}"]`, v); if (bx) bx.hidden = !bx.hidden; }));
-    $('[data-gcopy]', v).forEach((b) => (b.onclick = async () => { await R.copyText(capOf(b.dataset.gcopy)); toast('✓ ' + (lang === 'gu' ? 'કૅપ્શન કૉપિ થયું' : 'Caption copied')); }));
-    $('[data-gshare]', v).forEach((b) => (b.onclick = () => { const r = byTag[b.dataset.gshare]; if (r) R.shareReel({ title: r.title || r.tag, caption: capOf(r.tag), url: r.url }); }));
-    $('[data-gig]', v).forEach((b) => (b.onclick = async () => { await R.copyText(capOf(b.dataset.gig)); toast(lang === 'gu' ? 'ડેમો: કૅપ્શન કૉપિ થયું છે. Instagram ઓટો-પબ્લિશિંગ હજુ જોડાયેલું નથી — MP4 ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Demo: caption copied. Direct Instagram publishing is not connected yet — download the MP4 and post it.', 'info'); }));
+    $$('[data-gedit]', v).forEach((b) => (b.onclick = () => { const bx = $(`[data-geditbox="${CSS.escape(b.dataset.gedit)}"]`, v); if (bx) bx.hidden = !bx.hidden; }));
+    $$('[data-gcopy]', v).forEach((b) => (b.onclick = async () => { await R.copyText(capOf(b.dataset.gcopy)); toast('✓ ' + (lang === 'gu' ? 'કૅપ્શન કૉપિ થયું' : 'Caption copied')); }));
+    $$('[data-gshare]', v).forEach((b) => (b.onclick = () => { const r = byTag[b.dataset.gshare]; if (r) R.shareReel({ title: r.title || r.tag, caption: capOf(r.tag), url: r.url }); }));
+    $$('[data-gig]', v).forEach((b) => (b.onclick = async () => { await R.copyText(capOf(b.dataset.gig)); toast(lang === 'gu' ? 'ડેમો: કૅપ્શન કૉપિ થયું છે. Instagram ઓટો-પબ્લિશિંગ હજુ જોડાયેલું નથી — MP4 ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Demo: caption copied. Direct Instagram publishing is not connected yet — download the MP4 and post it.', 'info'); }));
     let gv = 0;
-    $('[data-gai]', v).forEach((b) => (b.onclick = async () => {
+    $$('[data-gai]', v).forEach((b) => (b.onclick = async () => {
       const tag = b.dataset.gai, bx = $(`[data-geditbox="${CSS.escape(tag)}"]`, v); if (!bx) return;
       b.disabled = true;
       try {
@@ -536,7 +536,7 @@ const VIEWS = {
       } catch (e) { toast(e?.message || 'AI error', 'err'); }
       b.disabled = false;
     }));
-    $('[data-gsave]', v).forEach((b) => (b.onclick = async () => {
+    $$('[data-gsave]', v).forEach((b) => (b.onclick = async () => {
       const tag = b.dataset.gsave, bx = $(`[data-geditbox="${CSS.escape(tag)}"]`, v); if (!bx) return;
       b.disabled = true;
       const upd = { title: $('[data-gtitle]', bx).value.trim(), caption: $('[data-gcap]', bx).value.trim(), script: $('[data-gscr]', bx).value.trim() };
@@ -549,7 +549,7 @@ const VIEWS = {
       toast('✓ ' + t('save'));
     }));
     R.panel($('#rq', v), live);
-    $('[data-hide]', v).forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('reels').update({ hidden: b.dataset.v === '1' }).eq('tag', b.dataset.hide); if (error) return toast(error.message, 'err'); renderView(); }));
+    $$('[data-hide]', v).forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('reels').update({ hidden: b.dataset.v === '1' }).eq('tag', b.dataset.hide); if (error) return toast(error.message, 'err'); renderView(); }));
   },
 
   ads: (v, live) => ads().view(v, live),
