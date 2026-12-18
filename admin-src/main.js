@@ -726,12 +726,12 @@ function bindCard(card) {
     aturBox.addEventListener('pointerdown', (e) => e.stopPropagation());
     const noteEl = $('[data-atur-note]', aturBox);
     const stEl = $('[data-atur-st]', aturBox);
-    $('[data-atur]', aturBox).forEach((btn) => btn.addEventListener('click', async (e) => {
+    $$('[data-atur]', aturBox).forEach((btn) => btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const action = btn.dataset.atur;
       const note = (noteEl?.value || '').trim();
       const storyId = card.dataset.storyId || null;
-      const allBtns = $('[data-atur]', aturBox);
+      const allBtns = $$('[data-atur]', aturBox);
       allBtns.forEach((b) => (b.disabled = true));
       if (stEl) { stEl.textContent = 'Sending…'; stEl.className = 'atur-st busy'; }
       try {
