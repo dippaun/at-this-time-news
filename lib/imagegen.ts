@@ -3,7 +3,8 @@
  *   1. Publisher image (og:image / feed) cached locally.
  *   2. Gemini Paid Tier image generation (gemini-3.1-flash-image, then gemini-3-pro-image) — ONLY when POSTER_MODE=legacy_gemini.
  *      Default POSTER_MODE=template: no Gemini image call; free stock photo (Unsplash/Pexels/Wikimedia Commons by keywords),
- *      then optional FLUX (fal.ai / Cloudflare) when configured, else Pollinations as before (see lib/poster-photo.ts).
+ *      then optional FLUX (fal.ai / Cloudflare) when configured, else the clean branded frame (see lib/poster-photo.ts).
+ *      Pollinations is only used in POSTER_MODE=legacy_gemini.
  *   3. Pollinations.ai (free, keyless) — bottom watermark strip is cropped.
  *   4. Branded gradient (rendered by the UI / frames) as the very last resort.
  * Generated once per story, cached in data/media/gen-<itemId>.jpg, and items.image_url is pointed at /api/media/<file>.
@@ -148,7 +149,8 @@ export async function generateImage(itemId: number, prompt: string, title = '', 
     const flux = await fluxPhoto(prompt).catch(() => null);
     if (flux && (await writeJpeg(flux.bytes, out))) { if (photoGate(out, 'ai').ok) return { url: LOCAL_PREFIX + file, via: flux.via }; fs.rmSync(out, { force: true }); }
   }
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // Pollinations only in legacy mode: POSTER_MODE=template (default) ends here with null, and the caller uses the clean branded frame.
+  for (let attempt = 0; legacyGeminiImages() && attempt < 2; attempt++) {
     const pol = await pollinations(prompt, itemId + attempt * 7919);
     if (pol && (await writeJpeg(pol, out, 0.075))) {
       if (photoGate(out, 'ai').ok) return { url: LOCAL_PREFIX + file, via: 'pollinations' };
