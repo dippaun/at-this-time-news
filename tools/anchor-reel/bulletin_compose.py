@@ -14,7 +14,7 @@ SMOOTH = os.environ.get('REEL_SMOOTH', '1') != '0'   # IG-reference smoothness (
 def _smoother(x):
     x = min(1.0, max(0.0, x)); return x * x * x * (x * (x * 6 - 15) + 10)
 RED = (227, 30, 36); GREEN = (22, 163, 74); INK = (10, 13, 20); WHITE = (255, 255, 255); NAVY = (12, 20, 44)
-GU = lambda w, s: ImageFont.truetype(os.path.join(FONTS, f'HindVadodara-{w}.ttf'), s, layout_engine=ImageFont.Layout.RAQM)
+GU = lambda w, s: ImageFont.truetype(os.path.join(FONTS, 'BalooBhai2-ExtraBold.ttf' if w == 'Bold' else 'BalooBhai2-Bold.ttf'), s, layout_engine=ImageFont.Layout.RAQM)   # Gujarati digits + Latin glyphs (Hind Vadodara lacks Gujarati numerals)
 LAT = lambda s, w='Black': ImageFont.truetype(os.path.join(FONTS, f'NotoSans-{w}.ttf'), s)
 BUMP = J.get('bumper_sec', 3.6); OFF = BUMP
 V3 = J.get('style', 'v2') == 'v3'   # v3 = 'crimson poster' (see DESIGN-V3.md): shard-red bg, yellow kicker + white hook header per story, anchor + photo inside a rounded white frame
@@ -336,6 +336,18 @@ def window_state(tsec):
 _M = ImageDraw.Draw(Image.new('L', (1, 1)))
 BAL = lambda sz: ImageFont.truetype(os.path.join(FONTS, 'BalooBhai2-ExtraBold.ttf'), sz, layout_engine=ImageFont.Layout.RAQM)
 YELLOW = (255, 214, 10); CRIM = (184, 17, 26)
+# AT THIS TIME MEDIA template (lib/atm-layout.mjs, Dec 2026): grey/red split background, white rounded card, official ATM pill logo, red accent
+ATM_GREY = (217, 217, 217); ATM_RED = (223, 9, 9); ATM_ACCENT = (220, 10, 11); ATM_INK = (22, 22, 22); ATM_BORDER = (84, 84, 84)
+ATM_LOGO_PATH = os.path.join(HERE, '..', '..', 'public', 'brand', 'atm-logo.png')
+_LOGO = Image.open(ATM_LOGO_PATH).convert('RGBA') if os.path.exists(ATM_LOGO_PATH) else None
+def atm_logo(h):
+    if _LOGO is None: return None
+    return _LOGO.resize((max(1, round(_LOGO.width * h / _LOGO.height)), int(h)), Image.LANCZOS)
+def paste_logo(im, x, y, h, anchor='lt'):
+    lg = atm_logo(h)
+    if lg is None: return 0
+    if anchor == 'mm': x, y = x - lg.width / 2, y - lg.height / 2
+    im.paste(lg, (int(x), int(y)), lg); return lg.width
 _FUNC = re.compile(r'^(છે|હતા|હતી|હતો|હતું|અને|માટે|સાથે|થી|ના|ની|નો|નું|માં|પર|એ|કે|તો|પણ|જ|પછી|બાદ|દ્વારા|થયા|થયો|થઈ|કરાયું|કરાઈ|કરાયો|કરાયા)$')
 def split_headline(t):
     """kicker + hook from a headline (same rules as lib/headline.ts); used when the job carries no AI kicker/hook."""
@@ -384,46 +396,40 @@ def header_layer(kicker, hook, pill='', counter=''):
         else: hs -= 3
     L = Image.new('RGBA', (W, HY1 - HY0), (0, 0, 0, 0)); sh = Image.new('RGBA', L.size, (0, 0, 0, 0)); d = ImageDraw.Draw(L); ds = ImageDraw.Draw(sh)
     y = (HYH - hgt()) / 2
-    for lines, size, col, lh, sa in ((kl, ks, YELLOW, 1.22, 130), (hl, hs, WHITE, 1.14, 150)):
+    for lines, size, col, lh, sa in ((kl, ks, ATM_ACCENT, 1.22, 40), (hl, hs, ATM_INK, 1.14, 40)):
         f = BAL(size)
         for l in lines:
-            ds.text((W / 2, y + 5), l, font=f, fill=(60, 0, 0, sa), anchor='ma'); d.text((W / 2, y), l, font=f, fill=col + (255,), anchor='ma'); y += size * lh
+            ds.text((W / 2, y + 4), l, font=f, fill=(0, 0, 0, sa), anchor='ma'); d.text((W / 2, y), l, font=f, fill=col + (255,), anchor='ma'); y += size * lh
         if lines is kl and kl and hl: y += 4
-    sh = sh.filter(ImageFilter.GaussianBlur(7)); L = Image.alpha_composite(sh, L)
+    sh = sh.filter(ImageFilter.GaussianBlur(3)); L = Image.alpha_composite(sh, L)
     if pill:
         d = ImageDraw.Draw(L); pf = GU('Bold', 34); pw = d.textlength(pill, font=pf); x0, y0 = PX + 28, PY - 5 - 28 - HY0
-        d.rounded_rectangle((x0, y0, x0 + pw + 66, y0 + 56), 28, fill=WHITE); d.ellipse((x0 + 20, y0 + 20, x0 + 36, y0 + 36), fill=RED)
-        d.text((x0 + 48, y0 + 5), pill, font=pf, fill=CRIM)
+        d.rounded_rectangle((x0, y0, x0 + pw + 66, y0 + 56), 28, fill=ATM_ACCENT); d.ellipse((x0 + 20, y0 + 20, x0 + 36, y0 + 36), fill=WHITE)
+        d.text((x0 + 48, y0 + 5), pill, font=pf, fill=WHITE)
     if counter:   # segment number chip on the frame edge, right of the location tab
         d = ImageDraw.Draw(L); cf = LAT(32, 'Black'); cw_ = d.textlength(counter, font=cf); x0 = PX + 28 + (d.textlength(pill, font=GU('Bold', 34)) + 66 + 14 if pill else 0); y0 = PY - 5 - 28 - HY0
-        d.rounded_rectangle((x0, y0, x0 + cw_ + 40, y0 + 56), 28, fill=YELLOW); d.text((x0 + 20 + cw_ / 2, y0 + 28), counter, font=cf, fill=(92, 7, 12), anchor='mm')
+        d.rounded_rectangle((x0, y0, x0 + cw_ + 40, y0 + 56), 28, fill=ATM_INK); d.text((x0 + 20 + cw_ / 2, y0 + 28), counter, font=cf, fill=WHITE, anchor='mm')
     return np.asarray(L, np.float32)
+CARD = (22, 18, 1058, 1572)   # white ATM card (x0, y0, x1, y1); the ad band starts at y=1600
 def shards_bg():
-    r = np.random.default_rng(7); ys = np.linspace(0, 1, H)
-    stops = np.array([[242, 41, 47], [227, 30, 36], [184, 17, 26], [150, 9, 15]], np.float32); ts = [0, .38, .78, 1]
-    col = np.stack([np.interp(ys, ts, stops[:, c]) for c in range(3)], -1)[:, None, :]; cv = (col * np.ones((1, W, 1), np.float32)).astype(np.float32)
-    nc = 6; cw = W / nc; nr = int(math.ceil(H / (cw * 0.92))); ch = H / nr; P = []
-    for ry in range(nr + 1):
-        P.append([(cx * cw + (0 if cx in (0, nc) else (r.random() - .5) * cw * .7), ry * ch + (0 if ry in (0, nr) else (r.random() - .5) * ch * .7)) for cx in range(nc + 1)])
-    def tri(a, b, c):
-        dark = r.random() < .68; op = (.06 + r.random() * .3) if dark else (.03 + r.random() * .1)
-        cc = np.array(((92, 7, 12) if r.random() < .5 else (126, 10, 16)) if dark else (255, 77, 82), np.float32)
-        pts = np.array([a, b, c], np.int32); x0, y0 = pts.min(0); x1, y1 = pts.max(0)
-        x0, y0 = max(0, x0), max(0, y0); x1, y1 = min(W, x1 + 1), min(H, y1 + 1)
-        if x1 <= x0 or y1 <= y0: return
-        m = np.zeros((y1 - y0, x1 - x0), np.uint8); cv2.fillConvexPoly(m, pts - np.array([x0, y0]), 1, cv2.LINE_AA)
-        a_ = (m.astype(np.float32) * op)[..., None]; cv[y0:y1, x0:x1] = cv[y0:y1, x0:x1] * (1 - a_) + cc * a_
-    for ry in range(nr):
-        for cx in range(nc):
-            a, b, d_, e = P[ry][cx], P[ry][cx + 1], P[ry + 1][cx], P[ry + 1][cx + 1]
-            if r.random() < .5: tri(a, b, d_); tri(b, e, d_)
-            else: tri(a, b, e); tri(a, e, d_)
-    xx = (np.arange(W)[None, :] - W / 2) / (W * .55); yy = (np.arange(H)[:, None] - H * .17) / (H * .3)
-    cv += (np.exp(-(xx ** 2 + yy ** 2))[..., None] * 0.2) * (np.array([255, 120, 110], np.float32) - cv) * 0.9
-    clean = np.clip(cv, 0, 255).astype(np.float32); im = Image.fromarray(clean.astype(np.uint8)).convert('RGBA')
-    sh = Image.new('RGBA', im.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).rounded_rectangle((PX - 5, PY - 5 + 14, PX + PW + 5, PY + PH + 5 + 14), 30, fill=(60, 0, 0, 120)); im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(16)))
-    ImageDraw.Draw(im).rounded_rectangle((PX - 5, PY - 5, PX + PW + 4, PY + PH + 4), 29, fill=WHITE)
-    return clean, np.asarray(im.convert('RGB'), np.float32)   # (plain shard background, same with the white frame backing + shadow)
+    """AT THIS TIME MEDIA reel background (kept the old name): grey/red split + white rounded card + ATM logo + date."""
+    split = 880
+    cv = np.zeros((H, W, 3), np.float32); cv[:split] = ATM_GREY; cv[split:] = ATM_RED
+    clean = cv.copy(); im = Image.fromarray(cv.astype(np.uint8)).convert('RGBA')
+    x0, y0, x1, y1 = CARD
+    sh = Image.new('RGBA', im.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).rounded_rectangle((x0, y0 + 12, x1, y1 + 12), 40, fill=(0, 0, 0, 70))
+    im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(16)))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((x0, y0, x1, y1), 40, fill=(253, 253, 253), outline=(235, 235, 235), width=2)
+    d.rectangle((52, 176, 57, PY + PH - 30), fill=ATM_ACCENT)            # red accent bar (ATM template)
+    lw = paste_logo(im, 80, 56, 62)                                     # official AT THIS TIME MEDIA pill logo
+    d = ImageDraw.Draw(im)
+    dt = J.get('date_gu', ''); df = GU('SemiBold', 32)
+    while d.textlength(dt, font=df) > (x1 - 60) - (80 + lw + 30) and df.size > 22: df = GU('SemiBold', df.size - 2)
+    if dt: d.text((x1 - 52, 87), dt, font=df, fill=(11, 11, 11), anchor='rm')
+    d.rounded_rectangle((PX - 6, PY - 6, PX + PW + 5, PY + PH + 5), 30, fill=ATM_BORDER)   # dark photo border
+    d.rounded_rectangle((PX - 5, PY - 5, PX + PW + 4, PY + PH + 4), 29, fill=WHITE)
+    return clean, np.asarray(im.convert('RGB'), np.float32)
 def tile(d, cx, cy, T, bw):
     d.rounded_rectangle((cx - T // 2, cy - T // 2, cx + T // 2, cy + T // 2), int(T * .2), fill=RED, outline=WHITE, width=bw)
     k = T / 170
@@ -438,18 +444,18 @@ if V3:
         kk, hh = (s_.get('kicker') or '', s_.get('hook') or '') if s_.get('hook') else split_headline(s_['headline'])
         HDR[k_] = header_layer(kk, hh, s_.get('location') if s_.get('tag') == 'કાલાવડ' or s_.get('pill') else '', f'{k_ + 1}/{NS}')
     def card3(title, sub, sub2=''):
-        im = Image.fromarray(np.clip(BG3C[PY:PY + PH, PX:PX + PW] * 0.55, 0, 255).astype(np.uint8)).convert('RGB'); d = ImageDraw.Draw(im)
+        im = Image.new('RGB', (PW, PH), (244, 244, 244)); d = ImageDraw.Draw(im)
         cx = PW // 2   # everything above y~500 (window-local): the reporter PiP stands in the bottom-left
-        tile(d, cx, 290, 170, 7); tf = BAL(84)   # below the 2-line spoken captions at the top
+        paste_logo(im, cx, 285, 96, 'mm'); d = ImageDraw.Draw(im); tf = BAL(84)   # below the 2-line spoken captions at the top
         while d.textlength(title, font=tf) > PW - 80 and tf.size > 50: tf = BAL(tf.size - 4)
-        d.text((cx, 395), title, font=tf, fill=WHITE, anchor='ma'); d.text((cx, 500), sub, font=GU('SemiBold', 38), fill=(255, 235, 235), anchor='ma')
-        if sub2: d.text((cx, 556), sub2, font=LAT(38, 'Bold'), fill=YELLOW, anchor='ma')
+        d.text((cx, 395), title, font=tf, fill=ATM_INK, anchor='ma'); d.text((cx, 500), sub, font=GU('SemiBold', 38), fill=(70, 70, 70), anchor='ma')
+        if sub2: d.text((cx, 556), sub2, font=LAT(38, 'Bold'), fill=ATM_ACCENT, anchor='ma')
         return np.asarray(im, np.float32)
     CARD3_G = card3(TITLE, J['date_gu'], f'{NS} TOP STORIES'); CARD3_O = card3('AT THIS TIME KALAVAD', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_kalavad'))
     fx = Image.new('RGBA', (PW, PH), (0, 0, 0, 0)); d = ImageDraw.Draw(fx)
     for y_ in range(210): d.line([(0, y_), (PW, y_)], fill=(0, 0, 0, int(120 * (1 - y_ / 210) ** 1.5)))
     for y_ in range(150): d.line([(0, PH - 1 - y_), (PW, PH - 1 - y_)], fill=(0, 0, 0, int(120 * (1 - y_ / 150))))
-    tile(d, PW - 20 - 69, 20 + 69, 138, 7)   # the handle scrolls in the ticker (broadcast style)
+    # no logo badge inside the photo window: the official AT THIS TIME MEDIA logo sits in the card header (spoken captions stay unobstructed)
     # name strip under the AI reporter (canvas coordinates, sits on the frame's bottom edge)
     ns = Image.new('RGBA', (W, 80), (0, 0, 0, 0)); dn = ImageDraw.Draw(ns); nf = BAL(30); nt = 'AI રિપોર્ટર'; sf = LAT(20, 'Black'); st = 'AT THIS TIME KALAVAD'
     wn = max(dn.textlength(nt, font=nf), dn.textlength(st, font=sf)) + 48
@@ -464,22 +470,25 @@ if V3:
         sx, sy = x0 - ax, y0 - ay; m = mat[sy:sy + y1 - y0, sx:sx + x1 - x0]; dst[y0:y1, x0:x1] = dst[y0:y1, x0:x1] * (1 - m) + img[sy:sy + y1 - y0, sx:sx + x1 - x0] * m
     def bumper3(i):
         tb = i / FPS; e = lambda a, b: min(1, max(0, (tb - a) / (b - a))); ease = lambda x: 1 - (1 - x) ** 3
-        im = Image.fromarray(BG3C.astype(np.uint8)).convert('RGBA'); T = int(250 * ease(e(.15, .75)))
-        if T > 8: d = ImageDraw.Draw(im); tile(d, W // 2, 640, T, max(2, int(9 * T / 250)))
-        for (a0, a1, y_, txt, f, col) in ((.7, 1.2, 800, 'AT THIS TIME', LAT(104), WHITE), (.9, 1.4, 930, 'K  A  L  A  V  A  D', LAT(40, 'Black'), (255, 216, 77)),
-                                          (1.1, 1.7, 1010, TITLE, BAL(104 if len(TITLE) < 18 else 92), YELLOW), (1.5, 2.1, 1190, J['date_gu'], GU('SemiBold', 46), WHITE)):
+        im = Image.new('RGBA', (W, H), ATM_GREY + (255,)); ImageDraw.Draw(im).rectangle((0, 1180, W, H), fill=ATM_RED + (255,))
+        cd = Image.new('RGBA', im.size, (0, 0, 0, 0)); ImageDraw.Draw(cd).rounded_rectangle((60, 380, W - 60, 1300), 44, fill=(253, 253, 253, 255))
+        im = Image.alpha_composite(im, cd)
+        T = int(96 * ease(e(.15, .75)))
+        if T > 8: paste_logo(im, W // 2, 600, T, 'mm')
+        for (a0, a1, y_, txt, f, col) in ((.7, 1.2, 760, 'AT THIS TIME KALAVAD', LAT(64), ATM_ACCENT),
+                                          (1.1, 1.7, 900, TITLE, BAL(104 if len(TITLE) < 18 else 92), ATM_INK), (1.5, 2.1, 1100, J['date_gu'], GU('SemiBold', 46), (70, 70, 70))):
             a = ease(e(a0, a1))
             if a > 0:
                 lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); ImageDraw.Draw(lay).text((W / 2, y_ + (1 - a) * 40), txt, font=f, fill=col + (int(255 * a),), anchor='ma'); im = Image.alpha_composite(im, lay)
         a = ease(e(1.9, 2.4))
         if a > 0:
             lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); dl_ = ImageDraw.Draw(lay); ct = f'{NS} મુખ્ય સમાચાર'; cf_ = BAL(56); cw_ = dl_.textlength(ct, font=cf_)
-            x0 = (W - cw_) / 2 - 40 + (1 - a) * 300; dl_.rounded_rectangle((x0, 1290, x0 + cw_ + 80, 1380), 45, fill=(18, 62, 168, int(255 * a)))
-            dl_.text((x0 + 40 + cw_ / 2, 1335), ct, font=cf_, fill=(255, 255, 255, int(255 * a)), anchor='mm'); im = Image.alpha_composite(im, lay)
+            x0 = (W - cw_) / 2 - 40 + (1 - a) * 300; dl_.rounded_rectangle((x0, 1200, x0 + cw_ + 80, 1290), 45, fill=ATM_RED + (int(255 * a),), outline=(255, 255, 255, int(255 * a)), width=3)
+            dl_.text((x0 + 40 + cw_ / 2, 1245), ct, font=cf_, fill=(255, 255, 255, int(255 * a)), anchor='mm'); im = Image.alpha_composite(im, lay)
         arr = np.asarray(im.convert('RGB'), np.float32)
         q = tb / 0.6
-        if q < 1:   # opening band sweep (yellow / blue / white)
-            for c_, dl in (((255, 214, 10), 0), ((18, 62, 168), .15), ((255, 255, 255), .3)):
+        if q < 1:   # opening band sweep (red / grey / white)
+            for c_, dl in ((ATM_RED, 0), (ATM_GREY, .15), ((255, 255, 255), .3)):
                 qq = min(1, max(0, (q - dl) / .7)); x = int(-400 + qq * (W + 1400)); w2 = int(500 * (1 - qq))
                 if w2 > 2: cv2.fillPoly(arr, [np.array([[x - w2, 0], [x, 0], [x - 300, H], [x - 300 - w2, H]], np.int32)], c_)
         return arr
@@ -537,17 +546,17 @@ if V3:
         base = max(PW / iw, PH / ih); s = base * z; cw, ch = PW / s, PH / s; x0 = (iw - cw) * fx; y0 = (ih - ch) * fy
         M = np.array([[s, 0, -x0 * s], [0, s, -y0 * s]], np.float32)
         return cv2.warpAffine(im, M, (PW, PH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-    _ti = Image.new('RGBA', (240, 240), (0, 0, 0, 0)); tile(ImageDraw.Draw(_ti), 120, 120, 200, 8); WTILE = np.asarray(_ti, np.float32)
+    _ti = Image.new('RGBA', (520, 110), (0, 0, 0, 0)); ImageDraw.Draw(_ti).rounded_rectangle((0, 0, 519, 109), 26, fill=(255, 255, 255, 245)); paste_logo(_ti, 260, 55, 74, 'mm'); WTILE = np.asarray(_ti, np.float32)
     def wipe(wl, q):   # broadcast wipe: yellow / red / blue / white slanted bands sweep across, logo flash at the cover point
         sl = 260
-        for c_, dl in ((YELLOW, 0.0), (RED, 0.08), (BLUE, 0.16), (WHITE, 0.24)):
+        for c_, dl in ((ATM_GREY, 0.0), (ATM_RED, 0.08), (ATM_INK, 0.16), (WHITE, 0.24)):
             qq = min(1, max(0, (q - dl) / 0.76)); qe = qq * qq * (3 - 2 * qq)
             lead = -sl + qe * (PW + 2 * sl + 900); trail = lead - 900 * min(1, 2.2 * min(qe, 1 - qe) + 0.15) if qe < 1 else PW + sl
             trail = lead - (900 if 0.05 < qe < 0.6 else 900 * max(0.0, (1 - qe) / 0.4) if qe >= 0.6 else 900 * qe / 0.05)
             pts = np.array([[trail + sl, 0], [lead + sl, 0], [lead, PH], [trail, PH]], np.int32)
             m = np.zeros((PH, PW), np.uint8); cv2.fillPoly(m, [pts], 1); wl[m > 0] = c_
         if 0.38 < q < 0.68:
-            a = min(1, (q - 0.38) / 0.08, (0.68 - q) / 0.08); over(wl, WTILE, PW // 2 - 120, PH // 2 - 120 - 60, a)
+            a = min(1, (q - 0.38) / 0.08, (0.68 - q) / 0.08); over(wl, WTILE, PW // 2 - 260, PH // 2 - 55 - 60, a)
     def lower_third(k):
         s = stories[k]; w_ = PW - AR_W - 16; im = Image.new('RGBA', (w_, 168), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
         hf = 40; text = s['headline']
@@ -560,11 +569,11 @@ if V3:
             if len(lines) <= 2 or hf <= 28: break
             hf -= 2
         lines = lines[:2]; bh = 22 + len(lines) * int(hf * 1.32)
-        d.rectangle((0, 0, w_, bh), fill=BLUE + (240,)); d.rectangle((0, 0, 10, bh), fill=RED)
-        for j, l in enumerate(lines): d.text((26, 6 + j * int(hf * 1.32)), l, font=f, fill=WHITE)
+        d.rounded_rectangle((0, 0, w_, bh), 12, fill=(255, 255, 255, 242)); d.rectangle((0, 0, 10, bh), fill=ATM_ACCENT)
+        for j, l in enumerate(lines): d.text((26, 6 + j * int(hf * 1.32)), l, font=f, fill=ATM_INK)
         sub = ' · '.join(x for x in (s.get('location'), s.get('date_gu')) if x)
         sf = GU('Bold', 28); sw = d.textlength(sub, font=sf) + 44
-        d.rectangle((0, bh, min(w_, sw), bh + 44), fill=YELLOW + (255,)); d.text((22, bh + 3), sub, font=sf, fill=(92, 7, 12))
+        d.rounded_rectangle((0, bh + 4, min(w_, sw), bh + 46), 20, fill=ATM_ACCENT + (255,)); d.text((22, bh + 5), sub, font=sf, fill=WHITE)
         return np.asarray(im, np.float32)[:bh + 44]
     LT = [lower_third(k) for k in range(NS)]
     TKH = 56; TKF = GU('SemiBold', 32); _lab = 'તાજા સમાચાર'
@@ -579,8 +588,8 @@ if V3:
         return np.asarray(im, np.float32), tw
     TK = {k: ticker_strip([x for x in J['ticker'] if x != stories[k]['headline']] or J['ticker']) for k in range(NS)}
     TK['g'] = TK['o'] = ticker_strip(J['ticker'])
-    _lb = Image.new('RGBA', (AR_W + 220, TKH), DBLUE + (255,)); _d = ImageDraw.Draw(_lb); _lf = GU('Bold', 30)
-    _d.polygon([(AR_W, 0), (AR_W + 200, 0), (AR_W + 220, TKH // 2), (AR_W + 200, TKH), (AR_W, TKH)], fill=YELLOW); _d.text((AR_W + 14, 9), _lab, font=_lf, fill=(92, 7, 12))
+    _lb = Image.new('RGBA', (AR_W + 220, TKH), ATM_INK + (255,)); _d = ImageDraw.Draw(_lb); _lf = GU('Bold', 30)
+    _d.polygon([(AR_W, 0), (AR_W + 200, 0), (AR_W + 220, TKH // 2), (AR_W + 200, TKH), (AR_W, TKH)], fill=ATM_RED); _d.text((AR_W + 14, 7), _lab, font=_lf, fill=WHITE)
     TLAB = np.asarray(_lb, np.float32)
     def ticker(wl, key, tsec):
         strip, tw = TK[key]; off = int(max(0, tsec - BUMP) * 110) % tw; x0 = AR_W + 220
@@ -592,18 +601,18 @@ if V3:
             tt = (lines[-1] + ' ' + x).strip()
             if d.textlength(tt, font=f) <= w_ - 110: lines[-1] = tt
             else: lines.append(x)
-        d.rounded_rectangle((0, 0, w_, 100), 14, fill=BLUE + (235,)); d.rounded_rectangle((0, 0, 76, 100), 14, fill=YELLOW)
-        d.text((38, 50), str(n), font=LAT(48, 'Black'), fill=(92, 7, 12), anchor='mm')
-        for j, l in enumerate(lines[:2]): d.text((94, 6 + j * 44 + (22 if len(lines) == 1 else 0)), l, font=f, fill=WHITE)
+        d.rounded_rectangle((0, 0, w_, 100), 14, fill=(255, 255, 255, 240), outline=(225, 225, 225, 255), width=2); d.rounded_rectangle((0, 0, 76, 100), 14, fill=ATM_ACCENT)
+        d.text((38, 50), str(n), font=LAT(48, 'Black'), fill=WHITE, anchor='mm')
+        for j, l in enumerate(lines[:2]): d.text((94, 6 + j * 44 + (22 if len(lines) == 1 else 0)), l, font=f, fill=ATM_INK)
         return np.asarray(im, np.float32)
     RUNDOWN = []
     for k_, s_ in enumerate(stories):
         kk, hh = (s_.get('kicker') or '', s_.get('hook') or '') if s_.get('hook') else split_headline(s_['headline'])
         RUNDOWN.append(_row(k_ + 1, (kk + ' ' + hh).strip(), PW - AR_W - 30))
-    RBASE = np.clip(BG3C[PY:PY + PH, PX:PX + PW] * 0.5, 0, 255).astype(np.float32)
+    RBASE = np.full((PH, PW, 3), (244, 244, 244), np.float32)   # light ATM card inside the photo window
     _cb = Image.new('RGBA', (AR_W, 260), (0, 0, 0, 0)); _d = ImageDraw.Draw(_cb)
-    _d.ellipse((AR_W // 2 - 80, 0, AR_W // 2 + 80, 160), fill=YELLOW); _d.text((AR_W // 2, 80), str(NS), font=LAT(104, 'Black'), fill=(92, 7, 12), anchor='mm')
-    _d.text((AR_W // 2, 178), 'મુખ્ય', font=BAL(44), fill=WHITE, anchor='ma'); _d.text((AR_W // 2, 224), 'સમાચાર', font=BAL(40), fill=YELLOW, anchor='ma')
+    _d.ellipse((AR_W // 2 - 80, 0, AR_W // 2 + 80, 160), fill=ATM_ACCENT); _d.text((AR_W // 2, 80), str(NS), font=LAT(104, 'Black'), fill=WHITE, anchor='mm')
+    _d.text((AR_W // 2, 178), 'મુખ્ય', font=BAL(44), fill=ATM_INK, anchor='ma'); _d.text((AR_W // 2, 224), 'સમાચાર', font=BAL(40), fill=ATM_ACCENT, anchor='ma')
     COUNT = np.asarray(_cb, np.float32)
     def rundown(tl):   # greeting: headline rundown, rows slide in one by one
         wl = RBASE.copy(); ease = lambda x: 1 - (1 - min(1, max(0, x))) ** 3
@@ -655,7 +664,7 @@ if V3:
             sh_ = cv2.GaussianBlur(mat[..., 0], (0, 0), 9)[..., None] * 0.45   # soft shadow so the cut-out sits on the photo
             paste_mat(fr[:FB], np.zeros_like(img), sh_, AX - (aw2 - aw) // 2 + 10, FB - ah2 + 6)
             paste_mat(fr[:FB], img, mat, AX - (aw2 - aw) // 2, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
-        if not J.get('lift_cards'): over(fr, NAME, 0, FB - 80 + 6)   # v4/v5 cut-out reporter: no name strip, only the KALAVAD laptop logo
+        pass   # no 'AI reporter' name strip on any reporter (ATM branding only)
         if SMOOTH:
             hs = _HS
             if hs[0] != state: hs[1], hs[0], hs[2] = hs[0], state, tsec

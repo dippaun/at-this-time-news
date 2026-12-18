@@ -6,12 +6,12 @@ import json,sys,os,subprocess,math,cv2,numpy as np
 from PIL import Image,ImageDraw,ImageFont,ImageFilter
 J=json.load(open(sys.argv[1],encoding='utf8'))
 W,H,FPS=1080,1920,30
-FONT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','public','fonts','HindVadodara-')
-LAT=FONT.replace('HindVadodara-','NotoSans-Black.ttf')
+FONT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','public','fonts','BalooBhai2-')   # has Gujarati digits (Hind Vadodara renders them as tofu boxes)
+LAT=FONT.replace('BalooBhai2-','NotoSans-Black.ttf')
 import os
 if not os.path.exists(LAT):
     import glob; c=glob.glob('/usr/share/fonts/**/NotoSans-Black*.ttf',recursive=True)+glob.glob('/usr/share/fonts/**/NotoSans-Bold*.ttf',recursive=True); LAT=c[0] if c else FONT+'Bold.ttf'
-F=lambda w,s: ImageFont.truetype(FONT+w+'.ttf',s,layout_engine=ImageFont.Layout.RAQM)
+F=lambda w,s: ImageFont.truetype(FONT+('ExtraBold' if w=='Bold' else 'Bold')+'.ttf',s,layout_engine=ImageFont.Layout.RAQM)
 RED=(227,30,36); INK=(10,13,20); WHITE=(255,255,255)
 dur=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',J['audio']]).decode())
 N=int(math.ceil(dur*FPS))+int(FPS*0.6)
@@ -114,7 +114,7 @@ d.rectangle((0,TY,W,TY+THh),fill=(255,255,255,250))
 LT=np.asarray(lt,np.float32)
 # ticker strip image
 tkf=F('SemiBold',34)
-tick=('   •   '.join(J['ticker'])+'   •   ')
+tick=('     '.join(J['ticker'])+'     ')
 tkw=int(ImageDraw.Draw(Image.new('L',(1,1))).textlength(tick,font=tkf))+1
 tstrip=Image.new('RGBA',(tkw*2,THh),(0,0,0,0)); td=ImageDraw.Draw(tstrip)
 td.text((0,8),tick,font=tkf,fill=INK); td.text((tkw,8),tick,font=tkf,fill=INK)

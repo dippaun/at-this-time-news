@@ -658,15 +658,14 @@ def _squeeze_pauses(src, dst, thr_db=-40.0, keep=None, lead=0.03, tail=0.04, hop
 
 
 def voice_segments(segs, work):
-    """One voice for the whole bulletin: Gemini for every segment, or (if any segment fails) edge-tts for all."""
-    order = ['gemini', 'edge'] if os.environ.get('TTS_PROVIDER') == 'gemini' and os.environ.get('GEMINI_API_KEY') else ['edge']   # edge-tts gu-IN-DhwaniNeural is the default anchor voice (clearest in the listen test); TTS_PROVIDER=gemini opts into Gemini TTS
-    if os.environ.get('ELEVENLABS_API_KEY') and os.environ.get('TTS_PROVIDER') == 'elevenlabs':   # ElevenLabs only when the account has the characters
-        try:
-            sub = json.load(tts._el('/v1/user/subscription')); need = sum(len(' '.join(l)) for _, l in segs) * 1.1
-            left = sub.get('character_limit', 0) - sub.get('character_count', 0)
-            if left >= need: order = ['elevenlabs'] + order
-            else: print(f'ElevenLabs: {left} characters left < {int(need)} needed; using {order[0]}')
-        except Exception as e: print('ElevenLabs check failed', str(e)[:80])
+    """One voice for the whole bulletin. TTS_PROVIDER=auto (default) / elevenlabs: ElevenLabs (Kanika, eleven_v3) first whenever the key is
+    set and the month still has the characters (tts.el_ok); edge-tts gu-IN-DhwaniNeural only as the fallback (ElevenLabs error / quota used up).
+    TTS_PROVIDER=gemini opts into Gemini TTS (edge fallback); TTS_PROVIDER=edge forces edge-tts."""
+    prov_cfg = tts.provider()
+    order = ['gemini', 'edge'] if prov_cfg == 'gemini' and os.environ.get('GEMINI_API_KEY') else ['edge']
+    need = sum(len(' '.join(l)) for _, l in segs) * 1.1
+    if prov_cfg in ('auto', 'elevenlabs') and os.environ.get('ELEVENLABS_API_KEY') and tts.el_ok(int(need)):
+        order = ['elevenlabs'] + order
     for prov in order:
         try: return [seg_audio(n, l, work, prov) for n, l in segs]
         except Exception as e: print(f'{prov} TTS failed ({str(e)[:120]}); trying the next provider')
