@@ -206,8 +206,23 @@ async function refreshBadges() {
   const { count } = await sb.from('posts').select('id, stories!inner(kalavad)', { count: 'exact', head: true }).eq('status', 'draft').eq('active', true).eq('stories.kalavad', true);
   S.cache.draftCount = count ?? 0; ['nav-count', 'tab-count'].forEach((id) => { const n = $('#' + id); if (n) n.textContent = count || ''; });
 }
+/** Newest-first by the date each card shows (story publish time, else the post's created_at). */
+const postTs = (p) => new Date(p?.story?.published_at || p?.created_at || 0).getTime() || 0;
+const byNewestPost = (a, b) => postTs(b) - postTs(a) || (new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()) || (b.id - a.id);
+/** Fetch a pool ordered by the story's published_at (server side) plus one ordered by created_at (covers rows whose
+ *  story has no published_at), merge, then sort client-side by postTs so the order is deterministic. */
+async function fetchNewestPosts(build, pool, keep) {
+  const [a, b] = await Promise.all([
+    build().order('published_at', { referencedTable: 'story', ascending: false, nullsFirst: false }).order('created_at', { ascending: false }).limit(pool),
+    build().order('created_at', { ascending: false }).limit(pool),
+  ]);
+  if (b.error && a.error) return { data: null, error: b.error };
+  const seen = new Map();
+  for (const r of [a, b]) if (!r.error) for (const row of r.data || []) seen.set(row.id, row);
+  return { data: [...seen.values()].sort(byNewestPost).slice(0, keep), error: null };
+}
 async function loadTicker() {
-  const { data } = await sb.from('posts').select('id, headline, created_at, story:stories!inner(kalavad, published_at)').eq('active', true).eq('story.kalavad', true).neq('status', 'rejected').order('created_at', { ascending: false }).limit(14);
+  const { data } = await fetchNewestPosts(() => sb.from('posts').select('id, headline, created_at, story:stories!inner(kalavad, published_at)').eq('active', true).eq('story.kalavad', true).neq('status', 'rejected'), 60, 14);
   const run = $('#tkrun'); if (!run) return;
   const items = (data || []).map((p) => `<span class="tk-i" data-open="${p.id}"><small>${esc(ago(p.story?.published_at || p.created_at))}</small>${esc(p.headline)}</span>`).join('');
   run.innerHTML = items ? items + items : `<span class="tk-i">STANDBY · ${esc(t('noData'))}</span>`;
@@ -427,7 +442,7 @@ const VIEWS = {
       sb.from('sync_runs').select('*').order('at', { ascending: false }).limit(1).then((r) => r.data?.[0]),
       sb.from('mandi_rates').select('*').eq('yard', 'કાલાવડ').order('date', { ascending: false }).limit(40).then((r) => r.data || []),
       can.edit() ? sb.from('audit_log').select('*').order('at', { ascending: false }).limit(7).then((r) => r.data || []) : Promise.resolve([]),
-      sb.from('posts').select('*, story:stories!inner(*)').eq('active', true).eq('story.kalavad', true).eq('status', 'draft').order('created_at', { ascending: false }).limit(4).then((r) => r.data || []),
+      fetchNewestPosts(() => sb.from('posts').select('*, story:stories!inner(*)').eq('active', true).eq('story.kalavad', true).eq('status', 'draft'), 60, 4).then((r) => r.data || []),
       sb.from('sources').select('enabled,last_status,last_fetched_at').then((r) => r.data || []),
     ]);
     if (!live()) return;
@@ -474,10 +489,14 @@ const VIEWS = {
     });
     async function loadList() {
       $('#plist', v).innerHTML = '<div class="sk tall"></div>'.repeat(3);
-      let q = sb.from('posts').select(`*, story:stories${f.kalavad ? '!inner' : ''}(*)`).eq('active', true); if (f.kalavad) q = q.eq('story.kalavad', true);
-      q = tabFilter(q, f.status);
-      if (f.q) { const k = f.q.replace(/[,()%]/g, ' '); q = q.or(`headline.ilike.%${k}%,caption.ilike.%${k}%`); }
-      const { data, error } = await q.order('created_at', { ascending: false }).limit(120);
+      const build = () => {
+        let q = sb.from('posts').select(`*, story:stories${f.kalavad ? '!inner' : ''}(*)`).eq('active', true); if (f.kalavad) q = q.eq('story.kalavad', true);
+        q = tabFilter(q, f.status);
+        if (f.q) { const k = f.q.replace(/[,()%]/g, ' '); q = q.or(`headline.ilike.%${k}%,caption.ilike.%${k}%`); }
+        return q;
+      };
+      // Up to 120 newest-dated posts: pool of 500 by story published_at + 500 by created_at, merged and sorted by postTs.
+      const { data, error } = await fetchNewestPosts(build, 500, 120);
       if (error) throw error; if (!live()) return;
       S.list = data.map((p) => p.id); await Promise.all([promo().loadBadges(S.list).catch(() => {}), promo().loadBands(S.list).catch(() => {})]); if (!S.list.includes(S.sel)) S.sel = S.list[0] ?? null;
       $('#plist', v).innerHTML = data.length ? data.map(postCard).join('') : `<div class="empty big">${esc(t('noData'))}</div>`;
