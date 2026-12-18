@@ -15,7 +15,8 @@ import { fetchWithTimeout, sha } from './fetcher';
 import { throttleGemini, GEMINI_DEFAULT, resetBackoffsOnKeyChange } from './summarize';
 
 const g = globalThis as any;
-const GEMINI_IMAGE_MODELS = (process.env.GEMINI_IMAGE_MODELS || 'gemini-3.1-flash-image,gemini-3-pro-image') // Gemini Paid Tier 1: fast + crisp first, Pro fallback.split(',').map((s) => s.trim()).filter(Boolean);
+// Gemini Paid Tier 1: gemini-3.1-flash-image (fast + crisp) first, gemini-3-pro-image fallback.
+const GEMINI_IMAGE_MODELS = (process.env.GEMINI_IMAGE_MODELS || 'gemini-3.1-flash-image,gemini-3-pro-image').split(',').map((s) => s.trim()).filter(Boolean);
 const STYLE_SHORT = 'Real documentary news photograph, Canon EOS R5 35mm, natural daylight, authentic Saurashtra Gujarat village, muted true-to-life colours, film grain, candid. People only from behind or far away. No text, no signs, no logos. Not illustration, not 3D render, not CGI.';
 const STYLE = 'Real photograph, not an illustration: documentary photojournalism shot on a Canon EOS R5 with a 35mm lens, natural daylight, authentic Gujarat Saurashtra village / small-town setting, true-to-life muted colours, realistic textures, slight film grain, candid composition. Ordinary Indian villagers only seen from behind or far away, faces not visible. Absolutely no text, letters, signage, number plates, logos or watermarks. Not a cartoon, not a painting, not 3D render, not CGI, not stock-photo glossy, no fantasy lighting.';
 

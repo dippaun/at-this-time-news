@@ -33,6 +33,17 @@ Deno.serve(async (req) => {
       return json({ ok: true, stored: true });
     }
 
+    if (body.action === 'reel_stories') { // anchor-reel renderer: admin-made drafts (Social Media / Location Traffic "Make News Draft", ids >= 5e9) that are not in the pipeline DB
+      const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 20);
+      if (!ids.length) return json({ ok: true, stories: [] });
+      const rows = await sql`select s.id, s.title, s.excerpt, s.body, s.link, s.image_url, s.published_at, s.tag, s.via, s.place, s.category, s.focus,
+          p.id as post_id, p.headline, p.summary, p.caption, p.location, p.media_override
+        from public.stories s left join public.posts p on p.story_id = s.id
+        where s.id = any(${ids}::bigint[]) order by p.id desc nulls last`;
+      const seen = new Set(); const stories = rows.filter((r: any) => !seen.has(String(r.id)) && seen.add(String(r.id)));
+      return json({ ok: true, stories });
+    }
+
     if (body.action === 'pull') {
       const posts = await sql`select id, status, headline, summary, caption, hashtags, media_override, validation, admin_version from public.posts where admin_version > admin_synced_version order by id limit 200`;
       const sources = await sql`select id, enabled, admin_version from public.sources where admin_version > admin_synced_version`;

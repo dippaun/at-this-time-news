@@ -10,7 +10,7 @@ Rules baked in:
     found in the article are dropped, and a fact-check table is written next to the MP4
   * the news source is never named (script is filtered; on-screen text comes from our own headline)
 """
-import os, re, sys, json, time, hashlib, html, sqlite3, datetime, subprocess, urllib.request, shutil, wave
+import os, re, sys, json, time, hashlib, html, sqlite3, datetime, subprocess, urllib.request, urllib.error, shutil, wave, base64
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
@@ -211,7 +211,80 @@ def story_photos(r):
         if f and photo_ok(f): out.append(u)
     return out
 
+
+# ---------------- admin-made drafts (Social Media / Location Traffic "Make News Draft") ----------------
+# Those drafts live only in Supabase (story ids >= 5e9), not in the pipeline DB on the data branch, so an admin "Make reel" that
+# included one failed with "story <id> not found". Fetch them through pipeline-sync (action reel_stories, shared sync secret) and add
+# them to the local DB copy for this render. Their picture follows the image rules: never a YouTube thumbnail -> Gemini Paid Tier
+# story image (gemini-3.1-flash-image, then gemini-3-pro-image).
+ADMIN_ID = 5_000_000_000
+
+def _is_youtube_thumb(u, via=''):
+    return bool(re.search(r'(i\.ytimg\.com|img\.youtube\.com|/social-media/youtube/)', u or '')) or (via == 'youtube')
+
+def gemini_story_image(prompt, dest):
+    key = os.environ.get('GEMINI_API_KEY')
+    if not key: return False
+    style = ('Real photograph, documentary photojournalism, natural light, authentic Saurashtra Gujarat small-town setting, '
+             'true-to-life colours. People only from behind or far away. No text, no signs, no logos, no watermark.')
+    body = json.dumps({'contents': [{'role': 'user', 'parts': [{'text': f'{prompt}. {style} Landscape 16:10.'}]}],
+                       'generationConfig': {'responseModalities': ['IMAGE']}}).encode()
+    for model in ('gemini-3.1-flash-image', 'gemini-3-pro-image'):
+        try:
+            req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', data=body,
+                                         headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+            j = json.load(urllib.request.urlopen(req, timeout=120))
+            part = next((p for p in j['candidates'][0]['content'].get('parts', []) if p.get('inlineData', {}).get('data')), None)
+            if part:
+                open(dest, 'wb').write(base64.b64decode(part['inlineData']['data'])); print('admin draft image: Gemini', model); return True
+        except Exception as e:
+            print('admin draft image:', model, 'failed', str(e)[:100])
+    return False
+
+def import_admin_stories(c, ids):
+    missing = []
+    for i in ids:
+        if int(i) >= ADMIN_ID and not c.execute('select 1 from items where id=?', (int(i),)).fetchone(): missing.append(int(i))
+    if not missing: return
+    secret = os.environ.get('KALAVAD_SYNC_SECRET'); url = os.environ.get('SUPABASE_SYNC_URL') or 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync'
+    if not secret: raise SystemExit(f'story {missing[0]} is an admin-made draft and KALAVAD_SYNC_SECRET is not set to fetch it')
+    req = urllib.request.Request(url, data=json.dumps({'action': 'reel_stories', 'ids': missing}).encode(),
+                                 headers={'content-type': 'application/json', 'x-sync-secret': secret})
+    stories = json.load(urllib.request.urlopen(req, timeout=60)).get('stories') or []
+    media = os.path.join(os.environ.get('DATA_DIR', os.path.join(ROOT, 'data')), 'media'); os.makedirs(media, exist_ok=True)
+    for s in stories:
+        sid = int(s['id']); img_url, src = '', ''
+        if sid < ADMIN_ID or c.execute('select 1 from items where id=?', (sid,)).fetchone(): continue
+        f = os.path.join(media, f'admin-{sid}.jpg'); raw = os.path.join(media, f'admin-{sid}.src')
+        remote = s.get('image_url') or ''
+        if remote.startswith('https://') and not _is_youtube_thumb(remote, s.get('via') or ''):
+            try:
+                open(raw, 'wb').write(urllib.request.urlopen(urllib.request.Request(remote, headers={'User-Agent': 'Mozilla/5.0'}), timeout=30).read())
+                if photo_ok(raw):
+                    from PIL import Image
+                    Image.open(raw).convert('RGB').save(f, quality=92); img_url, src = '/api/media/' + os.path.basename(f), 'publisher'
+            except Exception as e: print('admin draft image download failed', sid, str(e)[:80])
+        if not img_url:
+            head = s.get('headline') or s.get('title') or ''
+            if gemini_story_image(f'Documentary news photograph illustrating this Gujarat local news story: "{head}". {(s.get("excerpt") or "")[:300]}', raw):
+                from PIL import Image
+                Image.open(raw).convert('RGB').save(f, quality=92); img_url, src = '/api/media/' + os.path.basename(f), 'gemini'
+        pub = s.get('published_at'); ms = int(datetime.datetime.fromisoformat(str(pub).replace('Z', '+00:00')).timestamp() * 1000) if pub else int(time.time() * 1000)
+        text = '\n'.join(x for x in [s.get('excerpt') or '', s.get('body') or ''] if x)
+        yt_link = _is_youtube_thumb(s.get('link') or '', s.get('via') or '') or 'youtube.com' in (s.get('link') or '') or 'youtu.be' in (s.get('link') or '')
+        c.execute("""insert or replace into items (id, ws_id, title, link, description, publisher, image_url, image_src, lang, published_at, fetched_at,
+                     category, focus, processed, tag, via, kprimary, place, body) values (?,1,?,?,?,'',?,?, 'gu', ?,?, ?,?,1,'kalavad',?,1,?,?)""",
+                  (sid, s.get('headline') or s.get('title') or '', '' if yt_link else (s.get('link') or ''),
+                   text, img_url, src, ms, ms, s.get('category') or 'general', s.get('focus') or 'local', s.get('via') or 'admin', s.get('place') or 'કાલાવડ', text))
+        c.execute("""insert or replace into posts (id, ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus, score, lang, template,
+                     status, summarizer, rev, created_at, updated_at) values (?,1,?,?,?,?,'[]','[]',?, ?, 60, 'gu', 'news', 'draft', ?, 1, ?, ?)""",
+                  (int(s.get('post_id') or sid), sid, s.get('headline') or s.get('title') or '', s.get('summary') or s.get('excerpt') or '', s.get('caption') or '',
+                   s.get('category') or 'general', s.get('focus') or 'local', 'admin-draft', ms, ms))
+        print('admin-made draft', sid, 'loaded for the reel; image:', src or 'none')
+    c.commit()
+
 def by_ids(c, ids):
+    import_admin_stories(c, ids)
     rows = []
     sel = _sel(c)
     for i in ids:
