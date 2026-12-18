@@ -400,3 +400,19 @@ input.typing-in,input.typing-in[readonly]{opacity:1;border-color:rgba(168,85,247
 .rpick-item.on{border-color:var(--red);background:rgba(227,30,36,.1)}
 .rpick-item input{width:18px;height:18px;min-height:0;flex:none;accent-color:var(--red)}
 .rpick-item span{flex:1;font-size:14px;line-height:1.35}
+
+/* Atur Live Studio (top-bar pull button + per-draft studio controls) */
+.atur-top{background:linear-gradient(135deg,#E31E24,#b91c1c);border-color:rgba(227,30,36,.7);color:#fff;font-weight:700}
+.atur-top:hover{filter:brightness(1.08)}
+.atur-top:disabled{opacity:.65;cursor:wait}
+.atur-studio{margin-top:10px;padding:9px 10px;border-radius:10px;background:rgba(227,30,36,.06);border:1px solid rgba(227,30,36,.22);display:grid;gap:7px}
+.atur-hdr{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:700;color:#fca5a5;letter-spacing:.02em}
+.atur-st{font-style:normal;font-size:11px;font-family:var(--mono);color:var(--mut)}
+.atur-st.ok{color:#4ade80}
+.atur-st.err{color:#f87171}
+.atur-st.busy{color:#fbbf24}
+.atur-note{width:100%;box-sizing:border-box;padding:6px 9px;border-radius:8px;border:1px solid var(--line);background:rgba(6,7,11,.65);color:var(--fg);font-size:12px;min-height:0}
+.atur-note:focus{outline:none;border-color:rgba(227,30,36,.6)}
+.atur-btns{display:flex;flex-wrap:wrap;gap:5px}
+.atur-btns .btn.xs{padding:4px 8px;font-size:11.5px;min-height:26px;border-radius:7px;background:rgba(255,255,255,.06)}
+.atur-btns .btn.xs:hover{background:rgba(227,30,36,.2);border-color:rgba(227,30,36,.5)}

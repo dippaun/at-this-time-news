@@ -1,0 +1,364 @@
+// atur-bridge: Live connection between Kalavad Admin and Atur webhook routine.
+// Path 1 (Admin UI): Bearer JWT + editor/admin role in public.profiles -> logs public.atur_requests + sends signed webhook to Atur.
+// Path 2 (Atur Worker): X-Atur-Signature (HMAC-SHA256 with ATUR_BRIDGE_SIGNING_SECRET) -> live Supabase read/write/storage ops.
+// Secrets are never logged or returned.
+import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
+import postgres from 'npm:postgres@3.4.5';
+
+const SUPA_URL = (Deno.env.get('SUPABASE_URL') || 'https://ieuvqiuzqyqfiiayafqo.supabase.co').replace(/\/+$/, '');
+const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const WEBHOOK_URL = Deno.env.get('ATUR_WEBHOOK_URL') || 'https://api2.cursor.sh/automations/webhook/182f66eb-aa30-5a57-94dc-f297459dc693';
+const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 2, prepare: false, idle_timeout: 20 });
+
+const ORIGINS = ['https://dippaun.github.io', 'http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:4173'];
+const cors = (o: string | null) => ({
+  'access-control-allow-origin': o && ORIGINS.includes(o) ? o : ORIGINS[0],
+  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type, x-atur-signature',
+  'access-control-allow-methods': 'POST, OPTIONS',
+  vary: 'origin',
+});
+
+const ALLOWED_ACTIONS = new Set(['fetch_news', 'update_photo', 'update_copy', 'make_audio_video', 'custom']);
+const ALLOWED_BUCKETS = new Set(['posters', 'reels', 'post-media']);
+
+async function getSigningSecret(): Promise<string> {
+  const envVal = (Deno.env.get('ATUR_BRIDGE_SIGNING_SECRET') || '').trim();
+  if (envVal.length >= 16) return envVal;
+  const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'atur_bridge_signing_secret' limit 1`;
+  const v = String(kv?.k || '').trim();
+  if (v.length < 16) throw new Error('signing secret not configured');
+  return v;
+}
+
+async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function safeEq(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+
+function decodeBase64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function handleWorker(body: any, json: (b: unknown, s?: number) => Response): Promise<Response> {
+  const op = String(body?.op || '');
+  const admin = createClient(SUPA_URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
+
+  if (op === 'list_recent_stories') {
+    const limit = Math.max(1, Math.min(400, Number(body.limit) || 200));
+    const rows = await sql`
+      select id, title, link, published_at, place, tag
+      from public.stories
+      order by coalesce(published_at, synced_at, fetched_at) desc nulls last
+      limit ${limit}`;
+    return json({ ok: true, stories: rows });
+  }
+
+  if (op === 'get_post') {
+    const postId = Number(body.post_id);
+    if (!Number.isInteger(postId) || postId <= 0) return json({ error: 'invalid post_id' }, 400);
+    const [row] = await sql`
+      select p.*,
+             s.title as story_title, s.excerpt as story_excerpt, s.body as story_body,
+             s.link as story_link, s.publisher as story_publisher, s.image_url as story_image_url,
+             s.published_at as story_published_at, s.place as story_place, s.tag as story_tag
+      from public.posts p
+      left join public.stories s on s.id = p.story_id
+      where p.id = ${postId}
+      limit 1`;
+    if (!row) return json({ error: 'post not found' }, 404);
+    return json({ ok: true, post: row });
+  }
+
+  if (op === 'upload_storage') {
+    const bucket = String(body.bucket || 'posters');
+    if (!ALLOWED_BUCKETS.has(bucket)) return json({ error: 'invalid bucket' }, 400);
+    const filePath = String(body.path || '').replace(/^\/+/, '').replace(/\.\./g, '');
+    if (!filePath || filePath.length > 240) return json({ error: 'invalid path' }, 400);
+    const contentType = String(body.content_type || 'image/jpeg');
+    const bytes = decodeBase64(String(body.bytes_b64 || ''));
+    if (!bytes.length) return json({ error: 'empty file' }, 400);
+    const { error } = await admin.storage.from(bucket).upload(filePath, bytes, { contentType, upsert: true });
+    if (error) return json({ error: error.message }, 500);
+    const publicUrl = `${SUPA_URL}/storage/v1/object/public/${bucket}/${filePath}`;
+    return json({ ok: true, public_url: publicUrl, bytes: bytes.length });
+  }
+
+  if (op === 'upsert_story_post') {
+    const st = body.story || {};
+    const po = body.post || {};
+    if (!st.title || !po.headline) return json({ error: 'story.title and post.headline required' }, 400);
+    const nowIso = new Date().toISOString();
+    const pubAt = st.published_at || nowIso;
+
+    const res = await sql.begin(async (tx: any) => {
+      await tx`select pg_advisory_xact_lock(hashtext('atur_story_post_id'))`;
+      // Dedup by exact link if present
+      if (st.link) {
+        const [existing] = await tx`select id from public.stories where link = ${String(st.link)} limit 1`;
+        if (existing) {
+          const [exPost] = await tx`select id from public.posts where story_id = ${existing.id} limit 1`;
+          return { story_id: Number(existing.id), post_id: exPost ? Number(exPost.id) : null, duplicate: true };
+        }
+      }
+      const [maxS] = await tx`select coalesce(max(id), 0)::bigint as m from public.stories`;
+      const [maxP] = await tx`select coalesce(max(id), 0)::bigint as m from public.posts`;
+      const storyId = Number(maxS.m) + 1;
+      const postId = Number(maxP.m) + 1;
+
+      await tx`
+        insert into public.stories (
+          id, title, excerpt, body, link, publisher, image_url, published_at,
+          tag, place, kalavad, kscore, focus, category, via, public_url, synced_at, fetched_at
+        ) values (
+          ${storyId},
+          ${String(st.title).slice(0, 500)},
+          ${st.excerpt ? String(st.excerpt).slice(0, 1500) : null},
+          ${st.body ? String(st.body).slice(0, 8000) : null},
+          ${st.link ? String(st.link).slice(0, 1000) : null},
+          ${st.publisher ? String(st.publisher).slice(0, 200) : null},
+          ${st.image_url ? String(st.image_url).slice(0, 1000) : null},
+          ${pubAt},
+          ${st.tag ? String(st.tag).slice(0, 80) : 'કાલાવડ'},
+          ${st.place ? String(st.place).slice(0, 80) : 'કાલાવડ'},
+          ${st.kalavad !== false},
+          ${Number(st.kscore ?? 80)},
+          ${st.focus ? String(st.focus).slice(0, 40) : 'local'},
+          ${st.category ? String(st.category).slice(0, 60) : 'Local'},
+          ${st.via ? String(st.via).slice(0, 60) : 'atur-live'},
+          ${st.public_url ? String(st.public_url).slice(0, 1000) : null},
+          ${nowIso},
+          ${nowIso}
+        )`;
+
+      const slides = Array.isArray(po.slides) ? po.slides : [];
+      const hashtags = Array.isArray(po.hashtags) ? po.hashtags : ['#AtThisTimeKalavad', '#Kalavad', '#Jamnagar', '#GujaratNews'];
+      const keywords = Array.isArray(po.keywords) ? po.keywords : [];
+
+      await tx`
+        insert into public.posts (
+          id, story_id, headline, summary, caption, hashtags, keywords,
+          category, focus, lang, template, score, status, keyword, location,
+          frame_url, reel_frame_url, slides, rev, summarizer, active,
+          admin_version, admin_synced_version, created_at, pipeline_updated_at, synced_at
+        ) values (
+          ${postId},
+          ${storyId},
+          ${String(po.headline).slice(0, 400)},
+          ${po.summary ? String(po.summary).slice(0, 1500) : null},
+          ${po.caption ? String(po.caption).slice(0, 2200) : null},
+          ${tx.json(hashtags)},
+          ${tx.json(keywords)},
+          ${po.category ? String(po.category).slice(0, 60) : 'Local'},
+          ${po.focus ? String(po.focus).slice(0, 40) : 'local'},
+          ${po.lang || 'gu'},
+          ${po.template || 'atm-v3'},
+          ${Number(po.score ?? 85)},
+          ${po.status || 'draft'},
+          ${po.keyword ? String(po.keyword).slice(0, 80) : 'કાલાવડ'},
+          ${po.location ? String(po.location).slice(0, 80) : 'કાલાવડ'},
+          ${po.frame_url ? String(po.frame_url).slice(0, 1000) : null},
+          ${po.reel_frame_url ? String(po.reel_frame_url).slice(0, 1000) : null},
+          ${tx.json(slides)},
+          1,
+          ${po.summarizer || 'atur-live'},
+          true,
+          0,
+          0,
+          ${nowIso},
+          ${nowIso},
+          ${nowIso}
+        )`;
+
+      return { story_id: storyId, post_id: postId, duplicate: false };
+    });
+
+    return json({ ok: true, ...res });
+  }
+
+  if (op === 'update_post') {
+    const postId = Number(body.post_id);
+    if (!Number.isInteger(postId) || postId <= 0) return json({ error: 'invalid post_id' }, 400);
+    const [existing] = await sql`select id, story_id, headline, summary, caption, frame_url, slides, rev from public.posts where id = ${postId} limit 1`;
+    if (!existing) return json({ error: 'post not found' }, 404);
+    const nowIso = new Date().toISOString();
+    const headline = body.headline != null ? String(body.headline).slice(0, 400) : existing.headline;
+    const summary = body.summary != null ? String(body.summary).slice(0, 1500) : existing.summary;
+    const caption = body.caption != null ? String(body.caption).slice(0, 2200) : existing.caption;
+    const frame_url = body.frame_url != null ? String(body.frame_url).slice(0, 1000) : existing.frame_url;
+    const slides = Array.isArray(body.slides) ? body.slides : existing.slides;
+    const nextRev = Number(existing.rev || 1) + 1;
+
+    await sql`
+      update public.posts
+      set headline = ${headline},
+          summary = ${summary},
+          caption = ${caption},
+          frame_url = ${frame_url},
+          slides = ${sql.json(slides || [])},
+          rev = ${nextRev},
+          pipeline_updated_at = ${nowIso},
+          synced_at = ${nowIso}
+      where id = ${postId}`;
+
+    if (body.story_image_url && existing.story_id) {
+      await sql`update public.stories set image_url = ${String(body.story_image_url).slice(0, 1000)}, synced_at = ${nowIso} where id = ${existing.story_id}`;
+    }
+    return json({ ok: true, post_id: postId, rev: nextRev, frame_url, slides });
+  }
+
+  if (op === 'upsert_reel') {
+    const tag = String(body.tag || '').slice(0, 120);
+    const url = String(body.url || '').slice(0, 1000);
+    if (!tag || !url) return json({ error: 'tag and url required' }, 400);
+    const poster = body.poster ? String(body.poster).slice(0, 1000) : null;
+    const title = body.title ? String(body.title).slice(0, 300) : 'AT THIS TIME KALAVAD Reel';
+    const postIds = Array.isArray(body.post_ids) ? body.post_ids.map(Number).filter(Number.isInteger) : [];
+    const storyIds = Array.isArray(body.story_ids) ? body.story_ids.map(Number).filter(Number.isInteger) : [];
+    const duration = body.duration != null ? Number(body.duration) : null;
+    const caption = body.caption ? String(body.caption).slice(0, 2200) : null;
+    const script = body.script ? String(body.script).slice(0, 4000) : null;
+    const nowIso = new Date().toISOString();
+
+    const [reqRow] = await sql`
+      insert into public.reel_requests (
+        post_ids, story_ids, title, status, progress, url, poster, tag, duration, caption, script, done_at, updated_at
+      ) values (
+        ${postIds}, ${storyIds}, ${title}, 'ready', '100% done', ${url}, ${poster}, ${tag}, ${duration}, ${caption}, ${script}, ${nowIso}, ${nowIso}
+      ) returning id`;
+
+    await sql`
+      insert into public.reels (tag, url, poster, title, story_ids, hidden, created_at, synced_at, caption, script)
+      values (${tag}, ${url}, ${poster}, ${title}, ${sql.json(storyIds)}, false, ${nowIso}, ${nowIso}, ${caption}, ${script})
+      on conflict (tag) do update set
+        url = excluded.url,
+        poster = excluded.poster,
+        title = excluded.title,
+        story_ids = excluded.story_ids,
+        caption = excluded.caption,
+        script = excluded.script,
+        synced_at = excluded.synced_at`;
+
+    return json({ ok: true, tag, reel_request_id: reqRow?.id, url, poster });
+  }
+
+  if (op === 'update_request') {
+    const id = String(body.request_id || '').trim();
+    if (!id) return json({ error: 'request_id required' }, 400);
+    const status = String(body.status || 'done').slice(0, 40);
+    const resultNote = body.result_note != null ? String(body.result_note).slice(0, 1000) : null;
+    await sql`
+      update public.atur_requests
+      set status = ${status}, result_note = ${resultNote}, updated_at = now()
+      where id = ${id}::uuid`;
+    return json({ ok: true, request_id: id, status });
+  }
+
+  return json({ error: `unknown op: ${op}` }, 400);
+}
+
+Deno.serve(async (req) => {
+  const origin = req.headers.get('origin');
+  const ch = cors(origin);
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...ch, 'content-type': 'application/json' } });
+
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: ch });
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+
+  const rawBody = await req.text();
+  let body: any;
+  try { body = JSON.parse(rawBody || '{}'); } catch { return json({ error: 'bad json' }, 400); }
+
+  // Path 2: Signed Atur worker call
+  const sigHeader = req.headers.get('x-atur-signature') || '';
+  if (sigHeader) {
+    try {
+      const m = sigHeader.match(/t=(\d+),v1=([0-9a-f]{64})/i);
+      if (!m) return json({ error: 'bad signature format' }, 401);
+      const t = Number(m[1]);
+      const v1 = m[2].toLowerCase();
+      if (Math.abs(Math.floor(Date.now() / 1000) - t) > 300) return json({ error: 'signature expired' }, 401);
+      const secret = await getSigningSecret();
+      const expected = await hmacSha256Hex(secret, `${t}.${rawBody}`);
+      if (!safeEq(v1, expected)) return json({ error: 'invalid signature' }, 401);
+      return await handleWorker(body, json);
+    } catch (e: any) {
+      return json({ error: String(e?.message || e) }, 500);
+    }
+  }
+
+  // Path 1: Kalavad Admin UI call (JWT + editor/admin profile)
+  const auth = req.headers.get('authorization') || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!token) return json({ error: 'not signed in' }, 401);
+
+  const admin = createClient(SUPA_URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: u, error: ue } = await admin.auth.getUser(token);
+  if (ue || !u?.user) return json({ error: 'not signed in' }, 401);
+
+  const [me] = await sql`select role, email from public.profiles where id = ${u.user.id}`;
+  if (!me || !['editor', 'admin'].includes(me.role)) return json({ error: 'editors and admins only' }, 403);
+
+  const action = String(body.action || '').trim();
+  if (!ALLOWED_ACTIONS.has(action)) return json({ error: 'invalid action' }, 400);
+
+  const postId = body.post_id != null && body.post_id !== '' ? String(body.post_id).slice(0, 64) : null;
+  const storyId = body.story_id != null && body.story_id !== '' ? String(body.story_id).slice(0, 64) : null;
+  const note = body.note != null && String(body.note).trim() ? String(body.note).trim().slice(0, 1000) : null;
+  const voice = body.voice ? String(body.voice).slice(0, 64) : 'kanika';
+  const format = body.format ? String(body.format).slice(0, 64) : '9:16';
+
+  const [inserted] = await sql`
+    insert into public.atur_requests (action, post_id, story_id, note, status, requested_by)
+    values (${action}, ${postId}, ${storyId}, ${note}, 'queued', ${u.user.id})
+    returning id, created_at`;
+
+  const requestId = String(inserted.id);
+  const webhookPayload = {
+    request_id: requestId,
+    action,
+    post_id: postId,
+    story_id: storyId,
+    note,
+    voice,
+    format,
+    requested_at: inserted.created_at instanceof Date ? inserted.created_at.toISOString() : String(inserted.created_at),
+  };
+
+  let webhookStatus = 0;
+  try {
+    const secret = await getSigningSecret();
+    const payloadRaw = JSON.stringify(webhookPayload);
+    const t = Math.floor(Date.now() / 1000);
+    const sig = await hmacSha256Hex(secret, `${t}.${payloadRaw}`);
+    const wr = await fetch(WEBHOOK_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-atur-signature': `t=${t},v1=${sig}`,
+      },
+      body: payloadRaw,
+      signal: AbortSignal.timeout(15000),
+    });
+    webhookStatus = wr.status;
+    await wr.text().catch(() => '');
+    if (!wr.ok) {
+      await sql`update public.atur_requests set result_note = ${'webhook HTTP ' + wr.status}, updated_at = now() where id = ${requestId}::uuid`;
+    }
+  } catch (e: any) {
+    await sql`update public.atur_requests set result_note = ${'webhook error: ' + String(e?.message || e).slice(0, 200)}, updated_at = now() where id = ${requestId}::uuid`;
+  }
+
+  return json({ ok: true, request_id: requestId, webhook_status: webhookStatus });
+});

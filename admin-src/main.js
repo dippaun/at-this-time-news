@@ -185,7 +185,7 @@ function mountShell() {
         <div class="ttl"><div class="crumb">KALAVAD · કાલાવડ</div><h1 id="title"></h1></div>
         <div class="top-r"><div class="tc"><small>IST</small><span id="clock">${tick()}</span></div>
           <button class="cmdk" id="cmdk" aria-label="command palette">${ic('search')}<span>${esc(t('cmdHint'))}</span><span class="kbd">Ctrl K</span></button>
-          <a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
+          ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Atur તાજા સમાચાર લાવો</span></button>` : ''}<a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
       ${lv().barHTML()}
       <div class="ticker" id="ticker"><div class="onair"><i></i>ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
       <section id="view" class="view"></section></main></div>
@@ -193,6 +193,19 @@ function mountShell() {
   bindLang(); updateNavState();
   $('#out').addEventListener('click', async () => { await sb.auth.signOut(); S.session = null; S.me = null; mountShell(); });
   $('#burger').addEventListener('click', openDrawer); $('#tabmenu').addEventListener('click', openDrawer); $('#scrim').addEventListener('click', closeDrawer); $('#cmdk').addEventListener('click', openPalette);
+  $('#atur-fetch')?.addEventListener('click', async () => {
+    const btn = $('#atur-fetch'); if (!btn || btn.disabled) return;
+    btn.disabled = true; const sp = $('span', btn); const orig = sp ? sp.textContent : '';
+    if (sp) sp.textContent = 'Atur ને મોકલી રહ્યા છીએ…';
+    try {
+      await callAturBridge({ action: 'fetch_news' });
+      toast('Sent to Atur — pulling latest genuine news live into Kalavad Admin', 'ok');
+    } catch (e) {
+      toast('Atur error: ' + (e?.message || e), 'err');
+    } finally {
+      if (sp) sp.textContent = orig; btn.disabled = false;
+    }
+  });
   S.timers.push(setInterval(() => { const c = $('#clock'); if (c) c.textContent = tick(); }, 1000));
   S.timers.push(setInterval(refreshBadges, 60000));
   refreshBadges(); loadTicker(); renderView(); lv().mount();
@@ -663,10 +676,20 @@ const VIEWS = {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function postCard(p) {
   const fr = frameList(p), pending = p.admin_version > p.admin_synced_version, ed = can.edit() && p.status !== 'published';
-  return `<article class="pcard" data-id="${p.id}" data-status="${esc(p.status)}" tabindex="0">
+  return `<article class="pcard" data-id="${p.id}" data-story-id="${p.story_id || ''}" data-status="${esc(p.status)}" tabindex="0">
     <div class="pimg">${trk(p)}${statusChip(p.status)}${promo().badge(p)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
     <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>${val().box(p, '', can.edit())}
-      <div class="meta">${rm().box(p)}${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div></div>
+      <div class="meta">${rm().box(p)}${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div>
+      ${can.edit() ? `<div class="atur-studio" data-atur-box>
+        <div class="atur-hdr"><span>⚡ Atur Live Studio</span><em class="atur-st" data-atur-st></em></div>
+        <input type="text" class="atur-note" data-atur-note placeholder="${lang === 'gu' ? 'નોંધ (દા.ત. tractor photo / 30s reel)…' : 'Optional note (e.g. tractor photo / 30s reel)…'}" aria-label="Atur note">
+        <div class="atur-btns">
+          <button type="button" class="btn xs" data-atur="update_photo">Atur ફોટો</button>
+          <button type="button" class="btn xs" data-atur="update_copy">Atur લખાણ</button>
+          <button type="button" class="btn xs" data-atur="make_audio_video">Atur ઓડિયો + રીલ</button>
+          <button type="button" class="btn xs" data-atur="custom">Atur અપડેટ</button>
+        </div>
+      </div>` : ''}</div>
     ${ed && !isNC(p) ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
       : (ed && isNC(p) ? ''
       : `<div class="vonly">${ic('lock')} ${esc(t('viewOnly'))}</div>`)}</article>`;
@@ -677,6 +700,33 @@ function bindCard(card) {
   dropMissingSlides(card);
   $$('[data-edit]', card).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); selectCard(id, false); openPost(id); }));
   card.addEventListener('pointerdown', () => selectCard(id, false));
+  const aturBox = $('[data-atur-box]', card);
+  if (aturBox) {
+    aturBox.addEventListener('click', (e) => e.stopPropagation());
+    aturBox.addEventListener('pointerdown', (e) => e.stopPropagation());
+    const noteEl = $('[data-atur-note]', aturBox);
+    const stEl = $('[data-atur-st]', aturBox);
+    $('[data-atur]', aturBox).forEach((btn) => btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const action = btn.dataset.atur;
+      const note = (noteEl?.value || '').trim();
+      const storyId = card.dataset.storyId || null;
+      const allBtns = $('[data-atur]', aturBox);
+      allBtns.forEach((b) => (b.disabled = true));
+      if (stEl) { stEl.textContent = 'Sending…'; stEl.className = 'atur-st busy'; }
+      try {
+        await callAturBridge({ action, post_id: id, story_id: storyId, note: note || undefined });
+        if (noteEl) noteEl.value = '';
+        if (stEl) { stEl.textContent = 'Queued ✓'; stEl.className = 'atur-st ok'; }
+        toast('Sent to Atur — updating live in Kalavad Admin', 'ok');
+      } catch (err) {
+        if (stEl) { stEl.textContent = 'Failed'; stEl.className = 'atur-st err'; }
+        toast('Atur error: ' + (err?.message || err), 'err');
+      } finally {
+        allBtns.forEach((b) => (b.disabled = false));
+      }
+    }));
+  }
   $$('[data-anyway]', card).forEach((b) => b.addEventListener('click', async (e) => { e.stopPropagation(); b.disabled = true; const { data: row } = await sb.from('posts').select('id, validation').eq('id', id).single(); if (await val().approveAnyway(id, row || {})) { card.classList.add('gone'); S.list = S.list.filter((x) => x !== id); refreshBadges(); S.counts?.(); } else b.disabled = false; }));
   const rail = $('.rail', card); if (!rail) return; const knob = $('.knob', rail);
   $$('[data-act]', rail).forEach((b) => b.addEventListener('click', () => commit(card, b.dataset.act, b.dataset.act === 'approved' ? 1 : -1)));
@@ -843,6 +893,18 @@ function mediaPanel(p) {
 }
 const mediaState = (p) => { const mo = p.media_override; if (!mo) return ''; const pend = p.media_applied !== mo.at;
   return `<span class="chip ${pend ? 'st-draft' : 'st-approved'}">${pend ? '⏳' : '✓'} ${esc(pend ? t('mPending') : t('mApplied'))}</span><span class="mut">${esc(mo.source === 'ai' ? 'AI' : mo.kind === 'video' ? 'video' : 'upload')}</span>`; };
+async function callAturBridge(body) {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session?.access_token) throw new Error('Not signed in');
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/atur-bridge`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_PUBLISHABLE_KEY },
+    body: JSON.stringify(body),
+  });
+  let j = {}; try { j = await r.json(); } catch {}
+  if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
 async function callMediaAI(body) {
   const { data: { session } } = await sb.auth.getSession(); if (!session) throw Object.assign(new Error('signin'), { code: 401 });
   const r = await fetch(`${SUPABASE_URL}/functions/v1/media-ai`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_PUBLISHABLE_KEY }, body: JSON.stringify(body) });

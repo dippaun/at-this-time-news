@@ -1,0 +1,143 @@
+// Shared HMAC-signed client for Supabase Edge Function `atur-bridge` + poster rendering helpers.
+// Never logs or prints secrets.
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import crypto from 'crypto';
+import { execFileSync } from 'child_process';
+import { renderPosterTemplate, renderPosterDetail } from '../lib/poster-template.mjs';
+import { atmDate } from '../lib/atm-layout.mjs';
+
+export const ATUR_BRIDGE_URL =
+  process.env.ATUR_BRIDGE_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/atur-bridge';
+
+export function getBridgeSecret() {
+  const explicit = (process.env.ATUR_BRIDGE_SIGNING_SECRET || '').trim();
+  if (explicit.length >= 16) return explicit;
+  const p = '/tmp/atur-bridge-secret.txt';
+  if (fs.existsSync(p)) {
+    const v = fs.readFileSync(p, 'utf8').trim();
+    if (v.length >= 16) return v;
+  }
+  const fromRoutine = (process.env.ROUTINE_WEBHOOK_SECRET_182F66EBAA30 || '').trim();
+  if (fromRoutine.length >= 16) return fromRoutine;
+  throw new Error('Missing ATUR_BRIDGE_SIGNING_SECRET / /tmp/atur-bridge-secret.txt / ROUTINE_WEBHOOK_SECRET_182F66EBAA30');
+}
+
+export async function callAturBridge(payload, timeoutMs = 45000) {
+  const secret = getBridgeSecret();
+  const raw = JSON.stringify(payload);
+  const t = Math.floor(Date.now() / 1000);
+  const sig = crypto.createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex');
+  const res = await fetch(ATUR_BRIDGE_URL, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-atur-signature': `t=${t},v1=${sig}`,
+    },
+    body: raw,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const txt = await res.text();
+  if (!res.ok) throw new Error(`atur-bridge ${payload.op || ''} HTTP ${res.status}: ${txt.slice(0, 200)}`);
+  return JSON.parse(txt);
+}
+
+export function pngToJpgBuffer(pngBuf, quality = 3) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atm-jpg-'));
+  const inP = path.join(tmpDir, 'in.png');
+  const outP = path.join(tmpDir, 'out.jpg');
+  try {
+    fs.writeFileSync(inP, pngBuf);
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', inP, '-q:v', String(quality), outP]);
+    return fs.readFileSync(outP);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+export async function renderAndUploadPosters({
+  slug,
+  headline,
+  summary,
+  points,
+  location = 'કાલાવડ',
+  publishedAt,
+  photoBytes,
+  dryRun = false,
+}) {
+  const dateLabel = atmDate(publishedAt || Date.now());
+  const s1 = await renderPosterTemplate({
+    headline,
+    location,
+    date: dateLabel,
+    photo: photoBytes || null,
+    handle: '@at_this_time_kalavad',
+  });
+  const s2 = await renderPosterDetail({
+    headline,
+    summary,
+    points,
+    location,
+    date: dateLabel,
+    handle: '@at_this_time_kalavad',
+  });
+  const jpg1 = pngToJpgBuffer(s1.png);
+  const jpg2 = pngToJpgBuffer(s2.png);
+
+  if (dryRun) {
+    return {
+      frame_url: `dry-run://posters/atur/${slug}-s1.jpg`,
+      slide2_url: `dry-run://posters/atur/${slug}-s2.jpg`,
+      bytes1: jpg1.length,
+      bytes2: jpg2.length,
+    };
+  }
+
+  const [u1, u2] = await Promise.all([
+    callAturBridge({
+      op: 'upload_storage',
+      bucket: 'posters',
+      path: `atur/${slug}-s1.jpg`,
+      content_type: 'image/jpeg',
+      bytes_b64: jpg1.toString('base64'),
+    }),
+    callAturBridge({
+      op: 'upload_storage',
+      bucket: 'posters',
+      path: `atur/${slug}-s2.jpg`,
+      content_type: 'image/jpeg',
+      bytes_b64: jpg2.toString('base64'),
+    }),
+  ]);
+
+  return {
+    frame_url: u1.public_url,
+    slide2_url: u2.public_url,
+    bytes1: jpg1.length,
+    bytes2: jpg2.length,
+  };
+}
+
+export function stripPublisherSuffix(title) {
+  let s = String(title || '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^(?:Video|Watch|Breaking|Live|Rajkot News|Jamnagar News|Gujarat News|Kalavad News)\s*[:|–-]\s*/i, '').trim();
+  s = s.replace(/\s+[-–—|]\s+[^-–—|]{2,45}$/, '').trim();
+  s = s.replace(/\s*[-–—|]\s*$/, '').trim();
+  s = s.replace(/@[A-Za-z0-9_.-]+/g, '').replace(/\s+/g, ' ').trim();
+  return s;
+}
+
+export function sanitizePublicGujarati(text) {
+  return String(text || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/@[A-Za-z0-9_.-]+/g, '')
+    .replace(/\b(Divya Bhaskar|Sandesh|Gujarat Samachar|TV9 Gujarati|ABP Asmita|VTV Gujarati|Zee 24 Kalak|GSTV|News18 Gujarati|BBC News Gujarati|Akila|Nobat|Aajkaal|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|ટીવી9|એબીપી અસ્મિતા|ઝી 24 કલાક)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
