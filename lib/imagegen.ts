@@ -17,7 +17,8 @@ import { photoGate } from './photogate';
 import { fetchWithTimeout, sha } from './fetcher';
 import { throttleGemini, GEMINI_DEFAULT, resetBackoffsOnKeyChange } from './summarize';
 import { legacyGeminiImages } from './poster-mode';
-import { stockPhoto, fluxPhoto } from './poster-photo';
+import { stockPhoto, stockPhotoQueries, fluxPhoto } from './poster-photo';
+import { englishVisualQueries, visualQueriesFromEnglish } from './photo-translate';
 
 const g = globalThis as any;
 // Gemini Paid Tier 1: gemini-3.1-flash-image (fast + crisp) first, gemini-3-pro-image fallback.
@@ -144,9 +145,16 @@ export async function generateImage(itemId: number, prompt: string, title = '', 
   if (gem && (await writeJpeg(gem, out))) { if (photoGate(out, 'ai').ok) return { url: LOCAL_PREFIX + file, via: 'gemini' }; fs.rmSync(out, { force: true }); }
   if (!legacyGeminiImages()) {
     // POSTER_MODE=template (default): free royalty-free photo for the prompt's keywords, then optional low-cost FLUX (only if configured).
-    const stock = await stockPhoto(prompt).catch(() => null);
+    // Deep's rule: translate the Gujarati story to English first, then search stock with cleaned visual keywords
+    // (place names like Kalavad / Jamnagar / Rajkot and news filler stripped) so a city aerial never stands in for the story.
+    const story = `${title || ''} ${opts.text || ''}`.trim();
+    const tq = /[\u0A80-\u0AFF]/.test(story) ? await englishVisualQueries(title || opts.text || '', opts.text && title ? opts.text : '').catch(() => null) : null;
+    const pq = visualQueriesFromEnglish(prompt);
+    const queries = [...new Set([...(tq?.queries || []), ...pq.queries])];
+    const geo = !!(tq?.geo || pq.geo);
+    const stock = queries.length ? await stockPhotoQueries(queries, [], geo).catch(() => null) : await stockPhoto(prompt).catch(() => null);
     if (stock && (await writeJpeg(stock.bytes, out))) { if (photoGate(out, 'real').ok) return { url: LOCAL_PREFIX + file, via: stock.via }; fs.rmSync(out, { force: true }); }
-    const flux = await fluxPhoto(prompt).catch(() => null);
+    const flux = await fluxPhoto(queries[0] || prompt).catch(() => null);
     if (flux && (await writeJpeg(flux.bytes, out))) { if (photoGate(out, 'ai').ok) return { url: LOCAL_PREFIX + file, via: flux.via }; fs.rmSync(out, { force: true }); }
   }
   // Pollinations only in legacy mode: POSTER_MODE=template (default) ends here with null, and the caller uses the clean branded frame.

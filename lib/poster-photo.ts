@@ -12,6 +12,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
+import { englishVisualQueries, visualQueriesFromEnglish } from './photo-translate';
 
 export type PhotoVia = 'article' | 'unsplash' | 'pexels' | 'commons' | 'fal-flux' | 'cloudflare-flux';
 export type ResolvedPhoto = { bytes: Buffer; via: PhotoVia; detail: string; credit?: string };
@@ -123,33 +124,38 @@ export async function pageOgImage(link: string): Promise<string | null> {
 
 const cleanKw = (s: string) => String(s || '').replace(/[^\p{L}\p{N}\s,-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 const BAD_TITLE = /map|flag|logo|symbol|diagram|chart|icon|emblem|stamp|coat of arms|seal|poster|signature|screenshot|\.pdf|\.svg|cover|plan\b|watermark/i;
+/** Aerial / satellite / map / cityscape / lake photos: rejected unless the story itself is about weather, flood, city, lake ... */
+export const AERIAL_TITLE = /aerial|satellite|skyline|cityscape|view of|\bmap\b|\blake\b|panorama|from above|bird.?s eye/i;
+export const badTitle = (title: string, geo = true) => BAD_TITLE.test(title) || (!geo && AERIAL_TITLE.test(title));
 const GOOD_LIC = /^(CC0|Public domain|PD[- ]|CC BY(-SA)?[ -]\d|CC BY(-SA)? \d|Attribution|GFDL|OGL)/i;
 
-async function unsplash(q: string): Promise<ResolvedPhoto | null> {
+async function unsplash(q: string, geo = true): Promise<ResolvedPhoto | null> {
   const key = process.env.UNSPLASH_ACCESS_KEY; if (!key) return null;
   const r = await get(`https://api.unsplash.com/search/photos?query=${encodeURIComponent(q)}&per_page=8&orientation=portrait&content_filter=high`, 15000,
     { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' });
   if (!r || !r.ok) return null;
   const j: any = await r.json();
   for (const p of j.results || []) {
+    if (badTitle(`${p.alt_description || ''} ${p.description || ''}`, geo)) continue;
     const u = p.urls?.regular || p.urls?.full; if (!u) continue;
     const b = await download(u); if (b && usablePhoto(b).ok && !(await watermarked(b))) return { bytes: b, via: 'unsplash', detail: `unsplash:${p.id} "${q}"`, credit: p.user?.name };
   }
   return null;
 }
-async function pexels(q: string): Promise<ResolvedPhoto | null> {
+async function pexels(q: string, geo = true): Promise<ResolvedPhoto | null> {
   const key = process.env.PEXELS_API_KEY; if (!key) return null;
   const r = await get(`https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=8&orientation=portrait`, 15000, { Authorization: key });
   if (!r || !r.ok) return null;
   const j: any = await r.json();
   for (const p of j.photos || []) {
+    if (badTitle(String(p.alt || ''), geo)) continue;
     const u = p.src?.large2x || p.src?.large; if (!u) continue;
     const b = await download(u); if (b && usablePhoto(b).ok && !(await watermarked(b))) return { bytes: b, via: 'pexels', detail: `pexels:${p.id} "${q}"`, credit: p.photographer };
   }
   return null;
 }
 /** Wikimedia Commons search (keyless). Free licences only, JPEG/PNG, >= 800px wide, no maps/logos/diagrams. */
-export async function commonsSearch(q: string): Promise<ResolvedPhoto | null> {
+export async function commonsSearch(q: string, geo = true): Promise<ResolvedPhoto | null> {
   let j: any = null;
   for (let attempt = 0; attempt < 3 && !j; attempt++) { // Commons search occasionally answers "cirrussearch-too-busy": retry politely
     if (attempt) await new Promise((res) => setTimeout(res, 2500 * attempt));
@@ -164,7 +170,7 @@ export async function commonsSearch(q: string): Promise<ResolvedPhoto | null> {
   for (const p of pages) {
     const ii = p.imageinfo?.[0]; if (!ii || !['image/jpeg', 'image/png'].includes(ii.mime) || ii.width < 800 || ii.height < 500) continue;
     const lic = String(ii.extmetadata?.LicenseShortName?.value || ''); const title = String(p.title || '');
-    if (!GOOD_LIC.test(lic) || BAD_TITLE.test(title)) continue;
+    if (!GOOD_LIC.test(lic) || badTitle(title, geo)) continue;
     const b = await download(ii.thumburl || ii.url); if (!b || !usablePhoto(b).ok || (await watermarked(b))) continue;
     const by = String(ii.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').trim().slice(0, 60);
     return { bytes: b, via: 'commons', detail: `commons: ${title} "${q}"`, credit: `${by ? by + ' | ' : ''}${lic}` };
@@ -173,13 +179,19 @@ export async function commonsSearch(q: string): Promise<ResolvedPhoto | null> {
 }
 
 /** Fallback 1: royalty-free photo. Tries the full keyword phrase, then shorter variants. */
-export async function stockPhoto(keywords: string, log: string[] = []): Promise<ResolvedPhoto | null> {
+export async function stockPhoto(keywords: string, log: string[] = [], geo?: boolean): Promise<ResolvedPhoto | null> {
   const kw = cleanKw(keywords); if (!kw) return null;
   const words = kw.split(/[\s,]+/).filter(Boolean);
   const queries = [...new Set([kw, words.slice(0, 3).join(' '), words.slice(0, 2).join(' ')])].filter((q) => q.length > 2);
-  for (const q of queries) {
+  return stockPhotoQueries(queries, log, geo);
+}
+
+/** Try each cleaned visual query (best first) on Unsplash -> Pexels -> Wikimedia Commons. */
+export async function stockPhotoQueries(queries: string[], log: string[] = [], geo?: boolean): Promise<ResolvedPhoto | null> {
+  for (const q of [...new Set(queries.map((x) => cleanKw(x)))].filter((x) => x.length > 2).slice(0, 6)) {
+    const g = geo ?? visualQueriesFromEnglish(q).geo;
     for (const [name, fn] of [['unsplash', unsplash], ['pexels', pexels], ['commons', commonsSearch]] as const) {
-      const r = await fn(q).catch(() => null);
+      const r = await fn(q, g).catch(() => null);
       if (r) { log.push(`${name} hit for "${q}"`); return r; }
     }
     log.push(`no stock photo for "${q}"`);
@@ -211,14 +223,22 @@ export async function fluxPhoto(prompt: string, log: string[] = []): Promise<Res
   return null;
 }
 
-/** Full chain. Returns null when nothing usable is found (template then uses the branded background). */
-export async function resolvePosterPhoto(o: { article: ArticlePhotoInput; link?: string; keywords: string; allowFlux?: boolean }, log: string[] = []): Promise<ResolvedPhoto | null> {
+/** Full chain. Returns null when nothing usable is found (template then uses the branded background).
+ *  Stock step: Deep's rule - translate the Gujarati headline to English first, then search with cleaned visual keywords
+ *  (place names + news filler stripped). Existing English image_keywords are cleaned the same way and tried after. */
+export async function resolvePosterPhoto(o: { article: ArticlePhotoInput; link?: string; keywords: string; allowFlux?: boolean; headline?: string; summary?: string }, log: string[] = []): Promise<ResolvedPhoto | null> {
   const cands = [...o.article.candidates];
   if (o.link) { const og = await pageOgImage(o.link); if (og && !cands.includes(og)) cands.push(og); }
   const a = await articlePhoto({ ...o.article, candidates: cands }, log);
   if (a) return a;
-  const s = await stockPhoto(o.keywords, log);
+  let queries: string[] = []; let geo: boolean | undefined;
+  if (o.headline) {
+    const v = await englishVisualQueries(o.headline, o.summary || '').catch(() => null);
+    if (v) { queries = v.queries; geo = v.geo; log.push(`translated (${v.via}): "${v.english}" -> ${JSON.stringify(v.queries)}`); }
+  }
+  if (o.keywords) { const k = visualQueriesFromEnglish(o.keywords); queries = [...queries, ...k.queries]; if (geo === undefined) geo = k.geo; else geo = geo || k.geo; }
+  const s = queries.length ? await stockPhotoQueries(queries, log, geo) : await stockPhoto(o.keywords, log);
   if (s) return s;
-  if (o.allowFlux !== false) { const f = await fluxPhoto(o.keywords, log); if (f) return f; }
+  if (o.allowFlux !== false) { const f = await fluxPhoto(queries[0] || o.keywords, log); if (f) return f; }
   return null;
 }

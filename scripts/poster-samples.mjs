@@ -26,7 +26,7 @@ for (const it of items) {
   const local = (u) => (u && u.startsWith('/api/media/') ? (it.media_dir ? path.join(it.media_dir, u.split('/').pop()) : u) : u);
   const cands = it.image_src === 'publisher' ? [local(it.image_url), it.image_orig] : [it.image_orig];
   const photo = it.photo_file && fs.existsSync(it.photo_file) ? { bytes: fs.readFileSync(it.photo_file), via: it.photo_via || 'cached', detail: it.photo_detail || it.photo_file }
-    : await resolvePosterPhoto({ article: { candidates: cands, referer: it.link, imageSrc: it.image_src }, link: it.link, keywords: copy.image_keywords || it.keywords || '' }, log);
+    : await resolvePosterPhoto({ article: { candidates: cands, referer: it.link, imageSrc: it.image_src }, link: it.link, keywords: copy.image_keywords || it.keywords || '', headline: it.headline || it.title, summary: it.summary }, log);
   const r = await renderPosterTemplate({ photo: photo?.bytes || null, headline, date: it.published_at, location: it.location });
   const file = path.join(outDir, `poster-template-${n}.png`);
   fs.writeFileSync(file, r.png);
