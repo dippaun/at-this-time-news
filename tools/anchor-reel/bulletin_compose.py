@@ -10,6 +10,9 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 J = json.load(open(sys.argv[1], encoding='utf8'))
 HERE = os.path.dirname(os.path.abspath(__file__)); FONTS = os.path.join(HERE, '..', '..', 'public', 'fonts')
 W, H, FPS = 1080, 1920, 30
+SMOOTH = os.environ.get('REEL_SMOOTH', '1') != '0'   # IG-reference smoothness (default on): eased moves, cross-dissolves between shots, eased text in/out, anchor frame interpolation
+def _smoother(x):
+    x = min(1.0, max(0.0, x)); return x * x * x * (x * (x * 6 - 15) + 10)
 RED = (227, 30, 36); GREEN = (22, 163, 74); INK = (10, 13, 20); WHITE = (255, 255, 255); NAVY = (12, 20, 44)
 GU = lambda w, s: ImageFont.truetype(os.path.join(FONTS, f'HindVadodara-{w}.ttf'), s, layout_engine=ImageFont.Layout.RAQM)
 LAT = lambda s, w='Black': ImageFont.truetype(os.path.join(FONTS, f'NotoSans-{w}.ttf'), s)
@@ -171,17 +174,29 @@ def head_motion(img, mat, tsec, i_voice):
     mx = (c * X + s * Y + PIV[0]).astype(np.float32); my = (-s * X + c * Y + PIV[1]).astype(np.float32)
     return (cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE),
             cv2.remap(mat, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0))
-_last = [None, -1]
-def anchor_src(i_voice):
-    want = max(0, int(i_voice / FPS * AF))
-    while _last[1] < want or _last[0] is None:
+_last = [None, -1]; _AMIX = [None]; _FC = {}   # decoded presenter frames {index: (bgr, matte or None)}
+def _anchor_read(upto):
+    while _last[1] < upto:
         ok, fr = cap.read()
         if not ok: break
-        _last[0] = fr; _last[1] += 1
+        _last[0] = fr; _last[1] += 1; m_ = None
         if LIVE:
             okm, m = mcap.read()
-            if okm: MATTE[:] = cv2.resize(m[..., 0], (AW, AH)).astype(np.float32) / 255
-    return cv2.cvtColor(_last[0], cv2.COLOR_BGR2RGB).astype(np.float32)
+            if okm: m_ = cv2.resize(m[..., 0], (AW, AH)).astype(np.float32) / 255; MATTE[:] = m_
+        _FC[_last[1]] = (fr, m_)
+    for k_ in [k_ for k_ in _FC if k_ < upto - 2]: del _FC[k_]
+def anchor_src(i_voice):
+    pos = max(0.0, i_voice / FPS * AF); want = int(pos); fr_ = pos - want
+    _anchor_read(want + (1 if SMOOTH else 0))
+    f0, m0 = _FC.get(min(want, _last[1]), (_last[0], None)); _AMIX[0] = None
+    cur = cv2.cvtColor(f0, cv2.COLOR_BGR2RGB).astype(np.float32)
+    nxt = _FC.get(want + 1)
+    if SMOOTH and nxt is not None and 0.001 < fr_ < 0.999:
+        # 25 fps presenter shown at 30 fps: output frames between two source frames are their blend (no repeated-frame judder)
+        cur = cv2.addWeighted(cur, 1 - fr_, cv2.cvtColor(nxt[0], cv2.COLOR_BGR2RGB).astype(np.float32), fr_, 0)
+        if LIVE and m0 is not None and nxt[1] is not None: _AMIX[0] = (1 - fr_) * m0 + fr_ * nxt[1]
+    elif LIVE and m0 is not None: _AMIX[0] = m0
+    return cur
 
 # ---------------- static overlays ----------------
 def text_w(d, t, f): return d.textlength(t, font=f)
@@ -434,7 +449,7 @@ if V3:
     fx = Image.new('RGBA', (PW, PH), (0, 0, 0, 0)); d = ImageDraw.Draw(fx)
     for y_ in range(210): d.line([(0, y_), (PW, y_)], fill=(0, 0, 0, int(120 * (1 - y_ / 210) ** 1.5)))
     for y_ in range(150): d.line([(0, PH - 1 - y_), (PW, PH - 1 - y_)], fill=(0, 0, 0, int(120 * (1 - y_ / 150))))
-    tile(d, PW - 20 - 69, 20 + 69, 138, 7); d.text((PW - 26, PH - 40), J.get('handle', '@at_this_time_kalavad'), font=LAT(28, 'Bold'), fill=WHITE, stroke_width=3, stroke_fill=(0, 0, 0, 200), anchor='rm')
+    tile(d, PW - 20 - 69, 20 + 69, 138, 7)   # the handle scrolls in the ticker (broadcast style)
     # name strip under the AI reporter (canvas coordinates, sits on the frame's bottom edge)
     ns = Image.new('RGBA', (W, 80), (0, 0, 0, 0)); dn = ImageDraw.Draw(ns); nf = BAL(30); nt = 'AI રિપોર્ટર'; sf = LAT(20, 'Black'); st = 'AT THIS TIME KALAVAD'
     wn = max(dn.textlength(nt, font=nf), dn.textlength(st, font=sf)) + 48
@@ -456,21 +471,177 @@ if V3:
             a = ease(e(a0, a1))
             if a > 0:
                 lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); ImageDraw.Draw(lay).text((W / 2, y_ + (1 - a) * 40), txt, font=f, fill=col + (int(255 * a),), anchor='ma'); im = Image.alpha_composite(im, lay)
-        return np.asarray(im.convert('RGB'), np.float32)
+        a = ease(e(1.9, 2.4))
+        if a > 0:
+            lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); dl_ = ImageDraw.Draw(lay); ct = f'{NS} મુખ્ય સમાચાર'; cf_ = BAL(56); cw_ = dl_.textlength(ct, font=cf_)
+            x0 = (W - cw_) / 2 - 40 + (1 - a) * 300; dl_.rounded_rectangle((x0, 1290, x0 + cw_ + 80, 1380), 45, fill=(18, 62, 168, int(255 * a)))
+            dl_.text((x0 + 40 + cw_ / 2, 1335), ct, font=cf_, fill=(255, 255, 255, int(255 * a)), anchor='mm'); im = Image.alpha_composite(im, lay)
+        arr = np.asarray(im.convert('RGB'), np.float32)
+        q = tb / 0.6
+        if q < 1:   # opening band sweep (yellow / blue / white)
+            for c_, dl in (((255, 214, 10), 0), ((18, 62, 168), .15), ((255, 255, 255), .3)):
+                qq = min(1, max(0, (q - dl) / .7)); x = int(-400 + qq * (W + 1400)); w2 = int(500 * (1 - qq))
+                if w2 > 2: cv2.fillPoly(arr, [np.array([[x - w2, 0], [x, 0], [x - 300, H], [x - 300 - w2, H]], np.int32)], c_)
+        return arr
+    # ================= broadcast layer (shots, wipe, lower third, ticker, rundown) =================
+    BLUE = (18, 62, 168); DBLUE = (10, 28, 86)
+    SHOT = float(J.get('shot_sec', 4.0)); SWITCH = float(J.get('switch_lead', 0.35)); WIPE = float(J.get('wipe_sec', 0.7))
+    _mc = cv2.VideoCapture(A['matte_video']) if LIVE else None
+    _ok, _m0 = _mc.read() if LIVE else (False, None)
+    _a = (_m0[..., 0] > 128) if _ok else (MATTE > 0.5)
+    _xs = np.where(_a.any(0))[0]; _ys = np.where(_a.any(1))[0]
+    AR_W = int(AX + (_xs.max() if len(_xs) else AW * 0.6) * SC - PX + 16)   # anchor's right edge, window coords: overlays start here
+    AT_W = int(FB - ah + (_ys.min() if len(_ys) else 0) * SC - PY)           # anchor's head top, window coords
+    AR_W = max(200, min(AR_W, PW // 2)); AT_W = max(300, AT_W)
+    def window_state2(tsec):
+        cur = 0
+        for j, s in enumerate(TL):
+            if tsec >= OFF + s['start'] - (SWITCH if j else 99): cur = j
+        s = TL[cur]; vs = OFF + s['start'] - (SWITCH if cur else 0) if cur else 0.0
+        end = OFF + TL[cur + 1]['start'] - SWITCH if cur + 1 < len(TL) else total
+        st = 'g' if s['name'] == 'greet' else 'o' if s['name'] == 'outro' else int(s['name'][1:]) - 1
+        return st, tsec - vs, max(0.1, end - vs)
+    _BL = {}
+    def _fill(im, key):
+        if key not in _BL:
+            ih, iw = im.shape[:2]; s = max(PW / iw, PH / ih); c = cv2.resize(im, (int(iw * s) + 1, int(ih * s) + 1))
+            y0 = (c.shape[0] - PH) // 2; x0 = (c.shape[1] - PW) // 2; c = c[y0:y0 + PH, x0:x0 + PW]
+            _BL[key] = cv2.resize(cv2.GaussianBlur(cv2.resize(c, (PW // 8, PH // 8)), (0, 0), 4), (PW, PH)) * 0.5
+        return _BL[key]
+    MODES = ['push', 'pan_r', 'fit', 'detail', 'pan_l', 'pull']
+    XFD = float(J.get('shot_xfade', 0.4))   # cross-dissolve between shots inside a story (smooth style)
+    def shot_frame(k, tl, L):
+        cur = _shot_one(k, tl, L)
+        if not SMOOTH: return cur
+        n = max(1, int(round(L / SHOT))); d = L / n; idx = min(n - 1, max(0, int(tl / d)))
+        if idx >= n - 1: return cur
+        tb = (idx + 1) * d; a0 = tb - XFD / 2
+        if tl < a0 or tl >= tb + XFD / 2: return cur
+        p = _smoother((tl - a0) / XFD)
+        return cur * (1 - p) + _shot_one(k, tl, L, force=idx + 1) * p
+    def _shot_one(k, tl, L, force=None):
+        n = max(1, int(round(L / SHOT))); d = L / n; idx = min(n - 1, max(0, int(tl / d))); u = min(1, max(0, (tl - idx * d) / d))
+        if force is not None: idx = min(n - 1, force); u = min(1.25, max(-0.25, (tl - idx * d) / d))
+        ims = PH_ALL[k]; j = idx % len(ims); im = ims[j]; mode = MODES[(idx + 2 * k) % len(MODES)]
+        if len(ims) == 1 and mode == 'fit' and idx == 0: mode = 'push'
+        ih, iw = im.shape[:2]; e = u * 0.85 + 0.15 * (0.5 - 0.5 * math.cos(math.pi * u))
+        if SMOOTH: e = 0.35 * max(0.0, u) + 0.65 * _smoother(u)   # eased start/stop of every push, pan and pull
+        if mode == 'fit':
+            s = min(PW / iw, PH / ih) * (1.0 + 0.06 * e); x0 = (PW - iw * s) / 2; y0 = (PH - ih * s) / 2
+            M = np.array([[s, 0, x0], [0, s, y0]], np.float32)
+            fg = cv2.warpAffine(im, M, (PW, PH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+            mk = cv2.warpAffine(np.ones((ih, iw), np.float32), M, (PW, PH))[..., None]
+            return fg * mk + _fill(im, (k, j)) * (1 - mk)
+        z, fx, fy = {'push': (1.02 + 0.14 * e, .5, .45), 'pull': (1.24 - 0.18 * e, .5, .5), 'pan_r': (1.22, .12 + .76 * e, .45),
+                     'pan_l': (1.22, .88 - .76 * e, .45), 'detail': (1.22 + 0.08 * e, .5, .28)}[mode]
+        base = max(PW / iw, PH / ih); s = base * z; cw, ch = PW / s, PH / s; x0 = (iw - cw) * fx; y0 = (ih - ch) * fy
+        M = np.array([[s, 0, -x0 * s], [0, s, -y0 * s]], np.float32)
+        return cv2.warpAffine(im, M, (PW, PH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    _ti = Image.new('RGBA', (240, 240), (0, 0, 0, 0)); tile(ImageDraw.Draw(_ti), 120, 120, 200, 8); WTILE = np.asarray(_ti, np.float32)
+    def wipe(wl, q):   # broadcast wipe: yellow / red / blue / white slanted bands sweep across, logo flash at the cover point
+        sl = 260
+        for c_, dl in ((YELLOW, 0.0), (RED, 0.08), (BLUE, 0.16), (WHITE, 0.24)):
+            qq = min(1, max(0, (q - dl) / 0.76)); qe = qq * qq * (3 - 2 * qq)
+            lead = -sl + qe * (PW + 2 * sl + 900); trail = lead - 900 * min(1, 2.2 * min(qe, 1 - qe) + 0.15) if qe < 1 else PW + sl
+            trail = lead - (900 if 0.05 < qe < 0.6 else 900 * max(0.0, (1 - qe) / 0.4) if qe >= 0.6 else 900 * qe / 0.05)
+            pts = np.array([[trail + sl, 0], [lead + sl, 0], [lead, PH], [trail, PH]], np.int32)
+            m = np.zeros((PH, PW), np.uint8); cv2.fillPoly(m, [pts], 1); wl[m > 0] = c_
+        if 0.38 < q < 0.68:
+            a = min(1, (q - 0.38) / 0.08, (0.68 - q) / 0.08); over(wl, WTILE, PW // 2 - 120, PH // 2 - 120 - 60, a)
+    def lower_third(k):
+        s = stories[k]; w_ = PW - AR_W - 16; im = Image.new('RGBA', (w_, 168), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        hf = 40; text = s['headline']
+        while True:
+            f = GU('Bold', hf); words = text.split(); lines = ['']
+            for x in words:
+                tt = (lines[-1] + ' ' + x).strip()
+                if d.textlength(tt, font=f) <= w_ - 44: lines[-1] = tt
+                else: lines.append(x)
+            if len(lines) <= 2 or hf <= 28: break
+            hf -= 2
+        lines = lines[:2]; bh = 22 + len(lines) * int(hf * 1.32)
+        d.rectangle((0, 0, w_, bh), fill=BLUE + (240,)); d.rectangle((0, 0, 10, bh), fill=RED)
+        for j, l in enumerate(lines): d.text((26, 6 + j * int(hf * 1.32)), l, font=f, fill=WHITE)
+        sub = ' · '.join(x for x in (s.get('location'), s.get('date_gu')) if x)
+        sf = GU('Bold', 28); sw = d.textlength(sub, font=sf) + 44
+        d.rectangle((0, bh, min(w_, sw), bh + 44), fill=YELLOW + (255,)); d.text((22, bh + 3), sub, font=sf, fill=(92, 7, 12))
+        return np.asarray(im, np.float32)[:bh + 44]
+    LT = [lower_third(k) for k in range(NS)]
+    TKH = 56; TKF = GU('SemiBold', 32); _lab = 'તાજા સમાચાર'
+    def ticker_strip(items):
+        items = [x for x in items if x] + [J.get('handle', '@at_this_time_kalavad')]
+        wds = [_M.textlength(x, font=TKF) + 70 for x in items]; tw = int(sum(wds)) + 1
+        im = Image.new('RGBA', (tw * 2 + PW, TKH), (255, 255, 255, 250)); d = ImageDraw.Draw(im)
+        for o in range(0, tw * 2 + PW, tw):
+            x = o
+            for t_, w2 in zip(items, wds):
+                d.text((x, 8), t_, font=TKF, fill=INK); d.ellipse((x + w2 - 42, TKH / 2 - 7, x + w2 - 28, TKH / 2 + 7), fill=RED); x += w2
+        return np.asarray(im, np.float32), tw
+    TK = {k: ticker_strip([x for x in J['ticker'] if x != stories[k]['headline']] or J['ticker']) for k in range(NS)}
+    TK['g'] = TK['o'] = ticker_strip(J['ticker'])
+    _lb = Image.new('RGBA', (AR_W + 220, TKH), DBLUE + (255,)); _d = ImageDraw.Draw(_lb); _lf = GU('Bold', 30)
+    _d.polygon([(AR_W, 0), (AR_W + 200, 0), (AR_W + 220, TKH // 2), (AR_W + 200, TKH), (AR_W, TKH)], fill=YELLOW); _d.text((AR_W + 14, 9), _lab, font=_lf, fill=(92, 7, 12))
+    TLAB = np.asarray(_lb, np.float32)
+    def ticker(wl, key, tsec):
+        strip, tw = TK[key]; off = int(max(0, tsec - BUMP) * 110) % tw; x0 = AR_W + 220
+        over(wl, strip[:, off:off + PW - x0], x0, PH - TKH); over(wl, TLAB, 0, PH - TKH)
+    def _row(n, text, w_):
+        im = Image.new('RGBA', (w_, 112), (0, 0, 0, 0)); d = ImageDraw.Draw(im); f = GU('Bold', 34)
+        words = text.split(); lines = ['']
+        for x in words:
+            tt = (lines[-1] + ' ' + x).strip()
+            if d.textlength(tt, font=f) <= w_ - 110: lines[-1] = tt
+            else: lines.append(x)
+        d.rounded_rectangle((0, 0, w_, 100), 14, fill=BLUE + (235,)); d.rounded_rectangle((0, 0, 76, 100), 14, fill=YELLOW)
+        d.text((38, 50), str(n), font=LAT(48, 'Black'), fill=(92, 7, 12), anchor='mm')
+        for j, l in enumerate(lines[:2]): d.text((94, 6 + j * 44 + (22 if len(lines) == 1 else 0)), l, font=f, fill=WHITE)
+        return np.asarray(im, np.float32)
+    RUNDOWN = []
+    for k_, s_ in enumerate(stories):
+        kk, hh = (s_.get('kicker') or '', s_.get('hook') or '') if s_.get('hook') else split_headline(s_['headline'])
+        RUNDOWN.append(_row(k_ + 1, (kk + ' ' + hh).strip(), PW - AR_W - 30))
+    RBASE = np.clip(BG3C[PY:PY + PH, PX:PX + PW] * 0.5, 0, 255).astype(np.float32)
+    _cb = Image.new('RGBA', (AR_W, 260), (0, 0, 0, 0)); _d = ImageDraw.Draw(_cb)
+    _d.ellipse((AR_W // 2 - 80, 0, AR_W // 2 + 80, 160), fill=YELLOW); _d.text((AR_W // 2, 80), str(NS), font=LAT(104, 'Black'), fill=(92, 7, 12), anchor='mm')
+    _d.text((AR_W // 2, 178), 'મુખ્ય', font=BAL(44), fill=WHITE, anchor='ma'); _d.text((AR_W // 2, 224), 'સમાચાર', font=BAL(40), fill=YELLOW, anchor='ma')
+    COUNT = np.asarray(_cb, np.float32)
+    def rundown(tl):   # greeting: headline rundown, rows slide in one by one
+        wl = RBASE.copy(); ease = lambda x: 1 - (1 - min(1, max(0, x))) ** 3
+        a = ease((tl - 0.1) / 0.4); over(wl, COUNT, 0, 200 + int((1 - a) * 80), a)
+        rh = min(118, (PH - TKH - 40 - 200) // max(1, NS))
+        for j, r_ in enumerate(RUNDOWN):
+            p = ease((tl - 0.4 - 0.45 * j) / 0.4)
+            if p > 0: over(wl, r_[:min(r_.shape[0], rh)], AR_W + 14 + int((1 - p) * (PW - AR_W)), 200 + j * rh, p)
+        return wl
+    def outro_card(tl):
+        p = 1 - (1 - min(1, max(0, tl / 0.5))) ** 3; wl = RBASE * (1 - p) + CARD3_O * p
+        if p < 1: wl = np.roll(wl, int((1 - p) * 60), axis=0)
+        return wl
+
+    _HS = [None, None, -9.0]   # header state, previous state, change time
     def frame_v3(i, tsec):
         if tsec < BUMP - 0.45: return bumper3(i)
-        fr = BG3.copy(); state, u, sstart = window_state(tsec)
-        wl = (CARD3_G if state == 'g' else CARD3_O if state == 'o' else ken_burns(state, u) * SCRIM).copy()
-        for ss in story_starts + [OFF + TL[-1]['start']]:   # diagonal wipe between stories (window-local)
-            q = (tsec - (ss - 0.45)) / 0.5
-            if 0 <= q <= 1:
-                x = int(-500 + q * (PW + 900)); pts = np.array([[x, 0], [x + 260, 0], [x + 60, PH], [x - 200, PH]], np.int32)
-                m = np.zeros((PH, PW), np.uint8); cv2.fillPoly(m, [pts], 1); wl[m > 0] = RED
-                m2 = np.zeros((PH, PW), np.uint8); cv2.fillPoly(m2, [pts + np.array([[-60, 0]] * 4, np.int32)], 1); wl[(m2 > 0) & (m == 0)] = WHITE
+        fr = BG3.copy(); state, tl, L = window_state2(tsec)
+        wl = rundown(tl) if state == 'g' else outro_card(tl) if state == 'o' else shot_frame(state, tl, L) * SCRIM
         a = FX3[..., 3:4] / 255; wl = wl * (1 - a) + FX3[..., :3] * a
+        if isinstance(state, int):   # slide-in lower third (headline block + place/date sub-line), right of the anchor
+            lt = LT[state]; pin = min(1, max(0, (tl - 0.55) / 0.4)); pout = min(1, max(0, (tl - (L - 0.8)) / 0.35))
+            p = (1 - (1 - pin) ** 3) * (1 - pout ** 2)
+            if SMOOTH: p = _smoother(pin) * (1 - _smoother(pout))
+            if p > 0: over(wl, lt, AR_W + 8 + int((1 - p) * (PW - AR_W)), PH - TKH - 10 - lt.shape[0])
+        ticker(wl, state, tsec)
+        for ss in story_starts + [OFF + TL[-1]['start']]:   # broadcast wipe at every story break (sting plays here)
+            q = (tsec - (ss - WIPE)) / WIPE
+            if 0 <= q <= 1: wipe(wl, q)
         for a_, b_, tx in CH:
-            if a_ <= tsec < b_: ci, nl = caption(tx); over(wl, ci, 20, 22); break
-        iv = int((tsec - OFF) * FPS); src = blink(anchor_src(max(0, iv)).copy(), blink_amt(tsec)); img, mat = head_motion(src, MATTE, tsec, iv)
+            if a_ <= tsec < b_:
+                ci, nl = caption(tx)
+                if SMOOTH:   # short eased fade + rise in, fade out (no hard pop between caption chunks)
+                    fin = _smoother((tsec - a_) / 0.16); fout = _smoother((b_ - tsec) / 0.10)
+                    over(wl, ci, 20, 22 + int(round((1 - fin) * 10)), min(fin, fout))
+                else: over(wl, ci, 20, 22)
+                break
+        iv = int((tsec - OFF) * FPS); src = blink(anchor_src(max(0, iv)).copy(), blink_amt(tsec)); img, mat = head_motion(src, _AMIX[0] if (SMOOTH and LIVE and _AMIX[0] is not None) else MATTE, tsec, iv)
         br = 1 if BOXED else 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2); aw2, ah2 = int(aw * br), int(ah * br)
         img = cv2.resize(img, (aw2, ah2), interpolation=cv2.INTER_AREA); mat = cv2.resize(mat, (aw2, ah2))[..., None]
         fr[PY:PY + PH, PX:PX + PW] = fr[PY:PY + PH, PX:PX + PW] * (1 - RMASK) + wl * RMASK
@@ -485,7 +656,14 @@ if V3:
             paste_mat(fr[:FB], np.zeros_like(img), sh_, AX - (aw2 - aw) // 2 + 10, FB - ah2 + 6)
             paste_mat(fr[:FB], img, mat, AX - (aw2 - aw) // 2, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
         if not J.get('lift_cards'): over(fr, NAME, 0, FB - 80 + 6)   # v4/v5 cut-out reporter: no name strip, only the KALAVAD laptop logo
-        over(fr, HDR[state], 0, HY0)
+        if SMOOTH:
+            hs = _HS
+            if hs[0] != state: hs[1], hs[0], hs[2] = hs[0], state, tsec
+            hp = _smoother((tsec - hs[2]) / 0.35)
+            if hs[1] is not None and hp < 1:
+                over(fr, HDR[hs[1]], 0, HY0 - int(round(hp * 14)), 1 - hp); over(fr, HDR[state], 0, HY0 + int(round((1 - hp) * 18)), hp)
+            else: over(fr, HDR[state], 0, HY0)
+        else: over(fr, HDR[state], 0, HY0)
         if tsec < BUMP: w_ = (tsec - (BUMP - 0.45)) / 0.45; fr = bumper3(i) * (1 - w_) + fr * w_
         return fr
 

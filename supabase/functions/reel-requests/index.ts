@@ -1,8 +1,10 @@
 // reel-requests: pipeline side of "Make reel from selected posts" (admin -> public.reel_requests).
 // Auth: header `x-sync-secret`, checked (constant time) against the SHA-256 in private.sync_secret (same secret as pipeline-sync).
-// Actions:  claim  -> oldest queued request becomes 'dispatched'; returns {id, story_ids (in the chosen order), title}
-//           status -> {id, status: rendering|ready|failed, progress?, run_url?, url?, poster?, tag?, duration?, error?}
-//                     'ready' also upserts public.reels so the reel shows in the admin + portal lists.
+// Actions:  claim          -> oldest queued request becomes 'dispatched'; returns {id, story_ids (in the chosen order), title, post_ids, mandi_endcard, custom_script}
+//           sign_upload    -> {tag, file: 'reel.mp4'|'poster.jpg'} -> returns signed Supabase Storage upload URL + public video/mp4 URL
+//           mirror_release -> {tag, request_id?, caption?, script?} -> copies GitHub Release reel.mp4 + poster.jpg into Supabase Storage reels/<tag>/ and updates DB URLs
+//           status         -> {id, status: rendering|ready|failed, progress?, run_url?, url?, poster?, tag?, duration?, caption?, script?, error?}
+//                             'ready' also upserts public.reels so the reel shows in the admin + portal lists.
 // Nothing secret is logged or returned.
 import postgres from 'npm:postgres@3.4.5';
 
@@ -15,6 +17,9 @@ async function sha256(s: string) {
 function same(a: string, b: string) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
 const str = (x: unknown, n: number) => (x == null || x === '' ? null : String(x).slice(0, n));
 const httpsUrl = (x: unknown) => { const s = str(x, 500); return s && /^https:\/\//.test(s) ? s : null; };
+const SUPA_URL = (Deno.env.get('SUPABASE_URL') || 'https://ieuvqiuzqyqfiiayafqo.supabase.co').replace(/\/+$/, '');
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+const REPO = 'dippaun/at-this-time-news';
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -40,8 +45,71 @@ Deno.serve(async (req) => {
         )
         update public.reel_requests q set status = 'dispatched', story_ids = s.story_ids, claimed_at = now(), updated_at = now(), progress = 'starting renderer'
         from s where q.id = s.id
-        returning q.id, q.story_ids, q.title, q.post_ids, q.mandi_endcard`;
+        returning q.id, q.story_ids, q.title, q.post_ids, q.mandi_endcard, q.custom_script`;
       return json({ request: rows[0] || null });
+    }
+
+    if (body.action === 'get_script') {
+      const id = Number(body.id);
+      if (!id) return json({ error: 'bad id' }, 400);
+      const [q] = await sql`select custom_script from public.reel_requests where id = ${id}`;
+      return json({ ok: true, custom_script: q?.custom_script || '' });
+    }
+
+    if (body.action === 'sign_upload') {
+      const tag = String(body.tag || '').trim();
+      const file = String(body.file || '').trim();
+      if (!/^[a-zA-Z0-9._-]{4,80}$/.test(tag) || !['reel.mp4', 'poster.jpg'].includes(file)) return json({ error: 'bad tag or file' }, 400);
+      if (!SERVICE_KEY) return json({ error: 'missing service key' }, 500);
+      const path = `${tag}/${file}`;
+      const r = await fetch(`${SUPA_URL}/storage/v1/object/upload/sign/reels/${path}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY, 'x-upsert': 'true', 'content-type': 'application/json' },
+        body: '{}',
+      });
+      if (!r.ok) return json({ error: 'sign failed', status: r.status, detail: (await r.text()).slice(0, 200) }, 502);
+      const j = await r.json();
+      const signed = String(j.url || '');
+      return json({
+        ok: true,
+        signed_url: signed.startsWith('http') ? signed : `${SUPA_URL}/storage/v1${signed}`,
+        public_url: `${SUPA_URL}/storage/v1/object/public/reels/${path}`,
+      });
+    }
+
+    if (body.action === 'mirror_release') {
+      const tag = String(body.tag || '').trim();
+      if (!/^[a-zA-Z0-9._-]{4,80}$/.test(tag)) return json({ error: 'bad tag' }, 400);
+      if (!SERVICE_KEY) return json({ error: 'missing service key' }, 500);
+      const base = `https://github.com/${REPO}/releases/download/${tag}`;
+      const putFile = async (file: string, ct: string) => {
+        const src = await fetch(`${base}/${file}`, { redirect: 'follow' });
+        if (!src.ok) throw new Error(`fetch ${file} HTTP ${src.status}`);
+        const buf = await src.arrayBuffer();
+        const up = await fetch(`${SUPA_URL}/storage/v1/object/reels/${tag}/${file}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY, 'content-type': ct, 'x-upsert': 'true', 'cache-control': 'public, max-age=31536000' },
+          body: buf,
+        });
+        if (!up.ok) throw new Error(`upload ${file} HTTP ${up.status}: ${(await up.text()).slice(0, 150)}`);
+        return `${SUPA_URL}/storage/v1/object/public/reels/${tag}/${file}`;
+      };
+      const mp4Url = await putFile('reel.mp4', 'video/mp4');
+      let posterUrl: string | null = null;
+      try { posterUrl = await putFile('poster.jpg', 'image/jpeg'); } catch { /* optional */ }
+      const cap = str(body.caption, 4000);
+      const scr = str(body.script, 8000);
+      const reqId = Number(body.request_id || 0);
+      if (reqId > 0) {
+        await sql`update public.reel_requests set url = ${mp4Url}, poster = coalesce(${posterUrl}, poster),
+          caption = coalesce(${cap}, caption), script = coalesce(${scr}, script), updated_at = now() where id = ${reqId}`;
+      } else {
+        await sql`update public.reel_requests set url = ${mp4Url}, poster = coalesce(${posterUrl}, poster),
+          caption = coalesce(${cap}, caption), script = coalesce(${scr}, script), updated_at = now() where tag = ${tag}`;
+      }
+      await sql`update public.reels set url = ${mp4Url}, poster = coalesce(${posterUrl}, poster),
+        caption = coalesce(${cap}, caption), script = coalesce(${scr}, script), synced_at = now() where tag = ${tag}`;
+      return json({ ok: true, url: mp4Url, poster: posterUrl });
     }
 
     if (body.action === 'status') {
@@ -53,15 +121,17 @@ Deno.serve(async (req) => {
         update public.reel_requests set status = ${st}, progress = ${str(body.progress, 200)},
           run_url = coalesce(${httpsUrl(body.run_url)}, run_url), url = coalesce(${httpsUrl(body.url)}, url), poster = coalesce(${httpsUrl(body.poster)}, poster),
           tag = coalesce(${str(body.tag, 80)}, tag), duration = coalesce(${body.duration == null ? null : Number(body.duration)}, duration),
+          caption = coalesce(${str(body.caption, 4000)}, caption), script = coalesce(${str(body.script, 8000)}, script),
           error = ${st === 'failed' ? str(body.error, 300) : null}, updated_at = now(), done_at = ${done ? sql`now()` : null}
         where id = ${id} and status <> 'cancelled' and (${st} <> 'dispatched' or status in ('queued', 'dispatched'))   -- never step back from rendering
-        returning id, title, story_ids, url, poster, tag`;
+        returning id, title, story_ids, url, poster, tag, caption, script`;
       if (!q) return json({ error: 'not found' }, 404);
       if (st === 'ready' && q.url && q.tag) {
-        await sql`insert into public.reels (tag, url, poster, title, story_ids, created_at, synced_at)
-                  select tag, url, poster, coalesce(nullif(title, ''), 'કાલાવડ સમાચાર બુલેટિન'), to_jsonb(coalesce(story_ids, '{}')), now(), now()
+        await sql`insert into public.reels (tag, url, poster, title, story_ids, caption, script, created_at, synced_at)
+                  select tag, url, poster, coalesce(nullif(title, ''), 'કાલાવડ સમાચાર બુલેટિન'), to_jsonb(coalesce(story_ids, '{}')), caption, script, now(), now()
                   from public.reel_requests where id = ${id}
-                  on conflict (tag) do update set url = excluded.url, poster = excluded.poster, title = excluded.title, story_ids = excluded.story_ids, synced_at = now()`;
+                  on conflict (tag) do update set url = excluded.url, poster = excluded.poster, title = excluded.title, story_ids = excluded.story_ids,
+                    caption = coalesce(excluded.caption, public.reels.caption), script = coalesce(excluded.script, public.reels.script), synced_at = now()`;
       }
       return json({ ok: true });
     }

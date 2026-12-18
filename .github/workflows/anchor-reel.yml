@@ -18,12 +18,28 @@ on:
       request_id: { description: 'Admin reel request id (public.reel_requests): exact stories in the chosen order; status is reported back', required: false, default: '' }
       title: { description: 'Release title (admin reel requests)', required: false, default: '' }
       mandi_endcard: { description: "'1' = append the animated mandi (APMC) rates end card (real rates only; skipped when none)", required: false, default: '1' }
+      mirror_tag: { description: 'Optional: backfill an existing GitHub Release tag into Supabase Storage reels/ bucket (skips rendering)', required: false, default: '' }
 permissions: { contents: write }   # publishes the MP4 as a GitHub Release when `tag` is given
 # Admin reel requests get their own group (one per request): they start at once instead of waiting behind - or, while pending,
 # cancelling - the daily bulletin render.
 concurrency: { group: "anchor-reel${{ inputs.request_id != '' && format('-req{0}', inputs.request_id) || '' }}", cancel-in-progress: false }
 jobs:
+  mirror:
+    if: inputs.mirror_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
+      REQ_URL: https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-requests
+      MIRROR_TAG: ${{ inputs.mirror_tag }}
+      REQ_ID: ${{ inputs.request_id }}
+    steps:
+      - name: Mirror GitHub Release MP4 + poster to Supabase Storage (video/mp4)
+        run: |
+          jq -nc --arg t "$MIRROR_TAG" --arg id "$REQ_ID" '{action:"mirror_release", tag:$t} + (if $id != "" then {request_id:($id|tonumber)} else {} end)' \
+            | curl -fsS -m 120 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
   reel:
+    if: inputs.mirror_tag == ''
     runs-on: ubuntu-latest
     timeout-minutes: 180   # an 8-story admin request with the v2 reporter needs ~2 h on a 4-core runner
     env:
@@ -39,6 +55,7 @@ jobs:
       # Voice: auto = ElevenLabs (Kanika - Confident News Anchor, eleven_v3, Gujarati) while the Starter month has characters left; otherwise / on
       # any error edge-tts gu-IN-DhwaniNeural, one call per part, rate +22%, +8Hz. Repo variable TTS_PROVIDER=edge|elevenlabs|gemini forces one.
       TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'auto' }}
+
       EDGE_RATE: '+22%'
       EDGE_PITCH: '+8Hz'
       ANCHOR_FLOW: ${{ vars.REEL_ANCHOR_FLOW || '1' }}   # news-anchor cadence (transitions, per-line prosody, pauses); 0 = old flat read
@@ -87,6 +104,10 @@ jobs:
           COUNT: ${{ inputs.count }}
         run: |
           PY=tools/anchor-reel/venv/bin/python; MR=tools/anchor-reel/make_reel.py; mkdir -p out
+          if [ -n "$REQ_ID" ] && [ -n "$KALAVAD_SYNC_SECRET" ]; then
+            cs=$(jq -nc --arg id "$REQ_ID" '{action:"get_script", id:($id|tonumber)}' | curl -s -m 20 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- | jq -r '.custom_script // ""' 2>/dev/null || true)
+            if [ -n "$cs" ]; then printf '%s' "$cs" > out/custom-script.txt; export CUSTOM_SCRIPT_FILE=out/custom-script.txt; echo "loaded editor custom script"; fi
+          fi
           if [ -z "$STORY_ID" ]; then   # bulletin: explicit ids, or auto-pick the day's top stories
             set -o pipefail; "$PY" "$MR" --bulletin --stories "$STORIES" --count "${COUNT:-5}" --out "out/reel.mp4" --stills 1,8,20 2>&1 | tee out/reel-log.txt
             echo "bulletin=1" >> "$GITHUB_OUTPUT"
@@ -154,14 +175,42 @@ jobs:
         if: failure() && inputs.tag != ''
         env: { TAG: '${{ inputs.tag }}' }
         run: node scripts/ad-reel.mjs confirm "$TAG" fail
-      - name: Report request status (ready)
-        if: inputs.request_id != '' && inputs.tag != ''
-        env: { TAG: '${{ inputs.tag }}' }
+      - name: Upload reel.mp4 + poster.jpg to Supabase Storage (video/mp4 for iOS inline playback)
+        id: supa_upload
+        if: inputs.tag != '' && env.KALAVAD_SYNC_SECRET != ''
+        env: { TAG: ${{ inputs.tag }} }
         run: |
-          base="${{ github.server_url }}/${{ github.repository }}/releases/download/$TAG"
+          upload_one() {
+            local file="$1" ct="$2"
+            [ -s "out/$file" ] || return 1
+            local res signed pub
+            res=$(jq -nc --arg t "$TAG" --arg f "$file" '{action:"sign_upload", tag:$t, file:$f}' | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @-)
+            signed=$(printf '%s' "$res" | jq -r '.signed_url // empty' 2>/dev/null)
+            pub=$(printf '%s' "$res" | jq -r '.public_url // empty' 2>/dev/null)
+            [ -n "$signed" ] || return 1
+            curl -fsS -m 180 -X PUT "$signed" -H "Content-Type: $ct" -H "x-upsert: true" -H "Cache-Control: public, max-age=31536000" --data-binary "@out/$file" >/dev/null
+            printf '%s' "$pub"
+          }
+          mp4_url=$(upload_one reel.mp4 video/mp4 || true)
+          poster_url=$(upload_one poster.jpg image/jpeg || true)
+          echo "mp4_url=$mp4_url" >> "$GITHUB_OUTPUT"
+          echo "poster_url=$poster_url" >> "$GITHUB_OUTPUT"
+          echo "Supabase Storage upload: mp4=${mp4_url:-fallback} poster=${poster_url:-fallback}"
+      - name: Report request status (ready)
+        if: inputs.request_id != ''
+        env:
+          TAG: ${{ inputs.tag }}
+          SUPA_MP4: ${{ steps.supa_upload.outputs.mp4_url }}
+          SUPA_POSTER: ${{ steps.supa_upload.outputs.poster_url }}
+        run: |
+          base="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          u="${SUPA_MP4:-$base/reel.mp4}"
+          p="${SUPA_POSTER:-$base/poster.jpg}"
           dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/reel.mp4 || echo 0)
-          jq -nc --arg id "$REQ_ID" --arg u "$base/reel.mp4" --arg p "$base/poster.jpg" --arg t "$TAG" --arg d "$dur" --arg run "$RUN_URL" \
-            '{action:"status", id:($id|tonumber), status:"ready", progress:"done", url:$u, poster:$p, tag:$t, duration:($d|tonumber), run_url:$run}' \
+          cap=$(cat out/caption.txt 2>/dev/null || true)
+          scr=$(cat out/script.txt 2>/dev/null || true)
+          jq -nc --arg id "$REQ_ID" --arg u "$u" --arg p "$p" --arg t "$TAG" --arg d "$dur" --arg run "$RUN_URL" --arg cap "$cap" --arg scr "$scr" \
+            '{action:"status", id:($id|tonumber), status:"ready", progress:"done", url:$u, poster:$p, tag:$t, duration:($d|tonumber), run_url:$run, caption:$cap, script:$scr}' \
             | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
       - name: Report request status (failed)
         if: failure() && inputs.request_id != ''
