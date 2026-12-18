@@ -292,7 +292,7 @@ function drawDyn(p, n, band, photoUrl) {
   const job = dynQueue(async () => {
     const m = await import(/* @vite-ignore */ PF_URL);
     const blob = n === 1
-      ? await m.composeAtm({ photo: photoUrl ? await loadImg(photoUrl, true) : null, headline: p.headline, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle })
+      ? await m.composeAtm({ photo: photoUrl ? await loadPhotoSafe(photoUrl) : null, headline: p.headline, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle })
       : await m.composeAtmDetail({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, tag: p.keyword, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle });
     return URL.createObjectURL(blob);
   });
@@ -305,6 +305,12 @@ async function paintDyn(img) {
   const n = Number(img.dataset.dyn), ph = dynPhoto(p, img), tag = band + '|' + (img.dataset.photo ?? '') + '|' + (img.dataset.hl || '');
   if (img.dataset.painted === tag) return; img.dataset.painting = tag;
   try {
+    // Slide 1 with no photo URL in the DB (e.g. a stock photo baked into the server poster by Atur): show the saved poster itself
+    // instead of redrawing the red branded slate. A saved browser-composed Slide 1 (slideBlobUrls) wins.
+    if (n === 1 && !ph && img.dataset.photo === undefined && !img.dataset.hl) {
+      const saved = slideBlobUrls.get(p.id) || (p.frame_url && /^https?:/.test(p.frame_url) ? p.frame_url : null);
+      if (saved && await loads(saved)) { if (img.isConnected && img.dataset.painting === tag) { img.src = saved; img.dataset.painted = tag; img.classList.remove('broken'); } return; }
+    }
     const u = await drawDyn(img.dataset.hl ? { ...p, headline: img.dataset.hl } : p, n, band || null, ph);
     if (img.isConnected && img.dataset.painting === tag) { img.src = u; img.dataset.painted = tag; img.classList.remove('broken'); }
   } catch (e) { console.warn('dynamic slide', p.id, n, e?.message || e); }
@@ -359,6 +365,20 @@ function posterDate(p) {
   return x.day + '/' + x.month + '/' + x.year + ' ' + GU_DAYS[['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(x.weekday)];
 }
 const loadImg = (u, cors) => new Promise((res) => { const im = new Image(); if (cors) im.crossOrigin = 'anonymous'; im.onload = () => res(im.naturalWidth > 0 ? im : null); im.onerror = () => res(null); im.src = u; setTimeout(() => res(null), 20000); });
+/** CORS-safe photo loader for <canvas> compositing: fetch the bytes (Supabase Storage / post-media send ACAO *) and decode a same-origin
+ *  blob: URL, so the canvas is never tainted. Falls back to <img crossorigin>, then (no CORS at all) to a plain <img> that is only usable if not drawn. */
+const photoBlobUrls = new Map();
+async function loadPhotoSafe(u) {
+  if (!u) return null;
+  if (/^(blob:|data:)/.test(u)) return loadImg(u, false);
+  if (photoBlobUrls.has(u)) { const im = await loadImg(photoBlobUrls.get(u), false); if (im) return im; photoBlobUrls.delete(u); }
+  try {
+    const r = await fetch(u, { mode: 'cors', credentials: 'omit', cache: 'force-cache' });
+    if (r.ok) { const b = await r.blob(); if (b.size > 500) { const bu = URL.createObjectURL(b); const im = await loadImg(bu, false); if (im) { photoBlobUrls.set(u, bu); return im; } URL.revokeObjectURL(bu); } }
+  } catch { /* CORS or network: try crossorigin <img> */ }
+  return loadImg(u, true);
+}
+const slideBlobUrls = new Map();   // post id -> object URL of the Slide 1 this browser just composed + saved (shown until reload)
 const reframed = new Map();
 async function baseFor(p, hint) {
   if (hint) return loadImg(hint);
@@ -370,7 +390,7 @@ function reframe(p, photoUrl, baseHint) {
   const key = p.id + '|' + photoUrl; if (reframed.has(key)) return reframed.get(key);
   const job = (async () => {
     try {
-      const [base, photo] = await Promise.all([baseFor(p, baseHint), loadImg(photoUrl, true)]); if (!photo) return null;
+      const [base, photo] = await Promise.all([baseFor(p, baseHint), loadPhotoSafe(photoUrl)]); if (!photo) return null;
       const m = await import(/* @vite-ignore */ PF_URL);
       if (m.composeAtm && p.story?.kalavad !== false) {   // Kalavad: rebuild the AT THIS TIME MEDIA poster with the new photo + the post's promotion band
         const band = await promo().state(p.id).then((s) => promo().bandOf(s)).catch(() => null);
@@ -806,11 +826,28 @@ async function openPost(id) {
     e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
     const upd = { headline: fd.headline.trim(), summary: fd.summary.trim(), caption: fd.caption, hashtags: fd.hashtags.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)) };
     const { data, error } = await sb.from('posts').update(upd).eq('id', id).select('id'); if (error) return toast(error.message, 'err'); if (!data?.length) return toast(t('editorNeeded'), 'err');
+    try {
+      const pend = previewPhotos.get(id)?.();
+      if (pend) { await sb.from('posts').update({ media_override: { url: pend, kind: 'image', source: 'ai' } }).eq('id', id); if (S.curPost?.story) S.curPost.media_override = { url: pend, kind: 'image', source: 'ai' }; }
+      Object.assign(S.curPost, upd);
+      await saveSlide1(id, pend || currentSlidePhoto(id), upd.headline);
+    } catch (e) { console.warn('slide 1 save on save', e); }
     toast('✓ ' + t('pendingSync')); closeModal(); afterChange();
   });
   $$('[data-anyway]', $('#pf')).forEach((b) => b.addEventListener('click', async () => { if (await val().approveAnyway(id, p)) { closeModal(); afterChange(); } }));
   $$('[data-st]', $('#pf')).forEach((b) => b.addEventListener('click', () => modalStatus(b.dataset.st)));
-  $$('[data-job]').forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('jobs').insert({ kind: b.dataset.job, post_id: id }); if (error) return toast(error.message, 'err'); toast('✓ ' + t('queued')); openPost(id); }));
+  $$('[data-job]').forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('jobs').insert({ kind: b.dataset.job, post_id: id }); if (error) return toast(error.message, 'err');
+    if (b.dataset.job === 'regenerate_frame') {
+      try {
+        const pend = previewPhotos.get(id)?.();
+        const hl = $('textarea[name=headline]')?.value.trim() || undefined;
+        if (pend) { await sb.from('posts').update({ media_override: { url: pend, kind: 'image', source: 'ai' } }).eq('id', id); S.curPost.media_override = { url: pend, kind: 'image', source: 'ai' }; }
+        const saved = await saveSlide1(id, pend || currentSlidePhoto(id), hl);
+        toast('✓ સ્લાઇડ 1 ફરી બની અને સેવ થઈ');
+      } catch (e) { toast('✓ ' + t('queued')); }
+      openPost(id); return;
+    }
+    toast('✓ ' + t('queued')); openPost(id); }));
   $('[data-ig]')?.addEventListener('click', () => toast(lang === 'gu' ? 'ડેમો: 2 સ્લાઇડનો કેરોસેલ તૈયાર (① ફોટો પોસ્ટર ② વિગતવાર સમાચાર). Instagram પબ્લિશિંગ હજુ જોડાયેલું નથી — ફ્રેમ ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Demo: 2-slide carousel ready (① photo poster ② detailed story). Instagram publishing is not connected yet — download the frames and post them.', 'info'));
 }
 
@@ -926,11 +963,39 @@ async function putMedia(path, blob, type) {
   const { error } = await sb.storage.from('post-media').upload(path, blob, { contentType: type, upsert: false }); if (error) throw error;
   return sb.storage.from('post-media').getPublicUrl(path).data.publicUrl;
 }
+/** Compose Slide 1 in the browser with the given photo and save it as the post's stored poster (posts.frame_url via RPC admin_save_slide1,
+ *  because editors cannot UPDATE frame_url directly). The composed JPEG is shown at once in the editor + cards. */
+async function composeSlide1Blob(id, photoUrl, headline) {
+  const p = { ...(POSTS.get(id) || {}), ...(S.curPost?.id === id ? S.curPost : {}) };
+  const m = await import(/* @vite-ignore */ PF_URL);
+  const photo = photoUrl ? await loadPhotoSafe(photoUrl) : null;
+  if (photoUrl && !photo) throw new Error('photo could not be loaded');
+  const band = await promo().state(id).then((s) => promo().bandOf(s)).catch(() => null);
+  return m.composeAtm({ photo, headline: headline || p.headline, location: p.location || p.story?.place || 'કાલાવડ', publishedAt: p.story?.published_at || p.created_at, bandUrl: band, handle: KALAVAD_BRAND.handle });
+}
+async function saveSlide1(id, photoUrl, headline) {
+  const known = POSTS.get(id) || (S.curPost?.id === id ? S.curPost : null);
+  if (!photoUrl && known?.frame_url) return known.frame_url;   // photo only baked into the saved poster: never overwrite it with the red slate
+  const blob = await composeSlide1Blob(id, photoUrl, headline);
+  const url = await putMedia(`slides/${id}-s1-${Date.now().toString(36)}.jpg`, blob, 'image/jpeg');
+  const { error } = await sb.rpc('admin_save_slide1', { p_post_id: id, p_frame_url: url });
+  if (error) throw error;
+  const bu = URL.createObjectURL(blob); slideBlobUrls.set(id, bu);
+  const cur = POSTS.get(id); if (cur) cur.frame_url = url; if (S.curPost?.id === id) S.curPost.frame_url = url;
+  return url;
+}
+const currentSlidePhoto = (id) => { const p = { ...(POSTS.get(id) || {}), ...(S.curPost?.id === id ? S.curPost : {}) }; return overridePhoto(p) || p.story?.image_url || null; };
+function showSlide1(id, src) {
+  $$(`#modal .trk img[data-dyn="1"][data-post="${id}"], .pcard[data-id="${id}"] img[data-dyn="1"], .dm[data-id="${id}"] img[data-dyn="1"]`).forEach((im) => { im.src = src; im.dataset.painted = 'saved'; });
+}
+const previewPhotos = new Map();   // post id -> getter of the AI photo currently previewed (not yet 'used')
 function bindMedia(id, p) {
   const box = $('#mbox'); if (!box) return; const st = $('#m-s'), pv = $('#m-prev'); let busy = false, variant = 0, timer = null;
+  previewPhotos.set(id, () => previewUrl); let previewUrl = null;
   const say = (html, cls = '') => { st.hidden = !html; st.className = `ai-s ${cls}`; st.innerHTML = html; };
   const lock = (on) => { busy = on; $$('button, input', box).forEach((x) => (x.disabled = on)); box.classList.toggle('busy', on); };
   const slide1 = async (url) => { const c = $('#car'); const img = $('.trk img', c);
+    $$('.pcard[data-id="' + id + '"] img[data-dyn="1"], .dm[data-id="' + id + '"] img[data-dyn="1"]').forEach((im) => { const pp = POSTS.get(id); if (pp && S.curPost?.id === id) Object.assign(pp, S.curPost); void repaint(im, { photo: url || '' }); });
     if (img?.dataset.dyn) { POSTS.set(id, { ...p, ...S.curPost }); await repaint(img, { photo: url || (p.story?.image_url || '') }); const tr0 = $('.trk', c); if (tr0) tr0.style.transform = 'translateX(0)'; return; }   // url = the new photo, framed into the poster; null = back to the current poster
     if (img && url) { POSTS.set(id, { ...p, ...S.curPost }); img.loading = 'eager'; img.dataset.reframe = url; img.dataset.post = String(id); delete img.dataset.rfBusy; img.classList.remove('broken'); hydrateReframes(c); }
     else if (img) { img.removeAttribute('data-reframe'); delete img.dataset.recovered; delete img.dataset.rfBusy; img.src = p.frame_url || PENDING_FRAME; img.classList.remove('broken'); } const tr = $('.trk', c); if (tr) tr.style.transform = 'translateX(0)'; $$('.dots i', c).forEach((d, j) => d.classList.toggle('on', j === 0)); c?.classList.remove('replaced'); void c?.offsetWidth; c?.classList.add('replaced'); };
@@ -939,7 +1004,11 @@ function bindMedia(id, p) {
     const { data, error } = await sb.from('posts').update({ media_override: mo }).eq('id', id).select('id, media_override, media_applied, admin_version, admin_synced_version');
     if (error) throw error; if (!data?.length) throw new Error(t('editorNeeded'));
     Object.assign(S.curPost, data[0]);
-    await slide1(mo ? (mo.kind === 'video' ? mo.poster || null : mo.url) : null);
+    const ph = mo ? (mo.kind === 'video' ? mo.poster || null : mo.url) : null;
+    slideBlobUrls.delete(id);
+    await slide1(ph);
+    try { const saved = await saveSlide1(id, ph || (S.curPost.story?.image_url || null)); showSlide1(id, slideBlobUrls.get(id)); say(`${mediaState(S.curPost) || ''}<span>${esc(msg)} · સ્લાઇડ 1 સેવ થઈ</span>`, 'ok'); }
+    catch (e) { console.warn('slide 1 save', e); }
     say(`${mediaState(S.curPost) || `<span class="chip st-draft">⏳ ${esc(t('pendingSync'))}</span>`}<span>${esc(msg)}</span>`, 'ok');
     toast('✓ ' + msg, 'ok', { label: t('undo'), fn: async () => { const r = await sb.from('posts').update({ media_override: before }).eq('id', id).select('id'); if (!r.error) { toast('↺', 'info'); openPost(id); } } });
     if (!$('#m-orig') && mo) $('.ai-b', box).insertAdjacentHTML('beforeend', `<button type="button" class="btn sm" id="m-orig">${ic('refresh')} ${esc(t('mOrig'))}</button>`), bindOrig();
@@ -981,9 +1050,11 @@ function bindMedia(id, p) {
         <p class="m-prompt mut">${esc(j.prompt || '')}</p>
         <div class="ai-b"><button type="button" class="btn sm ok" data-m="use">${ic('check')} ${esc(t('mUse'))}</button><button type="button" class="btn sm" data-m="again">${ic('refresh')} ${esc(t('mAgain'))}</button><button type="button" class="btn sm" data-m="keep">${ic('x')} ${esc(t('mKeep'))}</button></div>`;
       lock(false);
-      $('[data-m=use]', pv).addEventListener('click', async () => { lock(true); try { await save({ url: j.url, kind: 'image', source: 'ai', prompt: String(j.prompt || '').slice(0, 300) }, t('mSaved')); pv.hidden = true; pv.innerHTML = ''; } catch (e) { fail(e); } finally { lock(false); } });
+      previewUrl = j.url;
+      try { await slide1(j.url); } catch (e) { console.warn('slide 1 preview', e); }
+      $('[data-m=use]', pv).addEventListener('click', async () => { lock(true); try { previewUrl = null; await save({ url: j.url, kind: 'image', source: 'ai', prompt: String(j.prompt || '').slice(0, 300) }, t('mSaved')); pv.hidden = true; pv.innerHTML = ''; } catch (e) { fail(e); } finally { lock(false); } });
       $('[data-m=again]', pv).addEventListener('click', remake);
-      $('[data-m=keep]', pv).addEventListener('click', () => { pv.hidden = true; pv.innerHTML = ''; });
+      $('[data-m=keep]', pv).addEventListener('click', () => { pv.hidden = true; pv.innerHTML = ''; previewUrl = null; const back = overridePhoto(S.curPost) || S.curPost.story?.image_url || null; if (back) slide1(back); else { const im = $('#car .trk img'); if (im) { delete im.dataset.photo; delete im.dataset.painted; void paintDyn(im); } } });
     } catch (e) { clearInterval(timer); pv.hidden = true; pv.innerHTML = ''; fail(e); lock(false); }
   };
   $('#m-ai').addEventListener('click', remake);

@@ -139,3 +139,24 @@ export function sanitizePublicGujarati(text) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/** Store a resolved photo (article / stock bytes) in the public, CORS-enabled 'post-media' bucket so the Kalavad Admin
+ *  browser can draw it into Slide 1 (stories.image_url). Returns the public URL, or null. */
+export async function uploadPhotoBytes(bytes, slug, dryRun = false) {
+  if (!bytes || !bytes.length) return null;
+  const isPng = bytes[0] === 0x89 && bytes[1] === 0x50;
+  let jpg = bytes;
+  if (!isPng || true) {
+    try { jpg = pngToJpgBuffer(bytes, 2); } catch { jpg = bytes; }
+  }
+  const path = `atur/${slug}-photo.jpg`;
+  if (dryRun) return `dry-run://post-media/${path}`;
+  const up = await callAturBridge({
+    op: 'upload_storage',
+    bucket: 'post-media',
+    path,
+    content_type: 'image/jpeg',
+    bytes_b64: jpg.toString('base64'),
+  });
+  return up.public_url;
+}

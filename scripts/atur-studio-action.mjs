@@ -16,6 +16,7 @@ import { createRequire } from 'module';
 import {
   callAturBridge,
   renderAndUploadPosters,
+  uploadPhotoBytes,
   sanitizePublicGujarati,
 } from './atur-bridge-client.mjs';
 import { renderPosterTemplate, renderPosterDetail } from '../lib/poster-template.mjs';
@@ -147,12 +148,14 @@ async function main() {
       publishedAt: pubAt,
       photoBytes: resolved?.bytes || null,
     });
+    // Store the photo itself too (CORS-enabled post-media URL) so the admin's live Slide 1 draws it.
+    const photoUrl = resolved?.bytes ? await uploadPhotoBytes(resolved.bytes, slug).catch(() => null) : null;
     const upd = await callAturBridge({
       op: 'update_post',
       post_id: POST_ID,
       frame_url: posters.frame_url,
       slides: [posters.slide2_url],
-      story_image_url: PHOTO_URL || undefined,
+      story_image_url: photoUrl || PHOTO_URL || undefined,
     });
     const summaryNote = `Photo updated (${resolved ? resolved.via : 'branded-frame'}) -> ${posters.frame_url}`;
     if (REQUEST_ID) await callAturBridge({ op: 'update_request', request_id: REQUEST_ID, status: 'done', result_note: summaryNote }).catch(() => {});
@@ -174,9 +177,11 @@ async function main() {
       publishedAt: pubAt,
       photoBytes: resolved?.bytes || null,
     });
+    const photoUrl = resolved?.bytes && !post.story_image_url ? await uploadPhotoBytes(resolved.bytes, slug).catch(() => null) : null;
     const upd = await callAturBridge({
       op: 'update_post',
       post_id: POST_ID,
+      story_image_url: photoUrl || undefined,
       headline: newHeadline,
       summary: newSummary,
       caption: newCaption,

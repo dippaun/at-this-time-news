@@ -17,6 +17,7 @@ import { XMLParser } from 'fast-xml-parser';
 import {
   callAturBridge,
   renderAndUploadPosters,
+  uploadPhotoBytes,
   stripPublisherSuffix,
   sanitizePublicGujarati,
 } from './atur-bridge-client.mjs';
@@ -36,22 +37,32 @@ const argVal = (flag, def = null) => {
 const LIMIT = Math.max(1, Math.min(20, Number(argVal('--limit', '6')) || 6));
 const DRY_RUN = args.includes('--dry-run');
 const REQUEST_ID = argVal('--request-id', null);
+const DAYS_ARG = argVal('--days', null);
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
 const MAX_AGE_MS = 48 * 3600 * 1000;
 
-// Genuine live Gujarati news RSS feeds (Kalavad / Jamnagar / Rajkot / Saurashtra / Gujarat)
-const FEEDS = [
-  { name: 'Google News GU Kalavad', focus: 'local', place: 'કાલાવડ', priority: 100, url: 'https://news.google.com/rss/search?q=' + encodeURIComponent('કાલાવડ સમાચાર when:2d') + '&hl=gu&gl=IN&ceid=IN:gu' },
-  { name: 'Google News GU Jamnagar', focus: 'local', place: 'જામનગર', priority: 90, url: 'https://news.google.com/rss/search?q=' + encodeURIComponent('જામનગર સમાચાર when:2d') + '&hl=gu&gl=IN&ceid=IN:gu' },
-  { name: 'Google News GU Rajkot Saurashtra', focus: 'local', place: 'સૌરાષ્ટ્ર', priority: 80, url: 'https://news.google.com/rss/search?q=' + encodeURIComponent('રાજકોટ OR સૌરાષ્ટ્ર સમાચાર when:2d') + '&hl=gu&gl=IN&ceid=IN:gu' },
-  { name: 'Google News GU Market Yard Farmers', focus: 'agri', place: 'સૌરાષ્ટ્ર', priority: 75, url: 'https://news.google.com/rss/search?q=' + encodeURIComponent('સૌરાષ્ટ્ર ખેડૂત OR માર્કેટ યાર્ડ ભાવ when:2d') + '&hl=gu&gl=IN&ceid=IN:gu' },
-  { name: 'Google News GU Gujarat Latest', focus: 'state', place: 'ગુજરાત', priority: 70, url: 'https://news.google.com/rss/search?q=' + encodeURIComponent('ગુજરાત તાજા સમાચાર when:2d') + '&hl=gu&gl=IN&ceid=IN:gu' },
-  { name: 'Divya Bhaskar Gujarat', focus: 'state', place: 'ગુજરાત', priority: 85, url: 'https://www.divyabhaskar.co.in/rss-v1--category-1035.xml' },
-  { name: 'Divya Bhaskar Rajkot', focus: 'local', place: 'રાજકોટ', priority: 88, url: 'https://www.divyabhaskar.co.in/rss-v1--category-1037.xml' },
-  { name: 'Divya Bhaskar Jamnagar', focus: 'local', place: 'જામનગર', priority: 92, url: 'https://www.divyabhaskar.co.in/rss-v1--category-4587.xml' },
-  { name: 'TV9 Gujarati Gujarat', focus: 'state', place: 'ગુજરાત', priority: 75, url: 'https://www.tv9gujarati.com/gujarat/feed' },
-];
+// STRICTLY Kalavad taluka feeds (Kalavad town + taluka villages). Wider Jamnagar / Rajkot / Saurashtra / Gujarat feeds are NOT used.
+const gnews = (q, days) => 'https://news.google.com/rss/search?q=' + encodeURIComponent(q + ' when:' + days + 'd') + '&hl=gu&gl=IN&ceid=IN:gu';
+const KALAVAD_VILLAGES = [{"en": "Anandpar", "gu": "આણંદપર"}, {"en": "Arala", "gu": "અરલા"}, {"en": "Balambhadi", "gu": "બાલંભડી"}, {"en": "Bamangam", "gu": "બામણગામ"}, {"en": "Banga", "gu": "બાંગા"}, {"en": "Bava Khakhariya", "gu": "બાવા ખાખરિયા"}, {"en": "Bediya", "gu": "બેડિયા"}, {"en": "Beraja", "gu": "બેરાજા"}, {"en": "Bhagat Khijadiya", "gu": "ભગત ખીજડિયા"}, {"en": "Bhangda", "gu": "ભાંગડા"}, {"en": "Bhayu Khakhariya", "gu": "ભાયુ ખાખરિયા"}, {"en": "Bhimanugam", "gu": "ભીમાનુગામ"}, {"en": "Chhatar", "gu": "છતર"}, {"en": "Chela Bedi", "gu": "ચેલા બેડી"}, {"en": "Dangarvada", "gu": "ડાંગરવાડા"}, {"en": "Dhundhoraji", "gu": "ધુંધોરાજી"}, {"en": "Dudhala", "gu": "દુધાળા"}, {"en": "Dungrani Devaliya", "gu": "ડુંગરાણી દેવળિયા"}, {"en": "Fagas", "gu": "ફગાસ"}, {"en": "Galpadar", "gu": "ગાલપાદર"}, {"en": "Golaniya", "gu": "ગોલાણિયા"}, {"en": "Hansthal", "gu": "હંસથલ"}, {"en": "Haripar", "gu": "હરીપર"}, {"en": "Jalansar", "gu": "જલણસર"}, {"en": "Jamvali", "gu": "જામવાળી"}, {"en": "Jashapar", "gu": "જશાપર"}, {"en": "Jivapar", "gu": "જીવાપર"}, {"en": "Juvanpar", "gu": "જુવાનપર"}, {"en": "Kalmeghada", "gu": "કાલમેઘડા"}, {"en": "Khad Dhoraji", "gu": "ખડ ધોરાજી"}, {"en": "Khan Kotda", "gu": "ખાન કોટડા"}, {"en": "Khandhera", "gu": "ખંઢેરા"}, {"en": "Kharedi", "gu": "ખરેડી"}, {"en": "Khimani Sanosara", "gu": "ખીમાણી સણોસરા"}, {"en": "Kotha Bhadukiya", "gu": "કોઠા ભાડુકિયા"}, {"en": "Laloi", "gu": "લાલોઈ"}, {"en": "Machhalivad", "gu": "મચ્છલીવડ"}, {"en": "Machharda", "gu": "મચ્છરડા"}, {"en": "Makaji Meghpar", "gu": "મકાજી મેઘપર"}, {"en": "Makha Karod", "gu": "મખા કરોડ"}, {"en": "Makrani Sanosara", "gu": "મકરાણી સણોસરા"}, {"en": "Mevasa", "gu": "મેવાસા"}, {"en": "Moridad", "gu": "મોરીદડ"}, {"en": "Morvadi", "gu": "મોરવાડી"}, {"en": "Mota Bhadukiya", "gu": "મોટા ભાડુકિયા"}, {"en": "Mota Panchdevda", "gu": "મોટા પાંચદેવડા"}, {"en": "Mota Vadala", "gu": "મોટા વડાળા"}, {"en": "Moti Bhagedi", "gu": "મોટી ભગેડી"}, {"en": "Moti Matli", "gu": "મોટી માટલી"}, {"en": "Moti Nagajar", "gu": "મોટી નાગાજર"}, {"en": "Moti Vavdi", "gu": "મોટી વાવડી"}, {"en": "Mulila", "gu": "મુળીલા"}, {"en": "Nagpur", "gu": "નાગપુર"}, {"en": "Nana Badanpar", "gu": "નાના બાડાનપર"}, {"en": "Nana Panchdevda", "gu": "નાના પાંચદેવડા"}, {"en": "Nana Vadala", "gu": "નાના વડાળા"}, {"en": "Nani Bhagedi", "gu": "નાની ભગેડી"}, {"en": "Nani Bhalsan", "gu": "નાની ભલસાણ"}, {"en": "Nani Nagajar", "gu": "નાની નાગાજર"}, {"en": "Nani Vavdi", "gu": "નાની વાવડી"}, {"en": "Napaniya Khijadiya", "gu": "નપાણિયા ખીજડિયા"}, {"en": "Navagam", "gu": "નવાગામ"}, {"en": "Navania Khakhariya", "gu": "નવાનિયા ખાખરિયા"}, {"en": "Nikava", "gu": "નિકાવા"}, {"en": "Pata Meghpar", "gu": "પાટા મેઘપર"}, {"en": "Pithadiya", "gu": "પીઠડિયા"}, {"en": "Prabhuji Pipaliya", "gu": "પ્રભુજી પીપળિયા"}, {"en": "Rajda", "gu": "રાજડા"}, {"en": "Rajsthali", "gu": "રાજસ્થળી"}, {"en": "Rampar", "gu": "રામપર"}];
+// Village names that are also common places elsewhere (need a Kalavad / Jamnagar co-mention).
+const AMBIGUOUS_VILLAGES = new Set(['Nagpur', 'Navagam', 'Rampar', 'Banga', 'Rajda']);
+function feedsFor(days) {
+  const base = [
+    { name: 'Google News GU Kalavad', q: 'કાલાવડ', priority: 100 },
+    { name: 'Google News GU Kalavad taluka', q: 'કાલાવડ તાલુકા', priority: 100 },
+    { name: 'Google News GU Kalavad news', q: 'કાલાવડ સમાચાર', priority: 100 },
+    { name: 'Google News EN Kalavad', q: 'Kalavad', priority: 98 },
+    { name: 'Google News GU Kalavad APMC / police / nagarpalika', q: 'કાલાવડ યાર્ડ OR કાલાવડ પોલીસ OR કાલાવડ નગરપાલિકા', priority: 99 },
+  ];
+  const vill = KALAVAD_VILLAGES.filter((v) => !AMBIGUOUS_VILLAGES.has(v.en)).map((v) => '"' + v.gu + ' કાલાવડ" OR "' + v.gu + ' જામનગર"');
+  for (let i = 0; i < vill.length; i += 8) base.push({ name: 'Google News GU Kalavad villages ' + (i / 8 + 1), q: vill.slice(i, i + 8).join(' OR '), priority: 95 });
+  return [
+    ...base.map((f) => ({ name: f.name, focus: 'local', place: 'કાલાવડ', priority: f.priority, url: gnews(f.q, days) })),
+    // District feed only as a candidate pool: every item still has to pass the strict Kalavad-taluka check below.
+    { name: 'Divya Bhaskar Jamnagar', focus: 'local', place: 'જામનગર', priority: 90, url: 'https://www.divyabhaskar.co.in/rss-v1--category-4587.xml' },
+  ];
+}
 
 const JUNK_RE = /(રાશિફળ|ભવિષ્યફળ|જ્યોતિષ|horoscope|astrology|dream11|fantasy|satta|matka|lottery|viral video|reel viral|બોલિવૂડ|bollywood|bigg boss|અભિનેત્રી|અભિનેતા|સેક્સી|બિકીની|quiz|પઝલ)/i;
 const GU_RE = /[\u0A80-\u0AFF]/;
@@ -88,6 +99,35 @@ function detectPlace(text, fallback) {
   if (/ધ્રોલ|જોડિયા|જામજોધપુર|લાલપુર/i.test(s)) return 'જામનગર';
   if (/ગોંડલ|જેતપુર|મોરબી|જૂનાગઢ|પોરબંદર|અમરેલી|ભાવનગર|સૌરાષ્ટ્ર/i.test(s)) return 'સૌરાષ્ટ્ર';
   return fallback || 'ગુજરાત';
+}
+
+
+const KALAVAD_ALIAS = /(કાલાવડ|કાલાવાડ|કલાવડ|(?<![a-z])kalavad(?![a-z])|(?<![a-z])kalawad(?![a-z]))/i;
+const ROAD_OR_STREET = /(જામનગર|રાજકોટ|ધોરાજી|jamnagar|rajkot)\s*[-–—]\s*(કાલાવડ|kalavad)\s*(રોડ|હાઇવે|હઈવે|highway|road|બાયપાસ)|(કાલાવડ|kalavad)\s*[-–—]\s*(જામનગર|રાજકોટ|jamnagar|rajkot)\s*(રોડ|હાઇવે|highway|road)|(કાલાવડ|કાલાવાડ|kalavad|kalawad)\s*(મે[ઈઇ]ન\s*|main\s*)?(રોડ|road|નાકા|naka|ચોકડી|chokdi|સર્કલ|circle)(?![a-z\u0A80-\u0AFF])/i;
+const CONTEXT = /કાલાવડ|કાલાવાડ|kalavad|kalawad|જામનગર|jamnagar/i;
+function villageHits(text) {
+  const t = String(text || '').toLowerCase();
+  const ctx = CONTEXT.test(t);
+  return KALAVAD_VILLAGES.filter((v) => {
+    const gu = v.gu.toLowerCase(), en = v.en.toLowerCase();
+    const hit = t.includes(gu) || new RegExp('(?<![a-z])' + en.replace(/\s+/g, '\\s+') + '(?![a-z])').test(t);
+    if (!hit) return false;
+    if (AMBIGUOUS_VILLAGES.has(v.en) && !ctx) return false;
+    return true;
+  });
+}
+/** Strict: the story must name Kalavad (not only as a road/street name) or a Kalavad taluka village. */
+function kalavadTalukaMatch(title, excerpt = '') {
+  const T = String(title || ''), E = String(excerpt || '');
+  const all = T + ' ' + E;
+  const vT = villageHits(T), vAll = villageHits(all);
+  const strip = (x) => x.replace(new RegExp(ROAD_OR_STREET.source, 'gi'), ' ');
+  const tClean = strip(T), aClean = strip(all);
+  if (KALAVAD_ALIAS.test(tClean)) return { ok: true, place: 'કાલાવડ', why: 'Kalavad in headline' };
+  if (vT.length) return { ok: true, place: vT[0].gu, why: 'village ' + vT[0].gu + ' in headline' };
+  if (KALAVAD_ALIAS.test(aClean)) return { ok: true, place: 'કાલાવડ', why: 'Kalavad in excerpt' };
+  if (vAll.length) return { ok: true, place: vAll[0].gu, why: 'village ' + vAll[0].gu + ' in excerpt' };
+  return { ok: false, place: '', why: ROAD_OR_STREET.test(all) ? 'Kalavad only in a road/street name' : 'not Kalavad taluka' };
 }
 
 function detectCategory(text, focus) {
@@ -184,14 +224,23 @@ async function main() {
   const seenTitles = existingStories.map((s) => String(s.title || ''));
 
   // 2. Fetch all feeds in parallel
-  const allBatches = await Promise.all(FEEDS.map(fetchFeed));
-  const rawAll = allBatches.flat();
+  const windows = DAYS_ARG ? [Number(DAYS_ARG)] : [2, 7, 14, 30];
+  let rawAll = [];
+  let usedDays = windows[0];
+  for (const d of windows) {
+    usedDays = d;
+    const allBatches = await Promise.all(feedsFor(d).map(fetchFeed));
+    rawAll = allBatches.flat();
+    const fresh = rawAll.filter((it) => now - it.publishedMs <= d * 86400 * 1000 && kalavadTalukaMatch(it.title, it.excerpt).ok);
+    if (fresh.length >= LIMIT || d === windows[windows.length - 1]) break;
+  }
 
   // 3. Filter genuine, fresh (<=48h), Gujarati, non-junk, non-duplicate
   const filtered = [];
   for (const it of rawAll) {
     const age = now - it.publishedMs;
-    if (age < -2 * 3600 * 1000 || age > MAX_AGE_MS) continue;
+    if (age < -2 * 3600 * 1000 || age > usedDays * 86400 * 1000) continue;
+    if (!kalavadTalukaMatch(it.title, it.excerpt).ok) continue;
     if (!GU_RE.test(it.title) || it.title.length < 18) continue;
     if (JUNK_RE.test(it.title)) continue;
     if (seenLinks.has(it.link)) continue;
@@ -210,12 +259,13 @@ async function main() {
     picked.push(it);
   }
 
-  console.log(`Fetched ${rawAll.length} raw items -> ${filtered.length} fresh Gujarati -> picked ${picked.length} newest (limit ${LIMIT})`);
+  console.log(`Fetched ${rawAll.length} raw items (window ${usedDays}d) -> ${filtered.length} fresh Kalavad-taluka Gujarati -> picked ${picked.length} newest (limit ${LIMIT})`);
 
   const inserted = [];
   for (let i = 0; i < picked.length; i++) {
     const it = picked[i];
-    const place = detectPlace(`${it.title} ${it.excerpt}`, it.feedPlace);
+    const km = kalavadTalukaMatch(it.title, it.excerpt);
+    const place = km.place || 'કાલાવડ';
     const { focus, category } = detectCategory(`${it.title} ${it.excerpt}`, it.feedFocus);
     const summary = it.excerpt && it.excerpt.length >= 25
       ? it.excerpt
@@ -236,6 +286,8 @@ async function main() {
     );
 
     const slug = `live-${Date.now()}-${i + 1}`;
+    // Persist the resolved photo itself (CORS-enabled post-media) so Kalavad Admin's live Slide 1 can draw it.
+    const photoUrl = resolved?.bytes ? await uploadPhotoBytes(resolved.bytes, slug, DRY_RUN).catch((e) => { console.warn('photo upload failed', e?.message); return null; }) : null;
     const posters = await renderAndUploadPosters({
       slug,
       headline: it.title,
@@ -247,7 +299,7 @@ async function main() {
     });
 
     const caption = buildCaption(it.title, summary, place);
-    const isKalavad = /કાલાવડ|જામનગર|રાજકોટ|સૌરાષ્ટ્ર/i.test(place) || true; // show in Kalavad Admin Drafts queue
+    const isKalavad = true; // every inserted story passed kalavadTalukaMatch()
 
     let dbRes = { story_id: null, post_id: null, duplicate: false };
     if (!DRY_RUN) {
@@ -259,7 +311,7 @@ async function main() {
           body: summary,
           link: it.link,
           publisher: it.publisher,
-          image_url: it.imageCandidates[0] || null,
+          image_url: photoUrl,
           published_at: it.publishedIso,
           tag: place,
           place,
@@ -297,6 +349,8 @@ async function main() {
       place,
       published_at: it.publishedIso,
       photo_via: resolved ? `${resolved.via} (${resolved.detail})` : 'branded-frame',
+      photo_url: photoUrl,
+      kalavad_match: km.why,
       frame_url: posters.frame_url,
       slide2_url: posters.slide2_url,
     };
