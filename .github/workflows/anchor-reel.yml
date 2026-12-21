@@ -46,7 +46,7 @@ jobs:
       WATERMARK_REQUIRE_OCR: "1"
       DATA_DIR: ${{ github.workspace }}/data
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      GEMINI_MODEL: gemini-3.5-flash-lite
+      GEMINI_MODEL: gemini-3.5-flash-lite   # valid GA id; bulletin.py also tries gemini-3.5-flash / flash-lite-latest
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
       ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'y2H4TwIU5I2L0JXOdBeX' }}
       EDGE_VOICE: ${{ inputs.edge_voice }}
@@ -60,7 +60,7 @@ jobs:
       EDGE_PITCH: '+8Hz'
       ANCHOR_FLOW: ${{ vars.REEL_ANCHOR_FLOW || '1' }}   # news-anchor cadence (transitions, per-line prosody, pauses); 0 = old flat read
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # primary script writer (Claude Sonnet); unset/failing = Gemini Paid Tier, then extractive
-      ANTHROPIC_MODEL: claude-sonnet-5-5
+      ANTHROPIC_MODEL: claude-sonnet-4-6   # working Messages API id; 5.5 is tried next without temperature (5.5 rejects sampling params)
       BULLETIN_EXACT: ${{ inputs.request_id != '' && '1' || '' }}   # admin selection: exactly these stories, in this order, no backfill
       KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}       # only for reporting request status (never printed)
       REQ_URL: https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-requests
@@ -91,6 +91,9 @@ jobs:
         with: { path: "data/media", key: 'media-none', restore-keys: 'media-' }
       - name: Restore DB from data branch
         run: mkdir -p data && git fetch -q --depth=1 origin data && git show FETCH_HEAD:app.db > data/app.db
+      - name: Hydrate live Supabase stories into local DB
+        if: inputs.request_id != ''
+        run: python3 tools/anchor-reel/hydrate_reel.py --request-id "$REQ_ID"
       - name: Report request status (voice + lip-sync)
         if: inputs.request_id != ''
         run: |
@@ -105,9 +108,13 @@ jobs:
         run: |
           PY=tools/anchor-reel/venv/bin/python; MR=tools/anchor-reel/make_reel.py; mkdir -p out
           if [ -n "$REQ_ID" ] && [ -n "$KALAVAD_SYNC_SECRET" ]; then
-            cs=$(jq -nc --arg id "$REQ_ID" '{action:"get_script", id:($id|tonumber)}' | curl -s -m 20 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- | jq -r '.custom_script // ""' 2>/dev/null || true)
-            if [ -n "$cs" ]; then printf '%s' "$cs" > out/custom-script.txt; export CUSTOM_SCRIPT_FILE=out/custom-script.txt; echo "loaded editor custom script"; fi
+            if [ ! -s out/custom-script.txt ]; then
+              cs=$(jq -nc --arg id "$REQ_ID" '{action:"get_script", id:($id|tonumber)}' | curl -s -m 20 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- | jq -r '.custom_script // ""' 2>/dev/null || true)
+              if [ -n "$cs" ]; then printf '%s' "$cs" > out/custom-script.txt; fi
+            fi
+            if [ -s out/custom-script.txt ]; then export CUSTOM_SCRIPT_FILE=out/custom-script.txt; echo "loaded editor custom script"; fi
           fi
+          export HYDRATE_REEL=0   # already hydrated above; make_reel.py still hydrates when run outside CI
           if [ -z "$STORY_ID" ]; then   # bulletin: explicit ids, or auto-pick the day's top stories
             set -o pipefail; "$PY" "$MR" --bulletin --stories "$STORIES" --count "${COUNT:-5}" --out "out/reel.mp4" --stills 1,8,20 2>&1 | tee out/reel-log.txt
             echo "bulletin=1" >> "$GITHUB_OUTPUT"

@@ -49,6 +49,7 @@ def from_db(sid):
     pages = os.environ.get('PAGES_URL', 'https://dippaun.github.io/at-this-time-news')
     if r['image_url'] and os.path.exists(media): photo = media
     elif r['image_url'] and r['image_url'].startswith('/api/media/'): photo = pages + '/media/' + os.path.basename(r['image_url'])
+    elif r['image_url'] and str(r['image_url']).startswith('http'): photo = r['image_url']
     else: photo = r['image_orig'] or ''
     return {'headline': r['headline'] or r['title'], 'summary': r['summary'] or r['description'] or '', 'link': r['link'],
             'photos': [photo] if photo else [], 'photo_kind': r['image_src'], 'location': (kws[0] if kws else 'ગુજરાત'),
@@ -58,6 +59,7 @@ def gemini_script(facts):
     key = os.environ.get('GEMINI_API_KEY')
     if not key: return None
     model = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
+    models = list(dict.fromkeys([model, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest']))
     prompt = f"""You write Gujarati TV news anchor scripts for AT THIS TIME KALAVAD (Kalavad/Jamnagar).
 Use ONLY the facts below. Do not add facts, names of accused/private persons, guesses or opinions.
 Never mention any newspaper, channel, website or 'reports say'.
@@ -70,15 +72,19 @@ Headline: {facts['headline']}
 Summary: {facts['summary']}
 Article: {facts.get('article','')[:4000]}"""
     body = {'contents': [{'parts': [{'text': prompt}]}], 'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.3}}
-    try:
-        req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', data=json.dumps(body).encode(),
-                                     headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
-        r = json.load(urllib.request.urlopen(req, timeout=90))
-        out = json.loads(r['candidates'][0]['content']['parts'][0]['text'])
-        if re.search(SOURCES, json.dumps(out, ensure_ascii=False), re.I): return None
-        return out
-    except Exception as e:
-        print('Gemini script failed, using extractive script:', str(e)[:160]); return None
+    last = None
+    for m in models:
+        try:
+            req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent', data=json.dumps(body).encode(),
+                                         headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+            r = json.load(urllib.request.urlopen(req, timeout=90))
+            out = json.loads(r['candidates'][0]['content']['parts'][0]['text'])
+            if re.search(SOURCES, json.dumps(out, ensure_ascii=False), re.I): return None
+            return out
+        except Exception as e:
+            last = e
+            print('Gemini script', m, 'failed:', str(e)[:160])
+    print('Gemini script failed, using extractive script:', str(last)[:160] if last else 'no model'); return None
 
 def fallback_script(f):
     summ = [s for s in tts.sentences(f['summary']) if not re.search(SOURCES, s, re.I)][:3]
@@ -96,6 +102,17 @@ def main():
     ap.add_argument('--count', type=int, default=5, help='with --bulletin and no --stories: how many top stories to auto-pick')
     a = ap.parse_args()
     if os.environ.get('ANCHOR_REEL', '1') in ('0', 'false', 'off'): sys.exit('ANCHOR_REEL is off')
+    req_id = os.environ.get('REQ_ID') or ''
+    if req_id and os.environ.get('KALAVAD_SYNC_SECRET') and os.environ.get('HYDRATE_REEL', '1') != '0':
+        try:
+            import hydrate_reel
+            bundle = hydrate_reel.fetch_bundle(int(req_id))
+            hydrate_reel.upsert_bundle(bundle)
+            hydrate_reel.write_custom_script(bundle, os.path.dirname(os.path.abspath(a.out)) or 'out')
+        except Exception as e:
+            print('hydrate from reel-requests failed:', str(e)[:200])
+            if os.environ.get('BULLETIN_EXACT') == '1':
+                raise
     if a.bulletin:
         import bulletin
         ids = [int(x) for x in re.split(r'[,\s]+', a.stories) if x.strip()]
@@ -111,11 +128,19 @@ def main():
     photos = []
     for k, p in enumerate(f.get('photos') or []):
         if p.startswith('http'):
-            dst = os.path.join(work, f'photo{k}.jpg'); urllib.request.urlretrieve(p, dst); p = dst
+            dst = os.path.join(work, f'photo{k}.jpg')
+            try: urllib.request.urlretrieve(p, dst); p = dst
+            except Exception as e: print('photo download failed', str(e)[:80]); continue
         photos.append(p)
     import wmcheck
-    photos = [p for p in photos if not wmcheck.watermarked(p)]   # watermarked / logo / overlay photos never go into a reel
-    if not photos: sys.exit('story has no usable photo (none, or all carry a watermark); anchor reel needs at least one clean real image')
+    photos = [p for p in photos if p and os.path.exists(p) and not wmcheck.watermarked(p)]   # watermarked / logo / overlay photos never go into a reel
+    if not photos:
+        try:
+            import bulletin
+            photos = [bulletin.branded_frame({'id': a.story_id or 0, 'title': f.get('headline') or '', 'headline': f.get('headline') or ''}, work)]
+            print('single-story reel using generated branded frame')
+        except Exception as e:
+            sys.exit('story has no usable photo (none, or all carry a watermark); branded fallback failed: ' + str(e)[:120])
     # script
     if a.script: s = {'script': open(a.script, encoding='utf8').read().strip(), 'headline': f.get('headline'), 'ticker': f.get('ticker') or []}
     else:
