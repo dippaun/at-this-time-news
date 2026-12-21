@@ -131,18 +131,27 @@ export function keywordFeed(wsId: number, key: string, limit = 60): Story[] {
 }
 
 // ---------- Kalavad edition ----------
-export type KStory = Story & { media: { images: string[]; videos: string[] }; section: string; villages: { en: string; gu: string }[]; yt: string; kplace: string; img_src: string };
+export type KStory = Story & { media: { images: string[]; videos: string[] }; section: string; villages: { en: string; gu: string }[]; yt: string; mp4: string; kplace: string; img_src: string };
 const YT = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/;
-/** Kalavad stories: tagged kalavad AND judged primary (kprimary=1), with a draft post and a verified image. Newest first. */
+const MP4 = /^https:\/\/.+\.mp4(\?|$)/i;
+const KALAVAD_IMG = `(${HAS_IMG} OR i.image_url LIKE 'https://%' OR i.media LIKE '%"videos"%')`;
+/** Kalavad stories: tagged kalavad AND judged primary (kprimary=1), with a draft post and a verified image or playable video. Newest first. */
 export function kalavadStories(wsId: number, limit = 200): KStory[] {
-  const rows = db().prepare(`SELECT x.*, i2.media, i2.kplace, i2.image_src FROM (${STORY_SELECT} WHERE i.ws_id=? AND i.tag='kalavad' AND i.kprimary=1 AND i.processed != 3 AND p.id IS NOT NULL AND ${HAS_IMG}) x
+  const rows = db().prepare(`SELECT x.*, i2.media, i2.kplace, i2.image_src FROM (${STORY_SELECT} WHERE i.ws_id=? AND i.tag='kalavad' AND i.kprimary=1 AND i.processed != 3 AND p.id IS NOT NULL AND ${KALAVAD_IMG}) x
     JOIN items i2 ON i2.id=x.id ORDER BY x.published_at DESC LIMIT ?`).all(wsId, limit) as any[];
   return rows.map((r) => {
     let media = { images: [] as string[], videos: [] as string[] };
     try { const m = JSON.parse(r.media || '{}'); media = { images: m.images || [], videos: m.videos || [] }; } catch { /* none */ }
     const sec = sectionOf(`${r.title} ${r.summary}`);
-    return { ...r, media, section: sec.section, villages: sec.villages, kplace: r.kplace || '', img_src: r.image_src || '', yt: r.link.match(YT)?.[1] || (media.videos.map((v) => v.match(YT)?.[1]).find(Boolean) as string) || '' } as KStory;
+    const yt = (r.link !== `kalavad-draft:${r.post_id}` ? r.link.match(YT)?.[1] : '') || (media.videos.map((v) => v.match(YT)?.[1]).find(Boolean) as string) || '';
+    const mp4 = media.videos.find((v) => MP4.test(v) || /\/storage\/v1\/object\/public\/.+\.mp4/i.test(v)) || '';
+    // Public Kalavad pages must not carry third-party publisher names, handles, or source permalinks.
+    return { ...r, publisher: '', link: yt ? `https://www.youtube.com/watch?v=${yt}` : '', media, section: sec.section, villages: sec.villages, kplace: r.kplace || '', img_src: r.image_src || '', yt, mp4 } as KStory;
   });
+}
+
+export function kalavadVideoStories(wsId: number, limit = 24): KStory[] {
+  return kalavadStories(wsId, 200).filter((s) => s.yt || s.mp4).slice(0, limit);
 }
 
 /** Photos + videos read from the original article (cached on the item). */

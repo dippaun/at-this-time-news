@@ -45,12 +45,22 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'pull') {
-      const posts = await sql`select id, status, headline, summary, caption, hashtags, media_override, validation, admin_version from public.posts where admin_version > admin_synced_version order by id limit 200`;
+      let posts;
+      try {
+        posts = await sql`select p.id, p.status, p.headline, p.summary, p.caption, p.hashtags, p.media_override, p.validation, p.admin_version,
+            p.video_url, p.video_kind, p.video_poster, p.location, p.story_id, p.keyword,
+            s.title as story_title, s.excerpt as story_excerpt, s.body as story_body, s.image_url as story_image, s.published_at as story_published_at,
+            s.place as story_place, s.link as story_link, s.kalavad as story_kalavad, s.video_url as story_video_url, s.video_kind as story_video_kind
+          from public.posts p left join public.stories s on s.id = p.story_id
+          where p.admin_version > p.admin_synced_version order by p.id limit 200`;
+      } catch {
+        posts = await sql`select id, status, headline, summary, caption, hashtags, media_override, validation, admin_version from public.posts where admin_version > admin_synced_version order by id limit 200`;
+      }
       const sources = await sql`select id, enabled, admin_version from public.sources where admin_version > admin_synced_version`;
       const keywords = await sql`select kind, parent, en, gu, origin from public.keywords where enabled order by id`;
       const settings = await sql`select key, value from public.app_settings`;
       const jobs = await sql`select j.id, j.kind, j.post_id, j.lead_id, case when j.lead_id is null then null else jsonb_build_object('id', l.id, 'type', l.type, 'title', l.title, 'summary', l.summary, 'village', l.village, 'place_name', l.place_name, 'source_url', l.source_url, 'maps_url', l.maps_url, 'published_at', l.published_at, 'lat', l.lat, 'lng', l.lng) end as lead,
-          case when j.social_item_id is null then null else jsonb_build_object('id', si.id, 'platform', si.platform, 'permalink', si.permalink, 'caption', si.caption, 'media_type', si.media_type, 'image_url', coalesce(si.stored_media_url, si.thumb_url, case when si.media_type = 'image' then si.media_url end), 'posted_at', si.posted_at) end as social
+          case when j.social_item_id is null then null else jsonb_build_object('id', si.id, 'platform', si.platform, 'permalink', si.permalink, 'caption', si.caption, 'media_type', si.media_type, 'image_url', coalesce(si.stored_media_url, si.thumb_url, case when si.media_type = 'image' then si.media_url end), 'video_url', coalesce(si.stored_video_url, case when si.platform = 'youtube' then si.permalink else si.media_url end), 'posted_at', si.posted_at) end as social
         from public.jobs j left join public.local_leads l on l.id = j.lead_id left join public.social_items si on si.id = j.social_item_id where j.status = 'queued' order by j.id limit 20`;
       return json({ posts, sources, keywords, settings, jobs });
     }

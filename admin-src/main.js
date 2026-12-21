@@ -271,6 +271,15 @@ const POSTS = new Map();   // id -> latest post row, so a slide that fails to lo
 const detailSlide = (p) => (p.slides || []).find((u) => /-s4\.jpg/.test(u)) || (p.frame_url ? p.frame_url.replace(/(-v\d+)\.jpg$/, '$1-s4.jpg') : null);
 /** The photo the poster should carry when the pipeline has not re-rendered it yet (a replaced photo), else null. */
 const overridePhoto = (p) => { const mo = p.media_override; if (!mo || !mo.url) return null; return mo.kind === 'video' ? mo.poster || null : mo.url; };
+function postVideoHtml(p) {
+  const url = p?.video_url || (p?.media_override?.kind === 'video' ? p.media_override.url : '');
+  if (!url) return '';
+  const yt = String(url).match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/);
+  const poster = p.video_poster || p.media_override?.poster || '';
+  const label = lang === 'gu' ? 'વિડિયો પ્રિવ્યૂ' : 'Video preview';
+  if (yt) return `<div class="pv-video"><div class="lbl">${label}</div><iframe src="https://www.youtube-nocookie.com/embed/${yt[1]}" title="video" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`;
+  return `<div class="pv-video"><div class="lbl">${label}</div><video controls playsinline preload="metadata" poster="${esc(poster)}" src="${esc(url)}"></video></div>`;
+}
 const mediaPending = (p) => { const mo = p.media_override; return !!(mo && mo.url && p.media_applied !== mo.at); };
 /** Slide 1 = the AT THIS TIME KALAVAD photo poster, slide 2 = the detail card: always exactly these 2 slides, never a raw photo.
  *  While a replaced photo is not in a deployed poster yet, slide 1 starts as the branded placeholder and is re-framed client-side
@@ -789,6 +798,7 @@ async function openPost(id) {
         <div class="carousel" id="car">${trk(p)}${fr.length > 1 ? `<span class="cnt" style="position:absolute;right:10px;top:10px;z-index:3;font-family:var(--mono);font-size:11px;background:rgba(6,7,11,.7);border-radius:999px;padding:3px 9px">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}</div>
         <div class="ig-a">${ic('heart')}${ic('chat')}${ic('send')}<span class="r">${ic('bookmark')}</span></div><div class="ig-cap gu" id="mcap"><b>${esc(String(handle).replace(/^@/, ''))}</b>${hashHtml(p.caption)}</div></div>
       ${fr.length > 1 ? `<div class="slides-legend">${esc(t('slidesLegend'))}</div>` : ''}
+      ${postVideoHtml(p)}
       ${ed && !/^mandi/.test(p.template || '') ? mediaPanel(p) : ''}
       ${promo().panel(p)}
       <div class="row center">${p.reel_frame_url ? `<a class="btn sm" href="${esc(p.reel_frame_url)}" target="_blank" rel="noopener">${ic('reels')} 9:16</a>` : ''}${p.story?.public_url ? `<a class="btn sm" href="${esc(p.story.public_url)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('publicPage'))}</a>` : ''}${p.story?.link ? `<a class="btn sm" href="${esc(p.story.link)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('source'))}</a>` : ''}</div></div>
