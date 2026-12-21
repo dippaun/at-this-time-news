@@ -29,6 +29,7 @@ const require = createRequire(path.join(root, 'package.json'));
 const jiti = require('jiti')(path.join(root, 'scripts', 'x.cjs'), { interopDefault: true });
 const { resolvePosterPhoto, stockPhotoQueries, usablePhoto } = jiti(path.join(root, 'lib', 'poster-photo.ts'));
 const { englishVisualQueries } = jiti(path.join(root, 'lib', 'photo-translate.ts'));
+const { indiaAnchorQuery } = jiti(path.join(root, 'lib', 'india-photo.ts'));
 
 const args = process.argv.slice(2);
 const argVal = (flag, def = null) => {
@@ -68,8 +69,8 @@ async function resolvePhotoForPost(post, customQuery, customUrl) {
   const log = [];
   if (customQuery) {
     const tq = await englishVisualQueries(customQuery, '').catch(() => null);
-    const queries = [...(tq?.queries || []), customQuery].filter(Boolean);
-    const hit = await stockPhotoQueries(queries, log, tq?.geo ?? true);
+    const queries = [...(tq?.queries || []), indiaAnchorQuery(customQuery)].filter(Boolean);
+    const hit = await stockPhotoQueries(queries, log, tq?.geo ?? false);
     if (hit) return hit;
   }
   const cands = [post.story_image_url].filter(Boolean);

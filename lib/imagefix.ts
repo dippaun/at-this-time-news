@@ -18,6 +18,7 @@ import { readArticle } from './article';
 import { generateImage, batchPrompts, isGenericPrompt, cleanContext } from './imagegen';
 import { photoGate, gateKindForSrc, gateCounters } from './photogate';
 import { SUBJECTS, storySubjects, commonsRelevance, colourTone, storyIsHistorical, archivalPhoto, imageBasisProblem } from './relevance';
+import { westernStockReject } from './india-photo';
 import { validateDrafts } from './validator';
 import { renderImageCard } from './render';
 
@@ -73,7 +74,7 @@ async function commonsForSubject(it: any, text: string, subj: (typeof SUBJECTS)[
     const ok = pages.filter((p) => {
       const ii = p.imageinfo?.[0]; if (!ii || ii.mime !== 'image/jpeg' || ii.width < 900 || ii.height < 520) return false;
       const lic = String(ii.extmetadata?.LicenseShortName?.value || ''); const title = String(p.title || '');
-      return GOOD_LIC.test(lic) && subj[2].test(title) && !BAD_TITLE.test(title) && !commonsRelevance(text, title) && !used.has(`commons: ${title}`);
+      return GOOD_LIC.test(lic) && subj[2].test(title) && !BAD_TITLE.test(title) && !westernStockReject(title) && !commonsRelevance(text, title) && !used.has(`commons: ${title}`);
     });
     if (!ok.length) return null;
     for (let k = 0; k < Math.min(8, ok.length); k++) {
@@ -108,7 +109,7 @@ async function headlineCard(it: any, wsId: number): Promise<boolean> {
 function storyPrompt(it: any, extra = ''): string {
   const head = noEmoji(it.headline || it.title);
   const body = cleanContext(it.body || it.description || extra).slice(0, 240);
-  return `Documentary news photograph of this exact Gujarat story: "${head}".${body ? ` Context: ${body}` : ''} Show the specific subject named in the headline (the crop, product, vehicle, building, place or event), authentic Saurashtra / Gujarat setting, natural daylight, people only from behind or far away. No text, signs, logos or generic street/field scene.`;
+  return `Photorealistic documentary news photograph of this exact rural Gujarat / Saurashtra, India story: "${head}".${body ? ` Context: ${body}` : ''} Show the specific subject named in the headline (the crop, product, Indian vehicle, Indian building, village place or event), authentic Saurashtra village setting, Indian farmers or villagers, Gujarat farmland, natural Indian daylight, people only from behind or far away. Forbidden: Western US or European architecture, American suburbs, Western police cars or ambulances, US road signs, English billboards, Fahrenheit, thermometers, temperature displays. No text, signs, logos, watermarks or generic street/field scene.`;
 }
 
 export type GuaranteeResult = { total: number; ok: number; fixedFast: number; ai: number; cards: number; generic: number; missingAfter: number; gateChecked?: number; gateRejected?: number; gateSwaps?: Record<string, number> };

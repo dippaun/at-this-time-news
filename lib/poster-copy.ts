@@ -40,7 +40,7 @@ export async function posterCopy(it: CopyInput): Promise<PosterCopy> {
 "headline": punchy Gujarati headline, max 85 characters, faithful to the facts, no emojis, no hashtags, no news-source names,
 "summary": ONE short Gujarati sentence (max 110 characters) with the key fact, no source names,
 "source": the original publisher name (internal metadata only),
-"image_keywords": 2-5 ENGLISH keywords describing a generic relevant background photo (e.g. "unseasonal rain farm field Gujarat"), no names of people.
+"image_keywords": 2-5 ENGLISH keywords for a relevant background photo that ALWAYS include Indian / rural Gujarat context (e.g. "unseasonal rain farm field Gujarat India", "Indian farmer cotton field"). NEVER generic "temperature" or "thermometer". No names of people.
 Use Gujarati script for category/headline/summary.
 
 Title: ${noEmoji(it.title)}
