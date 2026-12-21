@@ -41,7 +41,8 @@ def sh(cmd, **kw):
     return r.stdout + r.stderr
 
 def norm(s):
-    return re.sub(r'\s+', ' ', re.sub(r'[\u00ad\u200b-\u200d\ufeff]', '', html.unescape(s or ''))).strip()
+    from gujarati_text import sanitize_poster_text
+    return sanitize_poster_text(html.unescape(s or ''))
 
 def date_gu(d=None):
     d = d or datetime.datetime.now(IST); return f'{d.day} {MON[d.month - 1]} {d.year} · {DAY[d.weekday()]}'
@@ -349,7 +350,8 @@ def story_segment(r, kal, work):
     # On screen: the post's own (reviewed) headline first, so the reel matches what the editor selected; Gemini's only as fallback.
     head = norm(r['headline']) or norm(o.get('headline')) or norm(r['title'])
     if re.search(SOURCES, head, re.I) or re.search(r'(\.\.\.|…)$', head): head = norm(o.get('headline')) or norm(r['title'])
-    head = re.sub(r'\s*(\.\.\.|…)$', '', head)
+    from gujarati_text import sanitize_headline
+    head = sanitize_headline(head)
     photos = []
     urls = story_photos(r)
     if not urls: urls = remote_photos(r)   # CI: older /api/media files are pruned from Pages -> the article's own photos

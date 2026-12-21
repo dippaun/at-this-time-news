@@ -21,6 +21,7 @@ import {
   stripPublisherSuffix,
   sanitizePublicGujarati,
 } from './atur-bridge-client.mjs';
+import { sanitizeHeadline } from '../lib/gujarati-text.mjs';
 
 process.env.POSTER_MODE = 'template';
 
@@ -172,7 +173,7 @@ async function fetchFeed(feed) {
     for (const it of list) {
       if (!it) continue;
       const rawTitle = typeof it.title === 'object' ? (it.title['#text'] || '') : String(it.title || '');
-      const title = stripPublisherSuffix(sanitizePublicGujarati(rawTitle));
+      const title = sanitizeHeadline(stripPublisherSuffix(sanitizePublicGujarati(rawTitle)));
       const link = typeof it.link === 'object' ? (it.link['@_href'] || it.link['#text'] || '') : String(it.link || '');
       const pubRaw = it.pubDate || it.published || it.updated || '';
       const pubMs = Date.parse(String(pubRaw));

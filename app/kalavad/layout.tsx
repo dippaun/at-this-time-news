@@ -8,5 +8,10 @@ export const metadata: Metadata = {
 };
 
 export default function KalavadLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return (
+    <>
+      <style>{`:lang(gu), .gu { font-family: var(--font-gujarati), "Noto Sans", var(--font-geist-sans), sans-serif; }`}</style>
+      {children}
+    </>
+  );
 }

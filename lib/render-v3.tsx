@@ -15,6 +15,7 @@ import type { WorkspaceSettings } from './db';
 import type { FrameData } from './render';
 import { dateLine } from './render';
 import { splitHeadline } from './headline';
+import { sanitizeHeadline, sanitizePosterText, truncatePosterText } from './gujarati-text';
 // @ts-ignore plain ESM module shared with the admin live preview (admin-src/poster-frame.js)
 import { atmPostTree, atmDetailTree, atmDate, bandHeight } from './atm-layout.mjs';
 
@@ -234,8 +235,8 @@ function PhotoFrame({ g, children, photo }: { g: Geo; children?: any; photo?: st
 
 // ---------------------------------------------------------------- public API
 export function headerText(d: FrameData & { kicker?: string; hook?: string }) {
-  const k = (d.kicker || '').trim(), h = (d.hook || '').trim();
-  return h ? { kicker: k, hook: h } : splitHeadline(d.headline);
+  const k = sanitizeHeadline(d.kicker || ''), h = sanitizeHeadline(d.hook || '');
+  return h ? { kicker: k, hook: h } : splitHeadline(sanitizeHeadline(d.headline));
 }
 const pad = (g: Geo) => g.w - 2 * 52;
 async function planFor(g: Geo, d: any) { const t = headerText(d); return planHeader(t.kicker, t.hook, pad(g), g.hdrH); }
@@ -254,7 +255,7 @@ function adapt(g: Geo, plan: HeaderPlan, ad = false): Geo {
 }
 async function renderFull(g0: Geo, s: WorkspaceSettings, d: FrameData, opt: { swipe?: boolean; ad?: string | null } = {}) {
   const ad = !g0.reel && opt.ad ? opt.ad : null;
-  if (!g0.reel && useAtm(s)) return png(atmPostTree({ ...atmBase(s, d, ad), photo: d.image, headline: String(d.headline || '').trim() }), 1080, 1350);
+  if (!g0.reel && useAtm(s)) return png(atmPostTree({ ...atmBase(s, d, ad), photo: d.image, headline: sanitizeHeadline(d.headline) }), 1080, 1350);
   const plan = await planFor(g0, d); const g = adapt(g0, plan, !!ad);
   return png(
     <div style={{ display: 'flex', position: 'relative', width: g.w, height: g.h, overflow: 'hidden', background: '#B8111A' }}>
@@ -290,16 +291,16 @@ export async function renderReelV3Layers(s: WorkspaceSettings, d: FrameData) {
 
 /** Points for the detail slide: AI caption points (flags.cap.points) else summary sentences. Never the news source. */
 export function detailPoints(d: FrameData & { points?: string[]; body?: string[] }): string[] {
-  const clean = (x: string) => String(x || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').replace(/^[\s•\-–*✅▪️◾●]+/, '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim();
+  const clean = (x: string) => sanitizePosterText(String(x || '').replace(/^[\s•\-*✅▪️◾●]+/, '').replace(/#\S+/g, ''));
   const sentences = (t: string) => String(t || '').split(/(?<=[.!?।])\s+|\n+/).map(clean).filter((x) => x.length > 6);
   const pts = (d.points || []).map(clean).filter((x) => x.length > 6);
   const key = (x: string) => x.replace(/[^\u0A80-\u0AFF\w]/g, '').slice(0, 24);
   for (const x of [...sentences(d.summary), ...(d.body || []).flatMap(sentences)]) { if (pts.length >= 4) break; if (!pts.some((p) => key(p) === key(x))) pts.push(x); }
-  return pts.slice(0, 5).map((x) => (x.length > 150 ? x.slice(0, 147).replace(/\s+\S*$/, '') + '…' : x));
+  return pts.slice(0, 5).map((x) => (x.length > 150 ? truncatePosterText(x, 150) : x));
 }
 /** Slide 2 of the 2-slide Instagram post: the detailed content card (Gujarati headline + key points) in the v3 crimson branding. */
 export async function renderDetailV3(s: WorkspaceSettings, d: FrameData & { points?: string[]; body?: string[] }, opt: { ad?: string | null } = {}) {
-  const g = POST_GEO, head = String(d.headline || '').trim(), pts = detailPoints(d);
+  const g = POST_GEO, head = sanitizeHeadline(d.headline), pts = detailPoints(d);
   if (useAtm(s)) {
     const chipsA = [...new Set([d.tag, ...(d.keywords || [])].map((x) => String(x || '').replace(/^#/, '').trim()).filter((x) => x && x.length <= 18 && /[\u0A80-\u0AFF]/.test(x)))].slice(0, pts.length <= 3 ? 4 : 0);
     return png(atmDetailTree({ ...atmBase(s, d, opt.ad), headline: head, points: pts, chips: chipsA }), 1080, 1350);
