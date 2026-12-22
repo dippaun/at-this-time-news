@@ -42,14 +42,21 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
     const row = d.prepare('SELECT * FROM posts WHERE id=?').get(p.id) as any;
     ackPosts.push({ id: p.id, version: p.admin_version });
     if (!row) {
-      // Instant Social / Location drafts (ids >= 5e9) live only in Supabase until an editor approves them.
+      // Instant Social / Location drafts and custom Create Post rows (ids >= 5e9) live only in Supabase until an editor approves them.
       if (Number(p.id) >= 5e9 && p.story_kalavad && (p.status === 'approved' || p.status === 'published')) {
         try {
           const imported = await importInstantDraft(wsId, p);
-          if (imported) { log(wsId, 'success', `Admin panel: imported approved video/news draft #${p.id} onto the Kalavad portal`); changed++; }
+          if (imported) {
+            if (p.poster_layout) await applyPosterLayout(p.id, p.poster_layout).catch(() => false);
+            await deps.renderPost(p.id).catch(() => {});
+            log(wsId, 'success', `Admin panel: imported approved video/news draft #${p.id} onto the Kalavad portal`); changed++;
+          }
         } catch (e: any) { ackPosts.pop(); log(wsId, 'warn', `Could not import approved draft #${p.id}: ${String(e.message).slice(0, 120)}`); continue; }
       }
       continue;
+    }
+    if (Number(p.id) >= 5e9 && (p.summarizer === 'custom' || p.story_via === 'admin-custom') && (p.status === 'approved' || p.status === 'published')) {
+      try { await importInstantDraft(wsId, p); if (p.poster_layout) await applyPosterLayout(p.id, p.poster_layout).catch(() => false); await deps.renderPost(p.id).catch(() => {}); } catch (e: any) { log(wsId, 'warn', `Could not refresh custom post #${p.id}: ${String(e.message).slice(0, 120)}`); }
     }
     const status = p.status === 'draft' ? 'pending' : p.status;
     if (p.video_url) {
@@ -184,7 +191,8 @@ async function importInstantDraft(wsId: number, p: any): Promise<boolean> {
   const d = db();
   const title = String(p.headline || p.story_title || '').trim();
   if (!title) throw new Error('draft has no headline');
-  const poster = String(p.media_override?.url || p.video_poster || p.story_image || '');
+  const slotUrls = Array.isArray(p.poster_layout?.slots) ? p.poster_layout.slots.map((s: any) => String(s?.url || '')).filter(Boolean) : [];
+  const poster = String(slotUrls[0] || p.media_override?.url || p.video_poster || p.story_image || '');
   let image = poster;
   if (poster && /^https:\/\//.test(poster) && (isAiRefUrl(poster) || isOwnPostMedia(poster) || p.media_override?.source === 'ai-ref')) {
     const file = await ensureMedia(poster);
@@ -195,18 +203,31 @@ async function importInstantDraft(wsId: number, p: any): Promise<boolean> {
     image = '';
   }
   if (!image && !(p.video_url)) throw new Error('draft has no generated poster image');
+  const localSlots: string[] = [];
+  for (const u of (slotUrls.length ? slotUrls : [poster])) {
+    if (u && /^https:\/\//.test(u) && isOwnPostMedia(u)) {
+      const file = await ensureMedia(u);
+      if (file) localSlots.push(LOCAL_PREFIX + path.basename(file));
+    }
+  }
+  if (!localSlots.length && image) localSlots.push(image);
   const itemId = Number(p.story_id) || Number(p.id);
+  const custom = p.summarizer === 'custom' || p.story_via === 'admin-custom' || p.template === 'custom';
   const link = 'kalavad-draft:' + p.id; // public portal must never expose the original social permalink
   const published = p.story_published_at ? Date.parse(p.story_published_at) : Date.now();
   const videos = p.video_url ? [String(p.video_url)] : [];
-  const media = JSON.stringify({ images: image ? [image] : [], videos });
+  const media = JSON.stringify({ images: localSlots.length ? localSlots : (image ? [image] : []), videos });
+  const bodyText = String(p.story_body || p.summary || '').slice(0, 6000);
   d.prepare(`INSERT OR REPLACE INTO items (id, ws_id, source_id, link_hash, title_hash, title, link, description, publisher, image_url, lang, published_at, fetched_at, category, focus, priority, processed, tag, via, kscore, kprimary, kplace, place, body, media, image_src)
-    VALUES (?,?,NULL,?,?,?,?,?,'',?,'gu',?,?,?,?,?,1,'kalavad','social-draft',80,1,?,?,?,?,?)`)
-    .run(itemId, wsId, sha(link), sha(normTitle(title) + ':draft' + p.id), title, link, String(p.summary || p.story_excerpt || '').slice(0, 4000), image, published, Date.now(), p.category || 'general', p.focus || 'local', 80, String(p.location || p.story_place || 'કાલાવડ'), String(p.location || p.story_place || 'કાલાવડ'), String(p.story_body || p.summary || '').slice(0, 6000), media, image.startsWith('/api/media/') ? (p.media_override?.source === 'ai-ref' || isAiRefUrl(poster) ? 'ai-ref' : 'admin') : 'remote');
+    VALUES (?,?,NULL,?,?,?,?,?,'',?,'gu',?,?,?,?,?,1,'kalavad',?,80,1,?,?,?,?,?)`)
+    .run(itemId, wsId, sha(link), sha(normTitle(title) + ':draft' + p.id), title, link, String(p.summary || p.story_excerpt || '').slice(0, 4000), image, published, Date.now(), p.category || 'general', p.focus || 'local', 80, custom ? 'admin-custom' : 'social-draft', String(p.location || p.story_place || 'કાલાવડ'), String(p.location || p.story_place || 'કાલાવડ'), bodyText, media, image.startsWith('/api/media/') ? (p.media_override?.source === 'ai-ref' || isAiRefUrl(poster) ? 'ai-ref' : 'admin') : 'remote');
   const status = p.status === 'published' ? 'published' : 'approved';
-  d.prepare(`INSERT OR REPLACE INTO posts (id, ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus, score, lang, template, status, summarizer, rev, created_at, updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
-    .run(p.id, wsId, itemId, title, String(p.summary || ''), String(p.caption || ''), JSON.stringify([p.location || 'કાલાવડ']), JSON.stringify(Array.isArray(p.hashtags) ? p.hashtags : []), p.category || 'general', p.focus || 'local', 80, 'gu', 'news', status, 'social-draft', Date.now(), Date.now());
+  const flagsObj: any = custom ? { cap: { body: bodyText.split(/\n+/).filter(Boolean), edited: true } } : {};
+  if (p.poster_layout) flagsObj.poster_layout = p.poster_layout;
+  const flags = JSON.stringify(flagsObj);
+  d.prepare(`INSERT OR REPLACE INTO posts (id, ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus, score, lang, template, status, summarizer, rev, created_at, updated_at, flags)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`)
+    .run(p.id, wsId, itemId, title, String(p.summary || ''), String(p.caption || ''), JSON.stringify([p.location || 'કાલાવડ']), JSON.stringify(Array.isArray(p.hashtags) ? p.hashtags : []), p.category || 'general', p.focus || 'local', 80, 'gu', custom ? 'custom' : 'news', status, custom ? 'custom' : 'social-draft', Date.now(), Date.now(), flags);
   return true;
 }
 

@@ -2,7 +2,7 @@
 // Auth: header `x-sync-secret`, compared (constant time) against a SHA-256 stored in private.sync_secret.
 // The plain secret lives only in the GitHub repo secret KALAVAD_SYNC_SECRET. Nothing secret is logged or returned.
 import postgres from 'npm:postgres@3.4.5';
-import { sanitizeHeadline, sanitizePosterText } from '../_shared/gujarati-text.ts';
+import { sanitizeHeadline, sanitizePosterText, stripNewsBoilerplate } from '../_shared/gujarati-text.ts';
 import { MAX_NEWS_AGE_HOURS, isFreshNews } from '../_shared/news-age.ts';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 2, prepare: false, idle_timeout: 20 });
@@ -50,9 +50,9 @@ Deno.serve(async (req) => {
       let posts;
       try {
         posts = await sql`select p.id, p.status, p.headline, p.summary, p.caption, p.hashtags, p.media_override, p.poster_layout, p.slide2, p.validation, p.admin_version,
-            p.video_url, p.video_kind, p.video_poster, p.location, p.story_id, p.keyword,
+            p.video_url, p.video_kind, p.video_poster, p.location, p.story_id, p.keyword, p.frame_url, p.slides, p.summarizer, p.template,
             s.title as story_title, s.excerpt as story_excerpt, s.body as story_body, s.image_url as story_image, s.published_at as story_published_at,
-            s.place as story_place, s.link as story_link, s.kalavad as story_kalavad, s.video_url as story_video_url, s.video_kind as story_video_kind
+            s.place as story_place, s.link as story_link, s.kalavad as story_kalavad, s.video_url as story_video_url, s.video_kind as story_video_kind, s.via as story_via
           from public.posts p left join public.stories s on s.id = p.story_id
           where p.admin_version > p.admin_synced_version order by p.id limit 200`;
       } catch {
@@ -96,7 +96,18 @@ Deno.serve(async (req) => {
       const allStories = arr(body.stories).map((x: any) => ({ ...x, title: sanitizeHeadline(x.title), excerpt: sanitizePosterText(x.excerpt), body: sanitizePosterText(x.body) }));
       const stories = allStories.filter((x: any) => isFreshNews(x.published_at) || existingStories.has(String(x.id)));
       const keptStoryIds = new Set([...existingStories, ...stories.map((x: any) => String(x.id))]);
-      const allPosts = arr(body.posts).map((x: any) => ({ ...x, headline: sanitizeHeadline(x.headline), summary: sanitizePosterText(x.summary), caption: sanitizePosterText(x.caption) }));
+      const cleanParts = (cp: any) => {
+        if (!cp || typeof cp !== 'object') return cp;
+        return { ...cp, hook: sanitizePosterText(cp.hook), body: Array.isArray(cp.body) ? cp.body.map((x: any) => sanitizePosterText(x)).filter(Boolean) : cp.body,
+          points: Array.isArray(cp.points) ? cp.points.map((x: any) => sanitizePosterText(x)).filter(Boolean) : cp.points, cta: cp.cta ? sanitizePosterText(cp.cta, { collapse: false }) : cp.cta };
+      };
+      const cleanSlide2 = (s2: any) => {
+        if (!s2 || typeof s2 !== 'object') return s2;
+        return { ...s2, kicker: s2.kicker ? sanitizePosterText(s2.kicker) : s2.kicker, headline: s2.headline ? sanitizeHeadline(s2.headline) : s2.headline,
+          footer: s2.footer ? sanitizePosterText(s2.footer) : s2.footer, points: Array.isArray(s2.points) ? s2.points.map((x: any) => sanitizePosterText(x)).filter(Boolean) : s2.points,
+          chips: Array.isArray(s2.chips) ? s2.chips.map((x: any) => sanitizePosterText(x)).filter(Boolean) : s2.chips };
+      };
+      const allPosts = arr(body.posts).map((x: any) => ({ ...x, headline: sanitizeHeadline(x.headline), summary: sanitizePosterText(x.summary), caption: sanitizePosterText(stripNewsBoilerplate(x.caption), { collapse: false }), caption_parts: cleanParts(x.caption_parts), slide2: cleanSlide2(x.slide2) }));
       const posts = allPosts.filter((x: any) => keptStoryIds.has(String(x.story_id)) || existingPosts.has(String(x.id)));
       const skippedStories = allStories.length - stories.length;
       const skippedPosts = allPosts.length - posts.length;

@@ -7,6 +7,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import postgres from 'npm:postgres@3.4.5';
 import * as C from './core.ts';
+import { stripNewsBoilerplate } from '../_shared/gujarati-text.ts';
 import { dedupeSpokenLines, findVillageName, sanitizeReelCaption, stripFiller } from '../_shared/reel-script.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
@@ -150,7 +151,7 @@ Return JSON: {"script": "full Gujarati voiceover script"}`;
     const key = kv?.k as string | undefined;
     const [ck] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'anthropic_api_key' limit 1`;
     const claudeKey = (Deno.env.get('ANTHROPIC_API_KEY') || ck?.k) as string | undefined; // primary Gujarati writer; Gemini is the fallback
-    const text = C.pickSource({ body: p.body, excerpt: p.excerpt, title: p.title, summary: p.summary, headline: p.headline });
+    const text = stripNewsBoilerplate(C.pickSource({ body: p.body, excerpt: p.excerpt, title: p.title, summary: p.summary, headline: p.headline }));
     const [brand] = await sql`select value from public.app_settings where key = 'brand'`;
     const rows = await sql`select commodity, min_price as min, max_price as max, date::text as date from public.mandi_rates
       where yard like '%કાલાવડ%' and date = (select max(date) from public.mandi_rates where yard like '%કાલાવડ%') order by max_price desc`;
@@ -206,7 +207,8 @@ Return JSON: {"script": "full Gujarati voiceover script"}`;
     if (text.length < 60 && mode !== 'shorter') {
       const b2 = C.thinCaption(inp, p.headline, p.summary || '');
       await audit({ thin: true });
-      return json({ mode, caption: b2.caption, parts: b2.parts, hashtags: b2.parts.hashtags, chars: C.len(b2.caption), thin: true, note: 'source_too_thin' });
+      const caption = stripNewsBoilerplate(b2.caption);
+      return json({ mode, caption, parts: b2.parts, hashtags: b2.parts.hashtags, chars: C.len(caption), thin: true, note: 'source_too_thin' });
     }
     const curLen = C.len(current);
     let best: { caption: string; parts: C.CaptionParts; model: string; dropped: number; score: number } | null = null;
@@ -230,7 +232,8 @@ Return JSON: {"script": "full Gujarati voiceover script"}`;
     }
     if (!best) return json({ error: 'ai_empty', message: 'AI returned nothing usable; try again' }, 502);
     await audit({ model: best.model, chars: C.len(best.caption), dropped: best.dropped });
-    return json({ mode, caption: best.caption, parts: best.parts, hashtags: best.parts.hashtags, chars: C.len(best.caption), model: best.model, dropped: best.dropped, thin: C.richness(text) === 'thin', variant });
+    const caption = stripNewsBoilerplate(best.caption);
+    return json({ mode, caption, parts: best.parts, hashtags: best.parts.hashtags, chars: C.len(caption), model: best.model, dropped: best.dropped, thin: C.richness(text) === 'thin', variant });
   } catch (e) {
     const st = (e as any)?.status || 0;
     console.error('caption-ai error', String((e as Error).message).slice(0, 200));

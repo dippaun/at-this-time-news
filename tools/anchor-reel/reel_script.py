@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json, os, re, time
 from datetime import datetime, timezone
+from gujarati_text import sanitize_poster_text
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -48,7 +49,7 @@ def strip_publishers(text):
 
 
 def strip_filler(text):
-    t = str(text or '')
+    t = sanitize_poster_text(text)
     for phrase in FILLER:
         if phrase:
             t = t.replace(phrase, ' ')

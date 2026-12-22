@@ -1,6 +1,7 @@
 // Deno copy of lib/reel-script.mjs for Edge Functions. Keep behaviour identical.
 import NEWSROOM_REF from './gujarati-newsroom-script.json' with { type: 'json' };
 import { isFreshNews, MAX_NEWS_AGE_HOURS } from './news-age.ts';
+import { sanitizePosterText } from './gujarati-text.ts';
 
 export { NEWSROOM_REF, MAX_NEWS_AGE_HOURS as MAX_REEL_AGE_HOURS };
 
@@ -31,7 +32,7 @@ export function stripPublishers(text: unknown) {
 }
 
 export function stripFiller(text: unknown) {
-  let t = String(text || '');
+  let t = sanitizePosterText(String(text || ''), { collapse: false });
   for (const phrase of FILLER) if (phrase) t = t.split(phrase).join(' ');
   t = t.replace(/આ સિવાયની\s+વધુ\s+(વિગતો|માહિતી)\s+ઉપલબ્ધ\s+નથી[.]?/g, ' ');
   t = t.replace(/વધુ\s+(વિગતો|માહિતી)\s+(ઉપલબ્ધ નથી|ટૂંક સમયમાં)[.]?/g, ' ');
@@ -103,7 +104,7 @@ export function findVillageName(text: unknown) {
 }
 
 export function sanitizeReelCaption(caption: unknown) {
-  let t = stripFiller(stripPublishers(caption));
+  let t = stripFiller(stripPublishers(sanitizePosterText(caption, { collapse: false })));
   t = t.replace(/AajkaalDaily|Khabar Gujarat|News\b/gi, ' ');
   return t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/[ \t]{2,}/g, ' ').trim();
 }

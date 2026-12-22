@@ -7,11 +7,12 @@ import { db, kvGet, kvSet, log, getWorkspace } from './db';
 import { throttleGemini, claudeUnderCap, countClaude } from './summarize';
 import { loadKeywords } from './keywords';
 import * as C from './caption-core';
+import { stripNewsBoilerplate } from './gujarati-text';
 
 export type CapFlag = { hook: string; body: string[]; points: string[]; cta: string; hashtags: string[]; mode: 'ai' | 'thin'; model?: string; srcLen: number; at: number; edited?: boolean };
 export type RichResult = { caption: string; parts: C.CaptionParts; flag: CapFlag };
 
-const sourceText = (it: any) => C.cleanSource(String(it.body && it.body.length > (it.description || '').length ? it.body : it.description || it.body || '').trim());
+const sourceText = (it: any) => C.cleanSource(stripNewsBoilerplate(String(it.body && it.body.length > (it.description || '').length ? it.body : it.description || it.body || '').trim()));
 export const MIN_AI_TEXT = Number(process.env.CAPTION_MIN_TEXT || 300);
 
 function kalavadRates(wsId: number) {
@@ -31,7 +32,7 @@ export async function richCaption(wsId: number, it: any, s: { headline: string; 
   const text = sourceText(it);
   const { rates, date } = kalavadRates(wsId);
   const inp: C.CapInput = { title: it.title, text, focus: it.focus, place: it.place || it.kplace || 'કાલાવડ', handle: ws?.settings.handle || '@at_this_time_kalavad', location: locationFor(it), rates, ratesDate: date, yard: 'કાલાવડ યાર્ડ', seed: postId || it.id, publisher: it.publisher };
-  const thin = () => { const b = C.thinCaption(inp, s.headline, s.summary); return { caption: b.caption, parts: b.parts, flag: { ...b.parts, mode: 'thin' as const, srcLen: text.length, at: Date.now() } }; };
+  const thin = () => { const b = C.thinCaption(inp, s.headline, s.summary); const caption = stripNewsBoilerplate(b.caption); return { caption, parts: b.parts, flag: { ...b.parts, mode: 'thin' as const, srcLen: text.length, at: Date.now() } }; };
   const key = process.env.GEMINI_API_KEY, claudeKey = claudeUnderCap() ? process.env.ANTHROPIC_API_KEY : undefined; // Claude within the daily cap, else Gemini
   if ((!key && !claudeKey) || text.length < MIN_AI_TEXT || Date.now() < Number(kvGet('caption_down_until') || 0)) return thin();
   try {
@@ -41,7 +42,8 @@ export async function richCaption(wsId: number, it: any, s: { headline: string; 
     const sp = C.sanitizeParts(json, inp, { headline: s.headline });
     if (!sp || (!sp.parts.body.length)) return thin();
     const b = C.finish(sp.parts, inp);
-    return { caption: b.caption, parts: b.parts, flag: { ...b.parts, mode: 'ai', model, srcLen: text.length, at: Date.now() } };
+    const caption = stripNewsBoilerplate(b.caption);
+    return { caption, parts: b.parts, flag: { ...b.parts, mode: 'ai', model, srcLen: text.length, at: Date.now() } };
   } catch (e: any) {
     if (e?.status === 429) kvSet('caption_down_until', String(Date.now() + 10 * 60e3)); // every model is out of quota: pause caption AI (the summariser keeps its own back-off)
     log(wsId, 'warn', `Rich caption failed (${String(e?.message || e).slice(0, 80)}); using short caption`);

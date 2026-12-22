@@ -6,6 +6,7 @@ import { loadKeywords } from './keywords';
 import { scanKeyword } from './watch-sources';
 import { kalavadHeuristic, judge, villagesIn } from './kalavad';
 import { MAX_NEWS_AGE_HOURS, isFreshNews } from './news-age';
+import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
 import { readArticle } from './article';
 import { ensureMedia, LOCAL_PREFIX } from './media';
 import path from 'path';
@@ -35,7 +36,7 @@ export async function runWatch(wsId: number) {
         const h = STRICT.has(k.key) ? kalavadHeuristic(m.title, m.description) : null;
         if (h && h.score < 20) { weak++; continue; }
         const c = classify(m.title, m.description, 'general');
-        const info = insert.run({ ws_id: wsId, link_hash: sha(m.link), title_hash: th, title: m.title, link: m.link, description: m.description, publisher: m.publisher, image_url: m.image || '',
+        const info = insert.run({ ws_id: wsId, link_hash: sha(m.link), title_hash: th, title: sanitizeHeadline(m.title) || m.title, link: m.link, description: sanitizePosterText(m.description), publisher: m.publisher, image_url: m.image || '',
           lang: /[\u0A80-\u0AFF]/.test(m.title) ? 'gu' : 'en', published_at: m.published, fetched_at: Date.now(), category: c.category, focus: c.focus, priority: 40 + c.priority, tag: k.key, via: m.via,
           kscore: h?.score ?? 0, kprimary: h ? null : 1 });
         if (info.changes) added++;
@@ -60,6 +61,8 @@ export async function enrichItem(it: any): Promise<{ text: string; images: strin
     if (real) { it.link = real; d.prepare('UPDATE items SET link=? WHERE id=?').run(real, it.id); }
   }
   const a = await readArticle(it.link);
+  a.text = sanitizePosterText(a.text, { collapse: false });
+  a.title = sanitizeHeadline(a.title) || a.title;
   const images: string[] = [];
   for (const u of a.images.slice(0, 4)) { // cache the original photos locally (the first becomes the cover)
     const f = await ensureMedia(u);
