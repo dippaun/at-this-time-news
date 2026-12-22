@@ -99,7 +99,11 @@ Deno.serve(async (req) => {
           select id, coalesce(title,''), coalesce(excerpt,''), coalesce(body,''), link, publisher, image_url, published_at, coalesce(tag,''), coalesce(place,''), coalesce(kalavad,false), coalesce(kscore,0), focus, category, via, public_url, now()
           from jsonb_to_recordset(${tx.json(stories)}::jsonb) as x(id bigint, title text, excerpt text, body text, link text, publisher text, image_url text, published_at timestamptz,
             tag text, place text, kalavad boolean, kscore int, focus text, category text, via text, public_url text)
-          on conflict (id) do update set title = excluded.title, excerpt = excluded.excerpt, body = excluded.body, link = excluded.link, publisher = excluded.publisher, image_url = case when public.stories.image_url like '%/storage/v1/object/public/%' then public.stories.image_url else excluded.image_url end,
+          on conflict (id) do update set title = excluded.title, excerpt = excluded.excerpt, body = excluded.body, link = excluded.link, publisher = excluded.publisher, image_url = case
+            when excluded.image_url like '%/storage/v1/object/public/post-media/%' then excluded.image_url
+            when public.stories.image_url like '%/storage/v1/object/public/%' then public.stories.image_url
+            when public.stories.image_url like '%/ai/ref-%' then public.stories.image_url
+            else excluded.image_url end,
             published_at = excluded.published_at, tag = excluded.tag, place = excluded.place, kalavad = excluded.kalavad, kscore = excluded.kscore, focus = excluded.focus,
             category = excluded.category, via = excluded.via, public_url = excluded.public_url, synced_at = now()`;
         if (posts.length) await tx`

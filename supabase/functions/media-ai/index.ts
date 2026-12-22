@@ -1,13 +1,14 @@
-// media-ai: "Remake photo with AI" for the Kalavad admin editor.
-// Auth: signed-in user's JWT AND role editor/admin in public.profiles (viewer 403, none 401). Rate-limited per user + globally.
-// 1. Gemini (key from Supabase Vault, never returned or logged) turns the story's facts into ONE story-specific photo prompt
-//    (same instructions the pipeline uses: the exact subject of THIS story in Saurashtra/Gujarat, no text/logos/identifiable faces).
-// 2. Image: POSTER_MODE=template (default): free stock photo (Unsplash/Pexels/Wikimedia Commons), then optional FLUX (fal.ai / Cloudflare).
-//    POSTER_MODE=legacy_gemini: Gemini image models first, then Pollinations. 3. Upload to Storage post-media/ai/.
-// Returns a preview URL only. Accepting it is a normal RLS update of posts.media_override by the editor; the pipeline applies it.
+// media-ai: reference-grounded Kalavad draft photos ("Deep ફોટો" / Remake Photo) and automated news-to-draft generation.
+// Auth: signed-in editor/admin JWT, OR service mode via x-sync-secret (same SHA-256 as pipeline-sync) / service-role bearer.
+// 1. Load photo_reference_index.json from private bucket kalavad-photo-refs (service role).
+// 2. Match headline + summary + body to a Gujarat beat; fetch 1–2 reference JPEGs as Gemini inlineData style guides only.
+// 3. Gemini image (gemini-3.1-flash-image, fallback gemini-3-pro-image) generates a NEW original photo even when POSTER_MODE=template.
+// 4. Upload to post-media/ai/ref-<postId>-<ts>.jpg. Never publish a reference photo or a third-party publisher photo.
+// Editor calls return a preview URL. apply:true or service mode with post_id persists posts.media_override.
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import postgres from 'npm:postgres@3.4.5';
 import { Image, decode } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
+import { INDEX_PATH, REF_BUCKET, groundingPrompt, matchPhotoRefs, type PhotoIndex } from '../_shared/photo-refs.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -15,7 +16,7 @@ const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 2, prepare: false,
 const ORIGINS = ['https://dippaun.github.io', 'http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:4173'];
 const cors = (o: string | null) => ({
   'access-control-allow-origin': o && ORIGINS.includes(o) ? o : ORIGINS[0],
-  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
+  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type, x-sync-secret',
   'access-control-allow-methods': 'POST, OPTIONS', vary: 'origin',
 });
 const LIMITS = { perMinute: 3, perHour: 20, globalPerMinute: 8 };
@@ -375,6 +376,70 @@ async function stockPhoto(queries: string[], variant: number): Promise<{ img: Ph
   }
   return null;
 }
+const SERVICE_USER = '00000000-0000-0000-0000-000000000000';
+const INDEX_TTL_MS = 10 * 60 * 1000;
+let indexCache: { at: number; index: PhotoIndex } | null = null;
+const refJpegCache = new Map<string, { mime: string; b64: string }>();
+
+async function sha256(s: string) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function sameSecret(a: string, b: string) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
+function bytesToB64(bytes: Uint8Array): string {
+  let s = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  return btoa(s);
+}
+async function loadPhotoIndex(admin: ReturnType<typeof createClient>): Promise<PhotoIndex | null> {
+  if (indexCache && Date.now() - indexCache.at < INDEX_TTL_MS) return indexCache.index;
+  const { data, error } = await admin.storage.from(REF_BUCKET).download(INDEX_PATH);
+  if (error || !data) { diag.push('ref index missing'); return null; }
+  try {
+    const index = JSON.parse(await data.text()) as PhotoIndex;
+    if (!index?.beats) { diag.push('ref index invalid'); return null; }
+    indexCache = { at: Date.now(), index };
+    return index;
+  } catch { diag.push('ref index parse'); return null; }
+}
+async function loadRefJpeg(admin: ReturnType<typeof createClient>, path: string): Promise<{ mime: string; b64: string } | null> {
+  const hit = refJpegCache.get(path); if (hit) return hit;
+  const { data, error } = await admin.storage.from(REF_BUCKET).download(path);
+  if (error || !data) { diag.push(`ref miss ${path}`); return null; }
+  const bytes = new Uint8Array(await data.arrayBuffer());
+  if (bytes.length < 2000) return null;
+  const mime = bytes[0] === 0x89 ? 'image/png' : 'image/jpeg';
+  const packed = { mime, b64: bytesToB64(bytes) };
+  refJpegCache.set(path, packed);
+  return packed;
+}
+async function geminiRefImage(key: string, prompt: string, refs: { mime: string; b64: string }[]): Promise<{ bytes: Uint8Array; type: string; model: string } | null> {
+  const parts: Record<string, unknown>[] = [{ text: prompt }];
+  for (const ref of refs) parts.push({ inlineData: { mimeType: ref.mime, data: ref.b64 } });
+  for (const m of IMAGE_MODELS) {
+    for (const modalities of [['IMAGE'], ['TEXT', 'IMAGE']] as const) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: timeout(60000),
+          headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+          body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: [...modalities] } }) });
+        if (!r.ok) { diag.push(`ref-image ${m} ${r.status}`); continue; }
+        const j: any = await r.json();
+        const part = (j.candidates?.[0]?.content?.parts || []).find((p: any) => p.inlineData?.data);
+        if (part) return { bytes: Uint8Array.from(atob(part.inlineData.data), (c) => c.charCodeAt(0)), type: part.inlineData.mimeType || 'image/png', model: m };
+        diag.push(`ref-image ${m} empty`);
+      } catch { diag.push(`ref-image ${m} error`); }
+    }
+  }
+  return null;
+}
+async function persistOverride(postId: number, url: string) {
+  const at = new Date().toISOString();
+  await sql`update public.posts set media_override = ${sql.json({ url, kind: 'image', source: 'ai-ref', at })} where id = ${postId}
+    and (media_override is null or coalesce(media_override->>'source','') in ('ai', 'ai-ref', ''))`;
+  await sql`update public.stories set image_url = ${url}, synced_at = now() where id = (select story_id from public.posts where id = ${postId})`;
+}
+
 async function fluxPhoto(prompt: string): Promise<{ img: Photo; via: string } | null> {
   const p = indiaAiPrompt(String(prompt || 'rural Gujarat landscape').slice(0, 300));
   const fal = Deno.env.get('FAL_KEY');
@@ -403,84 +468,89 @@ Deno.serve(async (req) => {
   const json = (b: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(b), { status, headers: { ...h, ...extra, 'content-type': 'application/json' } });
   if (req.method === 'OPTIONS') return new Response('ok', { headers: h });
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
-  const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  if (!token) return json({ error: 'not signed in' }, 401);
   const admin = createClient(URL_, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: u, error: ue } = await admin.auth.getUser(token);
-  if (ue || !u?.user) return json({ error: 'not signed in' }, 401);
-  const [me] = await sql`select role, email from public.profiles where id = ${u.user.id}`;
-  if (!me || !['editor', 'admin'].includes(me.role)) return json({ error: 'editors and admins only' }, 403);
+  const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const syncHeader = req.headers.get('x-sync-secret') || '';
+  let serviceMode = false, actorId = SERVICE_USER, actorEmail = 'pipeline';
+  if (syncHeader) {
+    const [row] = await sql`select sha256 from private.sync_secret where id = 1`;
+    const envSecret = (Deno.env.get('KALAVAD_SYNC_SECRET') || '').trim();
+    const hashOk = !!(row && syncHeader.length >= 32 && sameSecret(await sha256(syncHeader), row.sha256));
+    const envOk = envSecret.length >= 32 && sameSecret(syncHeader, envSecret);
+    if (!hashOk && !envOk) return json({ error: 'unauthorized' }, 401);
+    serviceMode = true;
+  } else if (token && SERVICE && sameSecret(token, SERVICE)) {
+    serviceMode = true;
+  } else {
+    if (!token) return json({ error: 'not signed in' }, 401);
+    const { data: u, error: ue } = await admin.auth.getUser(token);
+    if (ue || !u?.user) return json({ error: 'not signed in' }, 401);
+    const [me] = await sql`select role, email from public.profiles where id = ${u.user.id}`;
+    if (!me || !['editor', 'admin'].includes(me.role)) return json({ error: 'editors and admins only' }, 403);
+    actorId = u.user.id; actorEmail = me.email || '';
+  }
   let b: any; try { b = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
   const postId = Number(b.post_id), variant = Math.max(0, Math.min(50, Number(b.variant) || 0));
-  if (!Number.isInteger(postId)) return json({ error: 'bad request' }, 400);
+  const hasPost = Number.isInteger(postId) && postId > 0;
+  if (!hasPost && !serviceMode) return json({ error: 'bad request' }, 400);
+  if (!hasPost && !clean(b.headline || b.title || '')) return json({ error: 'bad request' }, 400);
   diag = [];
 
+  const rlUser = serviceMode ? SERVICE_USER : actorId;
   const rl = await sql.begin(async (tx: any) => {
-    await tx`select pg_advisory_xact_lock(hashtext(${'media-ai:' + u.user.id}))`;
+    await tx`select pg_advisory_xact_lock(hashtext(${'media-ai:' + rlUser}))`;
     const [r] = await tx`select
-        count(*) filter (where user_id = ${u.user.id} and at > now() - interval '1 minute')::int as m,
-        count(*) filter (where user_id = ${u.user.id} and at > now() - interval '1 hour')::int as hr,
+        count(*) filter (where user_id = ${rlUser} and at > now() - interval '1 minute')::int as m,
+        count(*) filter (where user_id = ${rlUser} and at > now() - interval '1 hour')::int as hr,
         count(*) filter (where at > now() - interval '1 minute')::int as g
       from private.ai_calls where mode = 'image' and at > now() - interval '1 hour'`;
-    const blocked = r.m >= LIMITS.perMinute || r.hr >= LIMITS.perHour || r.g >= LIMITS.globalPerMinute;
-    if (!blocked) await tx`insert into private.ai_calls (user_id, mode) values (${u.user.id}, 'image')`;
+    const perMin = serviceMode ? 12 : LIMITS.perMinute, perHour = serviceMode ? 80 : LIMITS.perHour, globalMin = serviceMode ? 16 : LIMITS.globalPerMinute;
+    const blocked = r.m >= perMin || r.hr >= perHour || r.g >= globalMin;
+    if (!blocked) await tx`insert into private.ai_calls (user_id, mode) values (${rlUser}, 'image')`;
     return { ...r, blocked };
   });
-  if (rl.blocked) { const retry = rl.hr >= LIMITS.perHour ? 300 : 30; return json({ error: 'rate_limited', message: 'Too many photo remakes, try again shortly', retry_after: retry }, 429, { 'retry-after': String(retry) }); }
+  if (rl.blocked) { const retry = rl.hr >= (serviceMode ? 80 : LIMITS.perHour) ? 300 : 30; return json({ error: 'rate_limited', message: 'Too many photo remakes, try again shortly', retry_after: retry }, 429, { 'retry-after': String(retry) }); }
 
   try {
-    const [p] = await sql`select p.id, p.headline, p.summary, p.focus, p.category, s.title, s.body, s.excerpt from public.posts p left join public.stories s on s.id = p.story_id where p.id = ${postId}`;
-    if (!p) return json({ error: 'post not found' }, 404);
+    let p: any = null;
+    if (hasPost) {
+      [p] = await sql`select p.id, p.headline, p.summary, p.focus, p.category, s.title, s.body, s.excerpt from public.posts p left join public.stories s on s.id = p.story_id where p.id = ${postId}`;
+      if (!p && !serviceMode) return json({ error: 'post not found' }, 404);
+    }
     const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`;
-    const key = kv?.k as string | undefined;
-    const head = clean(p.headline || p.title || '');
-    const facts = clean(`${p.summary || ''} ${String((p.body && p.body.length > (p.excerpt || '').length ? p.body : p.excerpt) || '')}`);
+    const key = (kv?.k as string | undefined) || Deno.env.get('GEMINI_API_KEY') || '';
+    const head = clean((p?.headline || p?.title || b.headline || b.title || ''));
+    const facts = clean(`${p?.summary || b.summary || ''} ${String(((p?.body && p.body.length > (p.excerpt || '').length ? p.body : p.excerpt) || b.body || ''))}`);
+    if (!head) return json({ error: 'bad request' }, 400);
     const t0 = Date.now();
     const aiP = key ? await aiPrompt(key, head, facts, variant) : null;
-    let prompt = aiP || fallbackPrompt(p.focus || '', p.category || '');
-    let img: { bytes: Uint8Array; type: string } | null = null, via = 'pollinations', model = '';
-    if (key && b.gemini_image !== false) { const g = await geminiImage(key, prompt); if (g) { img = g; via = 'gemini'; model = g.model; } }
-    if (!img && !legacyGeminiImages()) {
-      // template mode: free stock (Unsplash -> Pexels -> Wikimedia Commons), then optional FLUX; never Pollinations.
-      // Translate the Gujarati headline to English first, then search with cleaned visual keywords ALWAYS anchored to rural Gujarat / India.
-      // Western / US / Fahrenheit stock is rejected. If nothing Indian matches, Flux uses an explicit Gujarat prompt.
-      const tq = await englishVisualQueries(key, head, clean(p.summary || '')).catch(() => null);
-      diag.push(`translated (${tq?.via || 'none'}): "${(tq?.english || '').slice(0, 120)}" -> ${JSON.stringify(tq?.queries || [])}`);
-      const topic = topicKeywords(head, clean(p.title || ''), p.focus || '', p.category || '').flatMap((q) => visualQueriesFromEnglish(q).queries);
-      const aiQ = aiP ? promptKeywords(aiP).flatMap((q) => visualQueriesFromEnglish(q).queries) : [];
-      geoOk = !!(tq?.geo || GEO_TOPIC.test(`${topic.join(' ')} ${aiQ.join(' ')}`));
-      // Translated story queries first; generic topic/category words only as a later fallback.
-      const queries = indiaAnchorQueries([...new Set([...(tq?.queries || []), ...aiQ, ...topic])]);
-      const st = await stockPhoto(queries, variant);
-      if (st) { img = st.img; via = st.via; }
-      if (!img) { const fx = await fluxPhoto(aiP || queries[0] || 'rural Gujarat village India'); if (fx) { img = fx.img; via = fx.via; } }
-      // v7: never show the generic "main bazaar street of a small Saurashtra town" fallback prompt when we know the story in English.
-      // Show the English translation + the photo query that was actually used instead.
-      if (!aiP) {
-        const usedQ = st ? st.q : (queries[0] || '');
-        const eng = (tq?.english || '').trim();
-        if (eng || usedQ) prompt = `${eng ? `English: ${eng}` : `Headline: ${head}`}${usedQ ? ` | Photo query: ${usedQ}` : ''}`;
-      }
-      if (!img) return json({ error: 'image_unavailable', message: 'No clean free photo found for this story; try again or upload a photo', diag }, 502);
-    }
-    if (!img) {
-      img = await pollinations(prompt, (postId * 7919 + Date.now()) % 1000000007);
-      if (img) { // crop Pollinations' bottom-right watermark strip (8%) and re-encode as JPEG
-        try { const im = await decode(img.bytes) as Image; const h = Math.floor(im.height * 0.92); im.crop(0, 0, im.width, h); img = { bytes: await im.encodeJPEG(88), type: 'image/jpeg' }; }
-        catch (e) { console.log('crop failed', String((e as Error).message).slice(0, 80)); }
-      }
-    }
-    if (!img) return json({ error: 'image_unavailable', message: 'The free image AI is busy; try again in a minute', diag }, 502);
-    const ext = img.type.includes('png') ? 'png' : img.type.includes('webp') ? 'webp' : 'jpg';
-    const path = `ai/${postId}-${Date.now().toString(36)}.${ext}`;
-    const up = await admin.storage.from('post-media').upload(path, img.bytes, { contentType: img.type, upsert: false });
+    let prompt = aiP || fallbackPrompt(p?.focus || b.focus || '', p?.category || b.category || '');
+    const index = await loadPhotoIndex(admin);
+    if (!index) return json({ error: 'image_unavailable', message: 'Photo reference bank is unavailable; use the branded frame', diag, fallback: 'branded-frame' }, 502);
+    const match = matchPhotoRefs(index, head, clean(p?.summary || b.summary || ''), facts, 2, variant);
+    const refs: { mime: string; b64: string }[] = [];
+    for (const path of match.refs) { const ref = await loadRefJpeg(admin, path); if (ref) refs.push(ref); }
+    prompt = groundingPrompt(match, head, facts, prompt);
+    let img: { bytes: Uint8Array; type: string } | null = null, via = 'gemini-ref', model = '';
+    // Reference-grounded Gemini runs even when POSTER_MODE=template. Never Unsplash / Pexels / publisher photos on this path.
+    if (key) { const g = await geminiRefImage(key, prompt, refs); if (g) { img = g; model = g.model; } }
+    if (!img) return json({ error: 'image_unavailable', message: 'Reference-grounded photo generation failed; use the branded frame', diag, fallback: 'branded-frame', beat: match.beat, matched_keywords: match.matched_keywords, ref_count: refs.length }, 502);
+    try {
+      const decoded = await decode(img.bytes) as Image;
+      img = { bytes: await decoded.encodeJPEG(88), type: 'image/jpeg' };
+    } catch { /* keep original bytes if re-encode fails */ }
+    const stamp = Date.now().toString(36);
+    const path = `ai/ref-${hasPost ? postId : 'draft'}-${stamp}.jpg`;
+    const up = await admin.storage.from('post-media').upload(path, img.bytes, { contentType: 'image/jpeg', upsert: false });
     if (up.error) throw new Error('upload: ' + up.error.message);
     const url = admin.storage.from('post-media').getPublicUrl(path).data.publicUrl;
+    const apply = b.apply === true || (serviceMode && hasPost && !!p);
+    if (apply && hasPost && p) await persistOverride(postId, url);
     await sql`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details)
-      values (${u.user.id}, ${me.email}, 'media.ai', 'post', ${String(postId)}, ${sql.json({ via, model, ms: Date.now() - t0, path } as any)})`.catch(() => {});
-    return json({ url, prompt, via, model, ms: Date.now() - t0, kind: 'image', source: 'ai', diag });
+      values (${serviceMode ? null : actorId}, ${actorEmail}, 'media.ai', 'post', ${String(hasPost ? postId : 'draft')}, ${sql.json({ via, model, ms: Date.now() - t0, path, beat: match.beat, ref_count: refs.length, source: 'ai-ref' } as any)})`.catch(() => {});
+    return json({ url, prompt, via, model, beat: match.beat, matched_keywords: match.matched_keywords, ref_count: refs.length, ms: Date.now() - t0, kind: 'image', source: 'ai-ref', diag });
   } catch (e) {
     console.error('media-ai error', String((e as Error).message).slice(0, 200));
-    return json({ error: 'ai_unavailable', message: 'Photo AI is unavailable right now' }, 502);
+    return json({ error: 'ai_unavailable', message: 'Photo AI is unavailable right now', fallback: 'branded-frame' }, 502);
   }
 });

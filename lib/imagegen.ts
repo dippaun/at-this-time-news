@@ -20,6 +20,7 @@ import { legacyGeminiImages } from './poster-mode';
 import { stockPhoto, stockPhotoQueries, fluxPhoto } from './poster-photo';
 import { englishVisualQueries, visualQueriesFromEnglish } from './photo-translate';
 import { indiaAiPrompt } from './india-photo';
+import { applyKalavadRefPhoto, generateKalavadRefPhoto } from './kalavad-photo';
 
 const g = globalThis as any;
 // Gemini Paid Tier 1: gemini-3.1-flash-image (fast + crisp) first, gemini-3-pro-image fallback.
@@ -166,9 +167,11 @@ export async function generateImage(itemId: number, prompt: string, title = '', 
   return null;
 }
 
-/** Ensure the item has a verified local image (publisher first, else generated). Updates items.image_url. */
-export async function ensureItemImage(it: { id: number; image_url?: string; ws_id?: number; title?: string; headline?: string }, prompt: string, specific = false): Promise<{ url: string; via: string } | null> {
+/** Ensure the item has a verified local image (publisher first, else generated). Updates items.image_url.
+ *  Kalavad items never take a publisher photo: callers should use generateKalavadRefPhoto instead. */
+export async function ensureItemImage(it: { id: number; image_url?: string; ws_id?: number; title?: string; headline?: string; tag?: string }, prompt: string, specific = false): Promise<{ url: string; via: string } | null> {
   const d = db();
+  if (it.tag === 'kalavad') return null;
   if (isLocal(it.image_url)) { const lf = await ensureMedia(it.image_url!); if (lf && photoGate(lf, 'real').ok) return { url: it.image_url!, via: 'local' }; }
   if (it.image_url && !/news\.google\./.test(it.image_url)) {
     const f = await ensureMedia(it.image_url);
@@ -219,13 +222,19 @@ export async function backfillImages(wsId: number, cap = Number(process.env.IMAG
     for (const r of d.prepare(`SELECT id, image_url FROM items WHERE ws_id=? AND image_url LIKE '${LOCAL_PREFIX}%'`).all(wsId) as any[]) {
       if (!fs.existsSync(path.join(MEDIA_DIR, path.basename(r.image_url)))) d.prepare("UPDATE items SET image_url=COALESCE(NULLIF(image_orig,''), ''), image_fail=0 WHERE id=?").run(r.id);
     }
-    const rows = d.prepare(`SELECT i.id, i.ws_id, i.title, i.focus, i.category, i.image_url, p.id post_id, p.flags, p.headline FROM items i LEFT JOIN posts p ON p.item_id=i.id AND p.status != 'rejected'
+    const rows = d.prepare(`SELECT i.id, i.ws_id, i.title, i.focus, i.category, i.image_url, i.tag, i.description, i.body, p.id post_id, p.flags, p.headline, p.summary FROM items i LEFT JOIN posts p ON p.item_id=i.id AND p.status != 'rejected'
       WHERE i.ws_id=? AND i.processed != 3 AND (i.image_url IS NULL OR i.image_url NOT LIKE '${LOCAL_PREFIX}%') AND COALESCE(i.image_fail,0) < 2
       ORDER BY (p.id IS NOT NULL) DESC, (i.priority + CASE WHEN i.published_at > ? THEN 3 ELSE 0 END) DESC, i.published_at DESC LIMIT ?`).all(wsId, Date.now() - 12 * 3600e3, cap) as any[];
     if (!rows.length) return { done: 0 };
     const need = rows.filter((r) => !JSON.parse(r.flags || '{}').imagePrompt);
     const prompts = await batchPrompts(need.map((r) => ({ id: r.id, title: r.headline || r.title, focus: r.focus, category: r.category })));
     for (const r of rows) {
+      if (r.tag === 'kalavad') {
+        const ref = await generateKalavadRefPhoto({ headline: r.headline || r.title, summary: r.summary || r.description || '', body: r.body || r.description || '', postId: r.post_id });
+        if (ref) { applyKalavadRefPhoto(r, ref); done++; gen++; if (r.post_id) d.prepare('UPDATE posts SET rev=rev+1, image_path=NULL WHERE id=?').run(r.post_id); }
+        else { failed++; d.prepare('UPDATE items SET image_fail=COALESCE(image_fail,0)+1 WHERE id=?').run(r.id); }
+        continue;
+      }
       const prompt = JSON.parse(r.flags || '{}').imagePrompt || prompts[r.id] || fallbackScene(r.focus, r.category, `${r.headline || ''} ${r.title}`);
       const res = await ensureItemImage(r, prompt, !!(JSON.parse(r.flags || '{}').imagePrompt || prompts[r.id]));
       if (res) { done++; if (res.via === 'publisher') pub++; else gen++; if (r.post_id) d.prepare('UPDATE posts SET rev=rev+1, image_path=NULL WHERE id=?').run(r.post_id); }

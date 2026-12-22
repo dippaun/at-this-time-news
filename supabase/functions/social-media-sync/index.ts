@@ -280,13 +280,24 @@ async function rewrite(text: string, place: string): Promise<Rewritten> {
   }
   return fallback();
 }
+async function generateRefPhoto(headline: string, summary: string, body: string, postId?: number): Promise<string | null> {
+  try {
+    const r = await fetch(URL_ + '/functions/v1/media-ai', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + SERVICE, apikey: SERVICE },
+      body: JSON.stringify({ post_id: postId || undefined, headline, summary, body, apply: !!postId }),
+      signal: AbortSignal.timeout(120000),
+    });
+    const j: any = await r.json().catch(() => ({}));
+    return r.ok && j?.url ? String(j.url) : null;
+  } catch { return null; }
+}
 async function makeDraft(kind: string, id: number, uid: string, email: string) {
   let src: any, text = '', place = '', link = '', img: string | null = null, at: string | null = null, via = 'social';
   if (kind === 'social') {
     [src] = await sql`select * from public.social_items where id = ${id}`; if (!src) throw new Error('item not found');
     if (src.post_id) return { post_id: Number(src.post_id), existed: true };
-    text = src.caption; link = src.permalink; at = src.posted_at ? new Date(src.posted_at).toISOString() : null; img = src.stored_media_url || (await storeMedia(src));
-    if (!img) throw new Error('this post has no image we can use');
+    text = src.caption; link = src.permalink; at = src.posted_at ? new Date(src.posted_at).toISOString() : null;
     const villages = await loadVillages();
     const geo = K.kalavadTaluka(src.caption, villages);
     if (!geo.ok) throw new Error('not Kalavad taluka news: ' + geo.reason);
@@ -296,15 +307,15 @@ async function makeDraft(kind: string, id: number, uid: string, email: string) {
     if (src.post_id) return { post_id: Number(src.post_id), existed: true };
     via = 'local-radar'; text = [src.title, src.summary].filter(Boolean).join('\n'); place = src.village || ''; link = src.source_url || src.maps_url || '';
     const t0 = src.published_at || src.detected_at; at = t0 ? new Date(t0).toISOString() : null;
-    const og = link ? await ogImage(link) : null; if (og) img = await storeMedia({ platform: 'web', external_id: 'lead-' + id, thumb_url: og, media_type: 'image' });
   }
   const c = await rewrite(text, place);
+  img = await generateRefPhoto(c.headline, c.summary, c.points.join('\n'));
   const loc = c.location || place || 'કાલાવડ';
   let videoUrl: string | null = null, videoKind: string | null = null, videoPoster: string | null = img;
   if (kind === 'social' && (src.media_type === 'video' || src.platform === 'youtube')) {
     videoUrl = src.stored_video_url || (await storeVideo(src));
     const play = K.playableVideo({ ...src, stored_video_url: videoUrl });
-    if (play) { videoUrl = play.kind === 'mp4' ? (videoUrl || play.url) : play.url; videoKind = play.kind; videoPoster = play.poster || img; }
+    if (play) { videoUrl = play.kind === 'mp4' ? (videoUrl || play.url) : play.url; videoKind = play.kind; videoPoster = img; }
   }
   const tags = [...new Set(['Kalavad', 'કાલાવડ', 'Jamnagar', ...c.hashtags])].slice(0, 10).map((x) => '#' + x);
   const caption = '📰 ' + c.headline + '\n\n' + c.summary + (c.points.length ? '\n\n' + c.points.map((p) => '▪️ ' + p).join('\n') : '')
@@ -318,7 +329,8 @@ async function makeDraft(kind: string, id: number, uid: string, email: string) {
       values (${pid}, ${sid}, ${c.headline}, ${c.summary}, ${caption}, ${tx.json(tags)}, ${tx.json([loc])}, 'general', 'local', 'gu', 'news', 60, 'draft', ${loc}, ${loc}, null, null, '[]'::jsonb, 1, ${via + '-draft'}, true, now(), now(), ${videoUrl}, ${videoKind}, ${videoPoster})`;
     if (kind === 'social') await tx`update public.social_items set status = 'drafted', post_id = ${pid}, updated_at = now() where id = ${id}`;
     else await tx`update public.local_leads set status = 'converted', post_id = ${pid}, updated_by = ${uid}, updated_at = now() where id = ${id}`;
-    await tx`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details) values (${uid}, ${email}, ${kind === 'social' ? 'social.make_draft' : 'lead.make_draft'}, 'post', ${String(pid)}, ${tx.json({ item: id, kind })})`;
+    if (img) await tx`update public.posts set media_override = ${tx.json({ url: img, kind: 'image', source: 'ai-ref', at: new Date().toISOString() })} where id = ${pid}`;
+    await tx`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details) values (${uid}, ${email}, ${kind === 'social' ? 'social.make_draft' : 'lead.make_draft'}, 'post', ${String(pid)}, ${tx.json({ item: id, kind, photo: img ? 'ai-ref' : 'branded-frame' })})`;
     return { post_id: Number(pid), headline: c.headline, image: !!img, video: !!videoUrl, writer: c.model };
   });
 }

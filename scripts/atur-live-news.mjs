@@ -4,31 +4,24 @@
  * Live genuine Gujarati news scout for AT THIS TIME KALAVAD.
  * Fetches genuine live feeds (Kalavad / Jamnagar / Rajkot / Saurashtra / Gujarat),
  * sorts strictly newest-first by real published_at, filters stale/duplicate/junk,
- * resolves clean non-watermarked photos (POSTER_MODE=template: article -> translated free stock -> branded frame),
+ * generates a new reference-grounded Gujarat photo via media-ai (never a publisher / article photo),
  * renders official Slide 1 + Slide 2 posters with atmDate(), uploads to Supabase 'posters' bucket,
  * and inserts directly into public.stories + public.posts (status: 'draft').
  *
  * Usage:
  *   node scripts/atur-live-news.mjs [--limit 6] [--dry-run] [--request-id <uuid>]
  */
-import path from 'path';
-import { createRequire } from 'module';
 import { XMLParser } from 'fast-xml-parser';
 import {
   callAturBridge,
   renderAndUploadPosters,
-  uploadPhotoBytes,
+  generateKalavadRefPhoto,
   stripPublisherSuffix,
   sanitizePublicGujarati,
 } from './atur-bridge-client.mjs';
 import { sanitizeHeadline } from '../lib/gujarati-text.mjs';
 
 process.env.POSTER_MODE = 'template';
-
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const require = createRequire(path.join(root, 'package.json'));
-const jiti = require('jiti')(path.join(root, 'scripts', 'x.cjs'), { interopDefault: true });
-const { resolvePosterPhoto } = jiti(path.join(root, 'lib', 'poster-photo.ts'));
 
 const args = process.argv.slice(2);
 const argVal = (flag, def = null) => {
@@ -272,23 +265,11 @@ async function main() {
       ? it.excerpt
       : `${place} વિસ્તારમાંથી તાજા સમાચાર: ${it.title}.`;
 
-    // Resolve clean photo (article first -> translated free stock -> branded frame; 0 Gemini image calls)
-    const photoLog = [];
-    const resolved = await resolvePosterPhoto(
-      {
-        article: { candidates: it.imageCandidates, referer: it.link },
-        link: it.link,
-        keywords: `${category} ${place}`,
-        allowFlux: false,
-        headline: it.title,
-        summary,
-      },
-      photoLog
-    );
+    // New original photo from the private Gujarat reference bank. Never copy the article / publisher image.
+    const resolved = DRY_RUN ? null : await generateKalavadRefPhoto({ headline: it.title, summary, body: it.excerpt || summary });
 
     const slug = `live-${Date.now()}-${i + 1}`;
-    // Persist the resolved photo itself (CORS-enabled post-media) so Kalavad Admin's live Slide 1 can draw it.
-    const photoUrl = resolved?.bytes ? await uploadPhotoBytes(resolved.bytes, slug, DRY_RUN).catch((e) => { console.warn('photo upload failed', e?.message); return null; }) : null;
+    const photoUrl = resolved?.url || null;
     const posters = await renderAndUploadPosters({
       slug,
       headline: it.title,
@@ -349,7 +330,7 @@ async function main() {
       headline: it.title,
       place,
       published_at: it.publishedIso,
-      photo_via: resolved ? `${resolved.via} (${resolved.detail})` : 'branded-frame',
+      photo_via: resolved ? `${resolved.via}${resolved.beat ? ' · ' + resolved.beat : ''}` : 'branded-frame',
       photo_url: photoUrl,
       kalavad_match: km.why,
       frame_url: posters.frame_url,
