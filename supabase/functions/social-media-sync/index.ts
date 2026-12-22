@@ -7,6 +7,7 @@ import postgres from 'npm:postgres@3.4.5';
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import * as F from './fetchers.js';
 import * as A from './apify.js';
+import * as K from './kalavad-filter.js';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -64,16 +65,49 @@ async function storeMedia(it: any): Promise<string | null> {
   } catch { return null; }
 }
 
-/** Gemini: is this a real local news item for Kalavad / Jamnagar district? score 0-100 + one-line reason. Falls back to the heuristic. */
-async function aiScore(items: any[]): Promise<Map<number, { score: number; reason: string }>> {
-  const out = new Map<number, { score: number; reason: string }>(); if (!items.length) return out;
+/** Copy a playable video URL: YouTube stays a watch link; Instagram MP4 is stored so the portal does not depend on expiring CDN links. */
+async function storeVideo(it: any): Promise<string | null> {
+  const play = K.playableVideo(it); if (!play) return null;
+  if (play.kind === 'youtube') return play.url;
+  const src = it.media_url; if (!src || !/^https:\/\//.test(src) || /youtube\.com|youtu\.be/.test(src)) return play.url || null;
+  try {
+    const r = await fetch(src, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(25000) });
+    const ct = ((r.headers.get('content-type') || '').split(';')[0] || 'video/mp4').toLowerCase();
+    if (!r.ok || !(ct.startsWith('video/') || ct === 'application/octet-stream')) return null;
+    const buf = new Uint8Array(await r.arrayBuffer()); if (buf.length < 8000 || buf.length > 50e6) return null;
+    const path = it.platform + '/' + String(it.external_id).replace(/[^A-Za-z0-9_-]/g, '_') + '.mp4';
+    const up = await fetch(URL_ + '/storage/v1/object/' + BUCKET + '/' + path, { method: 'POST', headers: { authorization: 'Bearer ' + SERVICE, apikey: SERVICE, 'content-type': 'video/mp4', 'x-upsert': 'true', 'cache-control': 'max-age=31536000' }, body: buf });
+    if (!up.ok) return null;
+    return URL_ + '/storage/v1/object/public/' + BUCKET + '/' + path;
+  } catch { return null; }
+}
+
+async function loadVillages(): Promise<{ en: string; gu: string }[]> {
+  try {
+    const rows = await sql`select en, gu from public.keywords where kind = 'village' and parent = 'kalavad' and enabled`;
+    if (rows.length) return rows.map((r: any) => ({ en: String(r.en || ''), gu: String(r.gu || r.en || '') }));
+  } catch { /* fallback */ }
+  return K.FALLBACK_VILLAGES;
+}
+
+function parseScoreJson(t: string): any[] {
+  const raw = String(t || '').trim(); if (!raw) return [];
+  try { const v = JSON.parse(raw); return Array.isArray(v) ? v : Array.isArray(v?.items) ? v.items : []; } catch { /* extract */ }
+  const m = raw.match(/\[[\s\S]*\]/); if (!m) return [];
+  try { const v = JSON.parse(m[0]); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+
+/** Gemini: Kalavad-taluka news score 0-100. Empty map + error string when every model fails (caller keeps the heuristic). */
+async function aiScore(items: any[]): Promise<{ scores: Map<number, { score: number; reason: string }>; error: string }> {
+  const scores = new Map<number, { score: number; reason: string }>(); if (!items.length) return { scores, error: '' };
   const key = await vaultKey('gemini_api_key', 'GEMINI_API_KEY');
-  if (!key) return out;
-  const prompt = 'You are the news editor of a Gujarati local news portal for Kalavad town (Jamnagar district, Gujarat, India). '
-    + 'For each social-media post below, rate 0-100 how good it is as a NEWS story for our readers (real local event/incident/public information in or near Kalavad, Jamnagar, Rajkot; '
-    + 'high = fresh local news; low = ads, promotions, greetings, memes, motivational quotes, unrelated places, personal posts). Give a short English reason (max 12 words). '
-    + 'Return JSON array [{"i":index,"score":n,"reason":"..."}].\n\n'
-    + items.map((it, i) => '#' + i + ' [' + it.platform + (it.posted_at ? ' ' + it.posted_at.slice(0, 10) : '') + '] ' + String(it.caption || '').replace(/\s+/g, ' ').slice(0, 600)).join('\n');
+  if (!key) return { scores, error: 'no gemini key' };
+  const prompt = 'You are the news editor of a Gujarati local news portal for Kalavad TALUKA only (Kalavad town and its villages in Jamnagar district, Gujarat, India). '
+    + 'Score 0-100. HIGH only for real news that happened in Kalavad town or a Kalavad-taluka village. '
+    + 'Score 0-20 for Rajkot city, Jamnagar city, Kalavad Road / Kalawad Road street news, Lalpur, Dhrol, ads, greetings, vlogs, songs, and unrelated places. '
+    + 'Give a short English reason (max 12 words). Return a JSON array [{"i":index,"score":n,"reason":"..."}].\n\n'
+    + items.map((it, i) => '#' + i + ' [' + it.platform + (it.posted_at ? ' ' + String(it.posted_at).slice(0, 10) : '') + '] ' + String(it.caption || '').replace(/\s+/g, ' ').slice(0, 600)).join('\n');
+  let last = 'gemini failed';
   for (const model of MODELS) {
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
@@ -81,14 +115,16 @@ async function aiScore(items: any[]): Promise<Map<number, { score: number; reaso
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 4000 } }),
         signal: AbortSignal.timeout(45000),
       });
-      const j: any = await r.json().catch(() => ({})); if (!r.ok) continue;
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok) { last = model + ' HTTP ' + r.status + ' ' + String(j?.error?.message || '').slice(0, 80); continue; }
       const t = j?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
-      const arr = JSON.parse(t);
-      for (const x of Array.isArray(arr) ? arr : []) { const i = Number(x.i), s = Math.round(Number(x.score)); if (Number.isInteger(i) && i >= 0 && i < items.length && s >= 0 && s <= 100) out.set(i, { score: s, reason: 'AI: ' + String(x.reason || '').slice(0, 140) }); }
-      return out;
-    } catch { /* next model */ }
+      const arr = parseScoreJson(t);
+      for (const x of arr) { const i = Number(x.i), s = Math.round(Number(x.score)); if (Number.isInteger(i) && i >= 0 && i < items.length && s >= 0 && s <= 100) scores.set(i, { score: s, reason: 'AI: ' + String(x.reason || '').slice(0, 140) }); }
+      if (scores.size) return { scores, error: '' };
+      last = model + ' empty score list';
+    } catch (e) { last = model + ' ' + String((e as Error).message || e).slice(0, 80); }
   }
-  return out;
+  return { scores, error: last };
 }
 
 type Result = { kind: 'account' | 'keyword'; account_id?: number; platform: string; label: string; status: string; note: string; items: any[] };
@@ -154,17 +190,41 @@ async function runScan(results: Result[], trigger: string, by: string | null) {
     if (r.kind === 'account' && r.account_id) await sql`update public.social_accounts set last_scan_at = now(), last_status = ${r.status}, last_found = ${(r.items || []).length}, last_error = ${r.status === 'ok' ? null : r.note.slice(0, 300)} where id = ${r.account_id}`;
     report.sources.push({ kind: r.kind, platform: r.platform, label: r.label, status: r.status, note: r.note, fetched: (r.items || []).length, kept });
   }
-  // media copies + AI news score for new items
-  await pool(fresh, 6, async (it) => { const u = await storeMedia(it); if (u) await sql`update public.social_items set stored_media_url = ${u} where id = ${it.id}`; });
-  const toScore = fresh.filter((x) => x.isNew).slice(0, 30);
+  // media copies + playable video + Kalavad-taluka score (new items, then unscored backlog)
+  const villages = await loadVillages();
+  await pool(fresh, 4, async (it) => {
+    const u = await storeMedia(it); if (u) await sql`update public.social_items set stored_media_url = ${u} where id = ${it.id}`;
+    if (it.media_type === 'video' || it.platform === 'youtube') {
+      const v = await storeVideo(it); if (v) await sql`update public.social_items set stored_video_url = ${v} where id = ${it.id}`;
+    }
+  });
+  const pending = await sql`select id, platform, caption, media_type, posted_at, stored_media_url, stored_video_url, media_url, permalink, thumb_url, external_id
+    from public.social_items
+    where status = 'new' and (news_reason is null or news_reason not like 'AI:%')
+    order by (media_type = 'video') desc, first_seen_at desc
+    limit 40`;
+  for (const it of pending) {
+    if ((it.media_type === 'video' || it.platform === 'youtube') && !it.stored_video_url) {
+      const v = await storeVideo(it); if (v) { it.stored_video_url = v; await sql`update public.social_items set stored_video_url = ${v} where id = ${it.id}`; }
+    }
+    const h = K.kalavadScore(it, villages);
+    if (!h.ok) await sql`update public.social_items set news_score = ${h.score}, news_reason = ${'Kalavad filter: ' + h.reason} where id = ${it.id} and (news_reason is null or news_reason not like 'AI:%')`;
+  }
+  const toScore = pending.filter((it: any) => K.kalavadTaluka(it.caption, villages).ok).slice(0, 30);
   const ai = await aiScore(toScore);
-  for (const [i, v] of ai) await sql`update public.social_items set news_score = ${v.score}, news_reason = ${v.reason} where id = ${toScore[i].id}`;
+  for (const [i, v] of ai.scores) {
+    const geo = K.kalavadTaluka(toScore[i].caption, villages);
+    const score = geo.ok ? v.score : Math.min(v.score, 15);
+    await sql`update public.social_items set news_score = ${score}, news_reason = ${geo.ok ? v.reason : 'Kalavad filter: ' + geo.reason} where id = ${toScore[i].id}`;
+  }
   const newItems = fresh.filter((x) => x.isNew).length;
   const bad = report.sources.filter((s: any) => s.status !== 'ok' && s.status !== 'needs_login').length;
   const status = bad === 0 ? 'ok' : bad < report.sources.length ? 'partial' : 'error';
-  report.ai_scored = ai.size;
+  report.ai_scored = ai.scores.size;
+  report.ai_error = ai.error || null;
+  report.kalavad_candidates = toScore.length;
   await sql`update public.social_scan_runs set finished_at = now(), status = ${status}, found = ${found}, new_items = ${newItems}, report = ${sql.json(report)} where id = ${run.id}`;
-  return { run: Number(run.id), status, found, new_items: newItems, ai_scored: ai.size, apify: lastApify ? { used: lastApify.used, notes: lastApify.notes } : null, sources: report.sources };
+  return { run: Number(run.id), status, found, new_items: newItems, ai_scored: ai.scores.size, ai_error: ai.error || null, apify: lastApify ? { used: lastApify.used, notes: lastApify.notes } : null, sources: report.sources };
 }
 
 
@@ -227,6 +287,10 @@ async function makeDraft(kind: string, id: number, uid: string, email: string) {
     if (src.post_id) return { post_id: Number(src.post_id), existed: true };
     text = src.caption; link = src.permalink; at = src.posted_at ? new Date(src.posted_at).toISOString() : null; img = src.stored_media_url || (await storeMedia(src));
     if (!img) throw new Error('this post has no image we can use');
+    const villages = await loadVillages();
+    const geo = K.kalavadTaluka(src.caption, villages);
+    if (!geo.ok) throw new Error('not Kalavad taluka news: ' + geo.reason);
+    place = geo.place;
   } else {
     [src] = await sql`select * from public.local_leads where id = ${id}`; if (!src) throw new Error('lead not found');
     if (src.post_id) return { post_id: Number(src.post_id), existed: true };
@@ -235,21 +299,27 @@ async function makeDraft(kind: string, id: number, uid: string, email: string) {
     const og = link ? await ogImage(link) : null; if (og) img = await storeMedia({ platform: 'web', external_id: 'lead-' + id, thumb_url: og, media_type: 'image' });
   }
   const c = await rewrite(text, place);
-  const loc = c.location || 'કાલાવડ';
+  const loc = c.location || place || 'કાલાવડ';
+  let videoUrl: string | null = null, videoKind: string | null = null, videoPoster: string | null = img;
+  if (kind === 'social' && (src.media_type === 'video' || src.platform === 'youtube')) {
+    videoUrl = src.stored_video_url || (await storeVideo(src));
+    const play = K.playableVideo({ ...src, stored_video_url: videoUrl });
+    if (play) { videoUrl = play.kind === 'mp4' ? (videoUrl || play.url) : play.url; videoKind = play.kind; videoPoster = play.poster || img; }
+  }
   const tags = [...new Set(['Kalavad', 'કાલાવડ', 'Jamnagar', ...c.hashtags])].slice(0, 10).map((x) => '#' + x);
   const caption = '📰 ' + c.headline + '\n\n' + c.summary + (c.points.length ? '\n\n' + c.points.map((p) => '▪️ ' + p).join('\n') : '')
     + '\n\n🔔 રોજ તાજા સ્થાનિક સમાચાર માટે @at_this_time_kalavad ને ફોલો કરો\n💬 તમારો અભિપ્રાય કોમેન્ટમાં જણાવો\n📍 ' + loc + ', જામનગર\n\n' + tags.join(' ');
   const body = c.points.join('\n');
   return await sql.begin(async (tx: any) => {
     const [{ sid }] = await tx`select nextval('private.mandi_share_seq') as sid`; const [{ pid }] = await tx`select nextval('private.mandi_share_seq') as pid`;
-    await tx`insert into public.stories (id, title, excerpt, body, link, publisher, image_url, published_at, tag, place, kalavad, kscore, focus, category, via, public_url)
-      values (${sid}, ${c.headline}, ${c.summary}, ${body}, ${link || null}, null, ${img}, ${at || new Date().toISOString()}, 'kalavad', ${loc}, true, 60, 'local', 'general', ${via}, null)`;
-    await tx`insert into public.posts (id, story_id, headline, summary, caption, hashtags, keywords, category, focus, lang, template, score, status, keyword, location, frame_url, reel_frame_url, slides, rev, summarizer, active, created_at, pipeline_updated_at)
-      values (${pid}, ${sid}, ${c.headline}, ${c.summary}, ${caption}, ${tx.json(tags)}, ${tx.json([loc])}, 'general', 'local', 'gu', 'news', 60, 'draft', ${loc}, ${loc}, null, null, '[]'::jsonb, 1, ${via + '-draft'}, true, now(), now())`;
+    await tx`insert into public.stories (id, title, excerpt, body, link, publisher, image_url, published_at, tag, place, kalavad, kscore, focus, category, via, public_url, video_url, video_kind)
+      values (${sid}, ${c.headline}, ${c.summary}, ${body}, ${link || null}, null, ${img}, ${at || new Date().toISOString()}, 'kalavad', ${loc}, true, 60, 'local', 'general', ${via}, null, ${videoUrl}, ${videoKind})`;
+    await tx`insert into public.posts (id, story_id, headline, summary, caption, hashtags, keywords, category, focus, lang, template, score, status, keyword, location, frame_url, reel_frame_url, slides, rev, summarizer, active, created_at, pipeline_updated_at, video_url, video_kind, video_poster)
+      values (${pid}, ${sid}, ${c.headline}, ${c.summary}, ${caption}, ${tx.json(tags)}, ${tx.json([loc])}, 'general', 'local', 'gu', 'news', 60, 'draft', ${loc}, ${loc}, null, null, '[]'::jsonb, 1, ${via + '-draft'}, true, now(), now(), ${videoUrl}, ${videoKind}, ${videoPoster})`;
     if (kind === 'social') await tx`update public.social_items set status = 'drafted', post_id = ${pid}, updated_at = now() where id = ${id}`;
     else await tx`update public.local_leads set status = 'converted', post_id = ${pid}, updated_by = ${uid}, updated_at = now() where id = ${id}`;
     await tx`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details) values (${uid}, ${email}, ${kind === 'social' ? 'social.make_draft' : 'lead.make_draft'}, 'post', ${String(pid)}, ${tx.json({ item: id, kind })})`;
-    return { post_id: Number(pid), headline: c.headline, image: !!img, writer: c.model };
+    return { post_id: Number(pid), headline: c.headline, image: !!img, video: !!videoUrl, writer: c.model };
   });
 }
 

@@ -12,6 +12,7 @@ import { DESIGN_V } from './site';
 import { applyMediaOverride, repairMediaOverrides } from './media-override';
 import { sha, normTitle } from './fetcher';
 import { classify } from './classify';
+import { ensureMedia, LOCAL_PREFIX } from './media';
 
 const URL_ = process.env.SUPABASE_SYNC_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync';
 const SITE = (process.env.PUBLIC_SITE_URL || 'https://dippaun.github.io/at-this-time-news').replace(/\/$/, '');
@@ -38,8 +39,27 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
   for (const p of r.posts || []) {
     const row = d.prepare('SELECT * FROM posts WHERE id=?').get(p.id) as any;
     ackPosts.push({ id: p.id, version: p.admin_version });
-    if (!row) continue;
+    if (!row) {
+      // Instant Social / Location drafts (ids >= 5e9) live only in Supabase until an editor approves them.
+      if (Number(p.id) >= 5e9 && p.story_kalavad && (p.status === 'approved' || p.status === 'published')) {
+        try {
+          const imported = await importInstantDraft(wsId, p);
+          if (imported) { log(wsId, 'success', `Admin panel: imported approved video/news draft #${p.id} onto the Kalavad portal`); changed++; }
+        } catch (e: any) { ackPosts.pop(); log(wsId, 'warn', `Could not import approved draft #${p.id}: ${String(e.message).slice(0, 120)}`); continue; }
+      }
+      continue;
+    }
     const status = p.status === 'draft' ? 'pending' : p.status;
+    if (p.video_url) {
+      try {
+        const item = d.prepare('SELECT id, media FROM items WHERE id=?').get(row.item_id) as any;
+        if (item) {
+          let media: any = {}; try { media = JSON.parse(item.media || '{}'); } catch { media = {}; }
+          const videos = Array.isArray(media.videos) ? media.videos : [];
+          if (!videos.includes(p.video_url)) { media.videos = [p.video_url, ...videos].slice(0, 3); d.prepare('UPDATE items SET media=? WHERE id=?').run(JSON.stringify(media), item.id); }
+        }
+      } catch { /* keep going */ }
+    }
     const visual = (p.headline || '') !== (row.headline || '') || (p.summary || '') !== (row.summary || '');
     const tags = Array.isArray(p.hashtags) ? p.hashtags : JSON.parse(row.hashtags || '[]');
     if (p.caption != null && p.caption !== row.caption) { // a human changed the caption: keep the structured copy but mark it so the backfill never overwrites it
@@ -95,6 +115,7 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
         if (!title || !sm.permalink) throw new Error('social item has no text');
         if (!sm.image_url) throw new Error('social item has no image');
         const link = String(sm.permalink);
+        const videoUrl = String(sm.video_url || '');
         let item = d.prepare('SELECT id FROM items WHERE ws_id=? AND link_hash=?').get(wsId, sha(link)) as any;
         if (!item) {
           const c = classify(title, cap, 'general');
@@ -102,6 +123,9 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
             VALUES (?,NULL,?,?,?,?,?,'',?,?,?,?,?,?,?,'kalavad','social',60,1)`)
             .run(wsId, sha(link), sha(normTitle(title) + ':social' + sm.id), title, link, cap.slice(0, 4000), String(sm.image_url), /[\u0A80-\u0AFF]/.test(cap) ? 'gu' : 'en', sm.posted_at ? Date.parse(sm.posted_at) : Date.now(), Date.now(), c.category, c.focus, 40 + c.priority);
           item = { id: Number(info.lastInsertRowid) };
+        }
+        if (item?.id && /^https:\/\//.test(videoUrl)) {
+          d.prepare('UPDATE items SET media=? WHERE id=?').run(JSON.stringify({ images: [String(sm.image_url)], videos: [videoUrl] }), item.id);
         }
         if (!item?.id) throw new Error('could not queue the social post as a story');
         await deps.createPostForItem(wsId, item.id);
@@ -141,6 +165,37 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
   if (ackPosts.length || ackSources.length || ackJobs.length) await call({ action: 'ack', posts: ackPosts, sources: ackSources, jobs: ackJobs });
   if (changed) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now()));
   return changed;
+}
+
+/** Copy an approved instant draft (Social Media / Location Traffic, ids >= 5e9) into SQLite so the static Kalavad portal can show it. */
+async function importInstantDraft(wsId: number, p: any): Promise<boolean> {
+  const d = db();
+  const title = String(p.headline || p.story_title || '').trim();
+  if (!title) throw new Error('draft has no headline');
+  const poster = String(p.video_poster || p.story_image || '');
+  let image = poster;
+  if (poster && /^https:\/\//.test(poster)) {
+    const file = await ensureMedia(poster);
+    if (file) image = LOCAL_PREFIX + path.basename(file);
+    else if (p.video_kind === 'youtube' && p.video_url) {
+      // YouTube thumbs are normally skipped; keep the https poster so the portal can still play the video.
+      image = poster;
+    }
+  }
+  if (!image) throw new Error('draft has no poster image');
+  const itemId = Number(p.story_id) || Number(p.id);
+  const link = 'kalavad-draft:' + p.id; // public portal must never expose the original social permalink
+  const published = p.story_published_at ? Date.parse(p.story_published_at) : Date.now();
+  const videos = p.video_url ? [String(p.video_url)] : [];
+  const media = JSON.stringify({ images: image ? [image] : [], videos });
+  d.prepare(`INSERT OR REPLACE INTO items (id, ws_id, source_id, link_hash, title_hash, title, link, description, publisher, image_url, lang, published_at, fetched_at, category, focus, priority, processed, tag, via, kscore, kprimary, kplace, place, body, media, image_src)
+    VALUES (?,?,NULL,?,?,?,?,?,'',?,'gu',?,?,?,?,?,1,'kalavad','social-draft',80,1,?,?,?,?,?)`)
+    .run(itemId, wsId, sha(link), sha(normTitle(title) + ':draft' + p.id), title, link, String(p.summary || p.story_excerpt || '').slice(0, 4000), image, published, Date.now(), p.category || 'general', p.focus || 'local', 80, String(p.location || p.story_place || 'કાલાવડ'), String(p.location || p.story_place || 'કાલાવડ'), String(p.story_body || p.summary || '').slice(0, 6000), media, image.startsWith('/api/media/') ? 'publisher' : 'remote');
+  const status = p.status === 'published' ? 'published' : 'approved';
+  d.prepare(`INSERT OR REPLACE INTO posts (id, ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus, score, lang, template, status, summarizer, rev, created_at, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+    .run(p.id, wsId, itemId, title, String(p.summary || ''), String(p.caption || ''), JSON.stringify([p.location || 'કાલાવડ']), JSON.stringify(Array.isArray(p.hashtags) ? p.hashtags : []), p.category || 'general', p.focus || 'local', 80, 'gu', 'news', status, 'social-draft', Date.now(), Date.now());
+  return true;
 }
 
 const validationOf = (flags: string) => { try { return JSON.parse(flags || '{}').validation || null; } catch { return null; } };

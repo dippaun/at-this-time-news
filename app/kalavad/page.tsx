@@ -1,14 +1,16 @@
 /* eslint-disable @next/next/no-img-element */
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Sprout, Play, Film, ExternalLink, MapPin, Radio, RefreshCw } from 'lucide-react';
+import { Sprout, Play, Film, MapPin, Radio, RefreshCw } from 'lucide-react';
 import { latestRates } from '@/lib/db';
-import { kalavadStories, fmtTime, timeAgo, type KStory } from '@/lib/queries';
+import { kalavadStories, kalavadVideoStories, fmtTime, timeAgo, type KStory } from '@/lib/queries';
 import { kalavadReels } from '@/lib/reels';
 import { SECTIONS } from '@/lib/kalavad';
 import { portalWorkspace, SectionTitle } from '@/components/portal/portal-shell';
 import { KalavadShell } from '@/components/kalavad/shell';
 import { KCard, KLead, KCompact, kHref } from '@/components/kalavad/cards';
+import { KalavadPlayer, playableOf } from '@/components/kalavad/video';
+import { KalavadPublishedVideos } from '@/components/kalavad/video-feed';
 import { KNAV } from '@/components/kalavad/nav';
 import { SmartImage } from '@/components/ui/client';
 import { EmptyState } from '@/components/ui/empty';
@@ -62,7 +64,7 @@ export default function KalavadPage() {
   const used = new Set([lead?.id, ...side.map((s) => s.id)]);
   const sec = (key: string) => stories.filter((s) => s.section === key);
   const general = stories.filter((s) => s.section === 'general' && !used.has(s.id));
-  const videos = stories.filter((s) => s.yt);
+  const videos = kalavadVideoStories(ws.id, 12);
   const reels = kalavadReels(6);
   const villages = Array.from(new Map(stories.flatMap((s) => s.villages).map((v) => [v.gu, v])).values());
   const now = fmtTime(Date.now());
@@ -113,19 +115,26 @@ export default function KalavadPage() {
         <section className="mt-16"><SectionTitle id="events" kicker="Events & Religion" title={SECTIONS[4].gu} /><Grid items={sec('events')} empty="ઉત્સવ/ધર્મના નવા સમાચાર નથી" /></section>
         {general.length ? <section className="mt-16"><SectionTitle kicker="More" title="અન્ય સમાચાર" /><Grid items={general} empty="" /></section> : null}
 
-        {/* YouTube */}
+        {/* Video news: pipeline Kalavad videos + approved social video posts */}
         <section className="mt-16">
-          <SectionTitle id="video" kicker="Kalavad on YouTube" title="કાલાવડ YouTube પર" />
+          <SectionTitle id="video" kicker="Video News" title="વિડિયો સમાચાર" />
           {videos.length ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {videos.slice(0, 8).map((s) => (
-                <Link key={s.id} href={kHref(s.id)} className="group block overflow-hidden rounded-2xl border bg-card shadow-soft">
-                  <div className="relative"><SmartImage src={s.image_url} label="કાલાવડ" className="aspect-video w-full" /><span className="absolute inset-0 flex items-center justify-center bg-black/20 transition group-hover:bg-black/30"><span className="flex size-12 items-center justify-center rounded-full bg-brand-red text-white shadow-lg"><Play className="size-5 fill-white" /></span></span></div>
-                  <div className="gu line-clamp-2 p-3 text-[14px] font-bold leading-snug">{s.title}</div>
-                </Link>
-              ))}
+            <div className="grid gap-6 sm:grid-cols-2">
+              {videos.slice(0, 8).map((s) => {
+                const play = playableOf(s);
+                return (
+                  <article key={s.id} className="overflow-hidden rounded-2xl border bg-card shadow-soft">
+                    {play ? <KalavadPlayer play={play} className="rounded-none border-0" /> : <Link href={kHref(s.id)}><SmartImage src={s.image_url} label="કાલાવડ" className="aspect-video w-full" /></Link>}
+                    <div className="space-y-2 p-4">
+                      <Link href={kHref(s.id)} className="gu line-clamp-2 text-[16px] font-bold leading-snug hover:text-primary">{s.title}</Link>
+                      <p className="gu line-clamp-2 text-sm text-muted-foreground">{s.summary}</p>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
-          ) : <EmptyState title="હાલ કોઈ વીડિયો નથી" icon={<Play />} className="py-8"><span className="gu">કાલાવડ વિશેના YouTube વીડિયો મળતાં અહીં દેખાશે.</span></EmptyState>}
+          ) : <EmptyState title="હાલ કોઈ વિડિયો સમાચાર નથી" icon={<Play />} className="py-8"><span className="gu">કાલાવડ તાલુકાના વિડિયો સમાચાર મંજૂર થતાં અહીં ચાલશે.</span></EmptyState>}
+          <KalavadPublishedVideos />
         </section>
 
         {/* Reels */}
