@@ -8,6 +8,7 @@ import { liveModule } from './live.js';
 import { radarModule } from './radar.js';
 import { socialModule } from './social.js';
 import { validationModule, isNC, tabFilter } from './validation.js';
+import { createPostModule } from './create-post.js';
 import { packSlide2, resolveSlide2, SLIDE2_FOOTER, SLIDE2_KICKER } from '../lib/slide2.mjs';
 
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
@@ -21,7 +22,7 @@ const T = {
   gu: {
     brandSub: 'કાલાવડ કંટ્રોલ રૂમ', signIn: 'સાઇન ઇન', email: 'ઈમેલ', password: 'પાસવર્ડ', signOut: 'સાઇન આઉટ', loginSig: 'કાલાવડ <em>ન્યૂઝરૂમ</em>', standby: 'STANDBY · સિગ્નલની રાહ',
     loginLead: 'ડ્રાફ્ટ મંજૂર કરો, કૅપ્શન સુધારો, રીલ્સ અને મંડી ભાવ — એક જ કંટ્રોલ રૂમમાં.', loginNote: 'ફક્ત એડમિન દ્વારા બનાવેલા એકાઉન્ટ જ સાઇન ઇન કરી શકે.',
-    dashboard: 'ડેશબોર્ડ', drafts: 'ડ્રાફ્ટ કતાર', reels: 'રીલ્સ', ads: 'જાહેરાત', keywords: 'ગામ અને કીવર્ડ', mandi: 'મંડી ભાવ', users: 'યુઝર્સ', settings: 'સેટિંગ્સ', activity: 'પ્રવૃત્તિ', watcher: 'વૉચર હેલ્થ', radar: 'Google Location Traffic', social: 'સોશિયલ મીડિયા', livePv: 'લાઇવ પ્રિવ્યૂ',
+    dashboard: 'ડેશબોર્ડ', drafts: 'ડ્રાફ્ટ કતાર', create: 'નવી પોસ્ટ બનાવો', reels: 'રીલ્સ', ads: 'જાહેરાત', keywords: 'ગામ અને કીવર્ડ', mandi: 'મંડી ભાવ', users: 'યુઝર્સ', settings: 'સેટિંગ્સ', activity: 'પ્રવૃત્તિ', watcher: 'વૉચર હેલ્થ', radar: 'Google Location Traffic', social: 'સોશિયલ મીડિયા', livePv: 'લાઇવ પ્રિવ્યૂ',
     gNews: 'ન્યૂઝરૂમ', gData: 'ડેટા', gAdmin: 'એડમિન', menu: 'મેનુ', home: 'હોમ',
     nocontent: 'ન્યૂઝ કન્ટેન્ટ નથી (No basic news content but detected)', draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', rejected: 'નામંજૂર', published: 'પ્રકાશિત', all: 'બધા',
     approve: 'મંજૂર · પોસ્ટ માટે તૈયાર', reject: 'નામંજૂર', toDraft: 'ડ્રાફ્ટમાં પાછું', save: 'સેવ', edit: 'એડિટ', markPublished: 'પ્રકાશિત માર્ક',
@@ -53,7 +54,7 @@ const T = {
   en: {
     brandSub: 'Kalavad Control Room', signIn: 'Sign in', email: 'Email', password: 'Password', signOut: 'Sign out', loginSig: 'Kalavad <em>Newsroom</em>', standby: 'STANDBY · AWAITING SIGNAL',
     loginLead: 'Approve drafts, polish captions, run reels and mandi rates — from one control room.', loginNote: 'Only accounts created by an admin can sign in.',
-    dashboard: 'Dashboard', drafts: 'Draft queue', reels: 'Reels', ads: 'Ads', keywords: 'Villages & keywords', mandi: 'Mandi rates', users: 'Users', settings: 'Settings', activity: 'Activity', watcher: 'Watcher health', radar: 'Google Location Traffic', social: 'Social Media', livePv: 'Live preview',
+    dashboard: 'Dashboard', drafts: 'Draft queue', create: 'Create Post', reels: 'Reels', ads: 'Ads', keywords: 'Villages & keywords', mandi: 'Mandi rates', users: 'Users', settings: 'Settings', activity: 'Activity', watcher: 'Watcher health', radar: 'Google Location Traffic', social: 'Social Media', livePv: 'Live preview',
     gNews: 'Newsroom', gData: 'Data', gAdmin: 'Admin', menu: 'Menu', home: 'Home',
     nocontent: 'No news content (detected)', draft: 'Draft', approved: 'Ready', rejected: 'Rejected', published: 'Published', all: 'All',
     approve: 'Approve · ready to post', reject: 'Reject', toDraft: 'Back to draft', save: 'Save', edit: 'Edit', markPublished: 'Mark published',
@@ -97,6 +98,7 @@ const istMidnight = () => { const p = Object.fromEntries(new Intl.DateTimeFormat
 const tick = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date());
 const P = {
   dashboard: '<path d="M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z"/>', drafts: '<path d="M4 4h16v12H5.17L4 17.17zM8 8h8M8 12h5"/>',
+  create: '<path d="M12 5v14M5 12h14"/>', image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 16-5-5-4 4-2-2-5 5"/>',
   reels: '<path d="M4 4h16v16H4zM4 9h16M9 4l3 5M15 4l3 5M10 13v5l4-2.5z"/>', keywords: '<path d="M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
   mandi: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
@@ -136,6 +138,7 @@ let SM = null; const social = () => (SM ||= socialModule({ sb, $, $$, esc, toast
 let RD = null; const radar = () => (RD ||= radarModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Google Location Traffic (local radar leads)
 const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
 let LV = null; const lv = () => (LV ||= liveModule({ sb, $, $$, esc, ic, L: () => lang, timers: S.timers, onRefetch: () => refetchView() }));   // live-data bar: Refetch, last updated, no-news / scraper-down popup
+let CP = null; const cp = () => (CP ||= createPostModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, loadPhotoSafe }));   // Create Post tab
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
 
 // ---------- auth ----------
@@ -178,7 +181,7 @@ function loginView() {
 
 // ---------- shell ----------
 const NAV = [
-  { k: 'dashboard', g: 'gNews' }, { k: 'drafts', g: 'gNews' }, { k: 'reels', g: 'gNews' }, { k: 'ads', g: 'gNews' }, { k: 'watcher', g: 'gNews' }, { k: 'radar', g: 'gNews' }, { k: 'social', g: 'gNews' },
+  { k: 'dashboard', g: 'gNews' }, { k: 'drafts', g: 'gNews' }, { k: 'create', g: 'gNews', need: 'edit' }, { k: 'reels', g: 'gNews' }, { k: 'ads', g: 'gNews' }, { k: 'watcher', g: 'gNews' }, { k: 'radar', g: 'gNews' }, { k: 'social', g: 'gNews' },
   { k: 'mandi', g: 'gData' }, { k: 'keywords', g: 'gData' },
   { k: 'activity', g: 'gAdmin', need: 'edit' }, { k: 'users', g: 'gAdmin', need: 'admin' }, { k: 'settings', g: 'gAdmin' },
 ];
@@ -207,7 +210,7 @@ function mountShell() {
       ${lv().barHTML()}
       <div class="ticker" id="ticker"><div class="onair"><i></i>ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
       <section id="view" class="view"></section></main></div>
-  <nav class="tabbar">${[['dashboard', 'home'], ['drafts', 'drafts'], ['reels', 'reels'], ['ads', 'ads'], ['mandi', 'mandi']].map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ic(k)}<span>${esc(t(l === 'drafts' ? 'draft' : l === 'home' ? 'home' : k))}</span>${k === 'drafts' ? '<em id="tab-count"></em>' : ''}</a>`).join('')}<button id="tabmenu">${ic('menu')}<span>${esc(t('menu'))}</span></button></nav>`;
+  <nav class="tabbar">${[['dashboard', 'home'], ...(can.edit() ? [['create', 'create']] : []), ['drafts', 'drafts'], ['reels', 'reels'], ['ads', 'ads'], ...(can.edit() ? [] : [['mandi', 'mandi']])].map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ic(k)}<span>${esc(t(l === 'drafts' ? 'draft' : l === 'home' ? 'home' : k))}</span>${k === 'drafts' ? '<em id="tab-count"></em>' : ''}</a>`).join('')}<button id="tabmenu">${ic('menu')}<span>${esc(t('menu'))}</span></button></nav>`;
   bindLang(); updateNavState();
   $('#out').addEventListener('click', async () => { await sb.auth.signOut(); S.session = null; S.me = null; mountShell(); });
   $('#burger').addEventListener('click', openDrawer); $('#tabmenu').addEventListener('click', openDrawer); $('#scrim').addEventListener('click', closeDrawer); $('#cmdk').addEventListener('click', openPalette);
@@ -407,7 +410,7 @@ async function recoverSlide(img) {
   img.src = PENDING_FRAME; img.dataset.recovered = 'pending';   // never fall back to the raw photo
 }
 /** The new photo inside the post's own poster frame (client-side, see poster-frame.js). Returns a blob: URL, or null (caller keeps the placeholder). */
-const PF_URL = new URL('poster-frame.js?v=pf8', import.meta.url).href
+const PF_URL = new URL('poster-frame.js?v=pf9', import.meta.url).href
 const KALAVAD_BRAND = { brandName: 'AT THIS TIME', brandTag: 'KALAVAD', handle: '@at_this_time_kalavad' };
 const GU_DAYS = ['રવિવાર', 'સોમવાર', 'મંગળવાર', 'બુધવાર', 'ગુરુવાર', 'શુક્રવાર', 'શનિવાર'];
 /** The poster's date line (lib/render.tsx dateLine): dd/mm/yyyy + Gujarati weekday, IST, of the story's publish time. */
@@ -531,6 +534,7 @@ const srcHealth = (s) => (!s.enabled ? 'o' : !String(s.last_status || '').toLowe
 const VIEWS = {
   async radar(v) { return radar().render(v); },
   async social(v) { return social().render(v); },
+  async create(v) { return cp().render(v); },
   async dashboard(v, live) {
     const c = (q) => q.then((r) => r.count ?? 0);
     const head = () => sb.from('posts').select('id, stories!inner(kalavad)', { count: 'exact', head: true }).eq('active', true).eq('stories.kalavad', true);

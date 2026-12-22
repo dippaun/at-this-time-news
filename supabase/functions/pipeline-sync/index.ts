@@ -50,9 +50,9 @@ Deno.serve(async (req) => {
       let posts;
       try {
         posts = await sql`select p.id, p.status, p.headline, p.summary, p.caption, p.hashtags, p.media_override, p.poster_layout, p.slide2, p.validation, p.admin_version,
-            p.video_url, p.video_kind, p.video_poster, p.location, p.story_id, p.keyword,
+            p.video_url, p.video_kind, p.video_poster, p.location, p.story_id, p.keyword, p.frame_url, p.slides, p.summarizer, p.template,
             s.title as story_title, s.excerpt as story_excerpt, s.body as story_body, s.image_url as story_image, s.published_at as story_published_at,
-            s.place as story_place, s.link as story_link, s.kalavad as story_kalavad, s.video_url as story_video_url, s.video_kind as story_video_kind
+            s.place as story_place, s.link as story_link, s.kalavad as story_kalavad, s.video_url as story_video_url, s.video_kind as story_video_kind, s.via as story_via
           from public.posts p left join public.stories s on s.id = p.story_id
           where p.admin_version > p.admin_synced_version order by p.id limit 200`;
       } catch {

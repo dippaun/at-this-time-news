@@ -121,7 +121,7 @@ export function settingsForPost(p: any, s: WorkspaceSettings): WorkspaceSettings
   if (p.place && !k) return { ...s, location: p.place, cityTag: `#${String(p.place).replace(/\s+/g, '')}` };
   return k?.gu ? { ...s, location: k.gu, cityTag: `#${k.label.replace(/\s+/g, '')}` } : s;
 }
-export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.image_src, i.publisher, i.published_at, i.title, i.link, i.tag, i.via, i.place FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
+export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.image_src, i.publisher, i.published_at, i.title, i.link, i.tag, i.via, i.place, i.media, i.body FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
 
 export async function renderPost(postId: number, designOverride?: string | null, brand: FrameBrand = 'kalavad'): Promise<string> {
   const p = postWithItem(postId);

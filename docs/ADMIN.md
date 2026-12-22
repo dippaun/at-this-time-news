@@ -4,7 +4,7 @@
 
 - Static client app (`admin-src/` → built into `public/admin/app.js`, `cd admin-src && npm ci && npm run build`).
 - Supabase project `at-this-time-kalavad` (ref `ieuvqiuzqyqfiiayafqo`, ap-south-1, free tier). Browser uses only the publishable key; every permission is enforced by Postgres RLS (`supabase/migrations/`).
-- Roles live in `public.profiles.role` (not user-editable): **viewer** reads everything; **editor** approves/rejects drafts, edits headline/summary/caption/hashtags, queues frame/text regeneration, hides reels; **admin** also manages users, villages/keywords, sources and settings and can mark posts published.
+- Roles live in `public.profiles.role` (not user-editable): **viewer** reads everything; **editor** approves/rejects drafts, edits headline/summary/caption/hashtags, queues frame/text regeneration, hides reels, and creates their own posts from **નવી પોસ્ટ બનાવો**; **admin** also manages users, villages/keywords, sources and settings and can mark posts published.
 - Public sign-up is blocked by a trigger on `auth.users`; only admins create users (Users page → `admin-users` Edge Function).
 - Post editor **Post layout**: switch Slide 1 between 1 / 2 / 3 / 4 photos. Each slot can be uploaded, remade with Deep (`media-ai`), swapped, and cropped (focus + zoom). Stored in `posts.poster_layout`; the admin live preview and the pipeline ATM renderer both paint the collage.
 
@@ -40,6 +40,12 @@ Instagram publishing remains a demo stub: “Ready to post” = approved.
 - **Change image:** applies only to future placements; existing posts and reels keep the version they got (`creative_rev`).
 - **Delete:** removes the campaign and its records. Unpublished drafts drop the band on the next cycle.
 - **Kill switch:** `ADS_DISABLED=1` in the pages env.
+
+## Create Post (નવી પોસ્ટ બનાવો)
+- **Menu:** sidebar, mobile tab bar and Ctrl+K → `#/create` (editors and admins).
+- Pick **1 Image**, **2 Images** or **3 Images**, upload each slot to Storage `post-media`, then write headline, optional village/location, Slide 2 body, caption and the promo band (default **Atur જીરુ**, id 7).
+- Live Slide 1 uses the chosen 1/2/3 photo layout, headline, swipe cue and bottom promo band. Slide 2 (`વિગતવાર સમાચાર`) stays the usual detail card and updates from the body as you type.
+- **Save as Draft** or **Publish As-Is** stores the copy as written (`admin_create_custom_post` / `admin_save_custom_post`, ids ≥ 5e9). Download Slide 1 & 2, and the Instagram button stays the same demo stub as other posts. Approved custom posts are imported onto the Kalavad portal on the next cycle.
 
 ## Live data, Refetch and the scraper cadence
 
