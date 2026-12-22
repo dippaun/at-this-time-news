@@ -1,6 +1,6 @@
 // Create Post (નવી પોસ્ટ બનાવો): editors write a Kalavad post from scratch.
 // Pick 1 / 2 / 3 photos, upload each slot to post-media, preview Slide 1 + Slide 2 live, then save as draft or publish as-is.
-const PF_URL = new URL('poster-frame.js?v=pf7', import.meta.url).href;
+const PF_URL = new URL('poster-frame.js?v=pf8', import.meta.url).href;
 
 export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoSafe }) {
   const T = {
@@ -74,7 +74,7 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
     const loc = st.location.trim() || 'કાલાવડ';
     const when = new Date().toISOString();
     const band = bandUrl();
-    slide1Blob = await m.composeAtm({ photos, photo: photos[0] || null, headline: st.headline || (L() === 'gu' ? 'હેડલાઇન અહીં દેખાશે' : 'Headline appears here'), location: loc, publishedAt: when, bandUrl: band, handle: '@at_this_time_kalavad' });
+    slide1Blob = await m.composeAtm({ photos, photo: photos[0] || null, photoCount: st.count || photos.length || 1, headline: st.headline || (L() === 'gu' ? 'હેડલાઇન અહીં દેખાશે' : 'Headline appears here'), location: loc, publishedAt: when, bandUrl: band, handle: '@at_this_time_kalavad' });
     slide2Blob = await m.composeAtmDetail({ headline: st.headline || (L() === 'gu' ? 'હેડલાઇન અહીં દેખાશે' : 'Headline appears here'), summary: st.body, body: st.body, keywords: loc ? [loc] : [], tag: loc, location: loc, publishedAt: when, bandUrl: band, handle: '@at_this_time_kalavad' });
     if (slide1Url) URL.revokeObjectURL(slide1Url);
     if (slide2Url) URL.revokeObjectURL(slide2Url);

@@ -47,6 +47,7 @@ function getFonts() {
 export type FrameData = {
   headline: string; summary: string; keywords: string[]; category: string; focus: string;
   publishedAt: number; image: string | null; lang: string; rajkot: boolean; reporter?: string; rates?: RateSet | null;
+  photos?: ({ src: string; fx?: number; fy?: number; zoom?: number } | null)[]; photoCount?: number;
   kicker?: string; hook?: string; // v3: short yellow kicker + punchy white hook (AI split of the headline)
   breaking?: boolean; tag?: string; // tag: place/keyword label (e.g. કાલાવડ) shown in the pill
   photos?: (string | null)[]; // custom posts: 1-3 Slide 1 photos

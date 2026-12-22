@@ -9,7 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { DATA_DIR, db, log, saveSettings, getWorkspace } from './db';
 import { DESIGN_V } from './site';
-import { applyMediaOverride, repairMediaOverrides } from './media-override';
+import { applyMediaOverride, applyPosterLayout, repairMediaOverrides } from './media-override';
 import { sha, normTitle } from './fetcher';
 import { isFreshNews, skipReason } from './news-age';
 import { classify } from './classify';
@@ -46,13 +46,17 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
       if (Number(p.id) >= 5e9 && p.story_kalavad && (p.status === 'approved' || p.status === 'published')) {
         try {
           const imported = await importInstantDraft(wsId, p);
-          if (imported) { log(wsId, 'success', `Admin panel: imported approved video/news draft #${p.id} onto the Kalavad portal`); changed++; }
+          if (imported) {
+            if (p.poster_layout) await applyPosterLayout(p.id, p.poster_layout).catch(() => false);
+            await deps.renderPost(p.id).catch(() => {});
+            log(wsId, 'success', `Admin panel: imported approved video/news draft #${p.id} onto the Kalavad portal`); changed++;
+          }
         } catch (e: any) { ackPosts.pop(); log(wsId, 'warn', `Could not import approved draft #${p.id}: ${String(e.message).slice(0, 120)}`); continue; }
       }
       continue;
     }
     if (Number(p.id) >= 5e9 && (p.summarizer === 'custom' || p.story_via === 'admin-custom') && (p.status === 'approved' || p.status === 'published')) {
-      try { await importInstantDraft(wsId, p); await deps.renderPost(p.id).catch(() => {}); } catch (e: any) { log(wsId, 'warn', `Could not refresh custom post #${p.id}: ${String(e.message).slice(0, 120)}`); }
+      try { await importInstantDraft(wsId, p); if (p.poster_layout) await applyPosterLayout(p.id, p.poster_layout).catch(() => false); await deps.renderPost(p.id).catch(() => {}); } catch (e: any) { log(wsId, 'warn', `Could not refresh custom post #${p.id}: ${String(e.message).slice(0, 120)}`); }
     }
     const status = p.status === 'draft' ? 'pending' : p.status;
     if (p.video_url) {
@@ -84,10 +88,11 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
     if ((p.validation && p.validation.override) || status !== 'rejected') {
       try { const fl = JSON.parse((d.prepare('SELECT flags FROM posts WHERE id=?').get(p.id) as any)?.flags || '{}'); if (!(p.validation && p.validation.override) && !(fl.validation && fl.validation.ok === false)) throw new Error('nothing to override'); fl.validation = { ...(fl.validation || {}), ...(p.validation || {}), override: true }; d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id); } catch { /* ignore */ }
     }
-    let media = false;
+    let media = false, layout = false;
     try { media = await applyMediaOverride(p.id, p.media_override); } catch (e: any) { ackPosts.pop(); log(wsId, 'warn', `Admin media for post #${p.id} not applied (retrying next run): ${String(e.message).slice(0, 120)}`); }
-    if (visual || media) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
-    log(wsId, status === 'approved' ? 'success' : 'info', `Admin panel: post #${p.id} ${status}${media ? (p.media_override ? ' (media replaced, frames re-rendered)' : ' (media reverted, frames re-rendered)') : visual ? ' (edited, frame re-rendered)' : ''}`);
+    try { layout = await applyPosterLayout(p.id, p.poster_layout); } catch (e: any) { if (ackPosts.length && ackPosts[ackPosts.length - 1]?.id === p.id) ackPosts.pop(); log(wsId, 'warn', `Admin layout for post #${p.id} not applied (retrying next run): ${String(e.message).slice(0, 120)}`); }
+    if (visual || media || layout) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
+    log(wsId, status === 'approved' ? 'success' : 'info', `Admin panel: post #${p.id} ${status}${media ? (p.media_override ? ' (media replaced, frames re-rendered)' : ' (media reverted, frames re-rendered)') : visual ? ' (edited, frame re-rendered)' : ''}${layout ? ' (photo layout updated)' : ''}`);
     changed++;
   }
   await repairMediaOverrides().catch(() => 0);
@@ -217,7 +222,9 @@ async function importInstantDraft(wsId: number, p: any): Promise<boolean> {
     VALUES (?,?,NULL,?,?,?,?,?,'',?,'gu',?,?,?,?,?,1,'kalavad',?,80,1,?,?,?,?,?)`)
     .run(itemId, wsId, sha(link), sha(normTitle(title) + ':draft' + p.id), title, link, String(p.summary || p.story_excerpt || '').slice(0, 4000), image, published, Date.now(), p.category || 'general', p.focus || 'local', 80, custom ? 'admin-custom' : 'social-draft', String(p.location || p.story_place || 'કાલાવડ'), String(p.location || p.story_place || 'કાલાવડ'), bodyText, media, image.startsWith('/api/media/') ? (p.media_override?.source === 'ai-ref' || isAiRefUrl(poster) ? 'ai-ref' : 'admin') : 'remote');
   const status = p.status === 'published' ? 'published' : 'approved';
-  const flags = custom ? JSON.stringify({ cap: { body: bodyText.split(/\n+/).filter(Boolean), edited: true } }) : '{}';
+  const flagsObj: any = custom ? { cap: { body: bodyText.split(/\n+/).filter(Boolean), edited: true } } : {};
+  if (p.poster_layout) flagsObj.poster_layout = p.poster_layout;
+  const flags = JSON.stringify(flagsObj);
   d.prepare(`INSERT OR REPLACE INTO posts (id, ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus, score, lang, template, status, summarizer, rev, created_at, updated_at, flags)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`)
     .run(p.id, wsId, itemId, title, String(p.summary || ''), String(p.caption || ''), JSON.stringify([p.location || 'કાલાવડ']), JSON.stringify(Array.isArray(p.hashtags) ? p.hashtags : []), p.category || 'general', p.focus || 'local', 80, 'gu', custom ? 'custom' : 'news', status, custom ? 'custom' : 'social-draft', Date.now(), Date.now(), flags);

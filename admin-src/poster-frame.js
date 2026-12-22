@@ -164,14 +164,26 @@ function photoData(photo) {
   c.getContext('2d').drawImage(photo, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.9);
 }
-/** Slide 1 in Deep's AT THIS TIME MEDIA template. photo / photos = loaded HTMLImageElement(s) (CORS-clean); bandUrl = promotion band (null = no promotion). */
-export async function composeAtm({ photo, photos, headline, location, publishedAt, bandUrl, handle }) {
+/** Slide 1 in Deep's AT THIS TIME MEDIA template. photo = loaded HTMLImageElement (CORS-clean); bandUrl = promotion band (null = no promotion).
+ *  photos = optional array of loaded images (or { photo, fx, fy, zoom }) for 2/3/4-image collages. */
+export async function composeAtm({ photo, photos, photoCount, slots, headline, location, publishedAt, bandUrl, handle }) {
   await boot();
   const [logo, cta, band] = await Promise.all([urlToData(BRAND + 'atm-logo.png'), urlToData(BRAND + 'cta-strip.png'), bandUrl ? urlToData(bandUrl) : null]);
   const [bw, bh] = band ? await imgSize(band) : [0, 0];
-  const loaded = (photos && photos.length ? photos : [photo]).filter(Boolean);
-  if (!loaded.length) loaded.push(await brandSlate(location));
-  const tree = atmPostTree({ photo: photoData(loaded[0]), photos: loaded.map(photoData), headline: sanitizeHeadline(headline), location: sanitizePosterText(location) || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
+  const count = Math.max(1, Math.min(4, Number(photoCount) || (Array.isArray(photos) ? photos.length : 1) || 1));
+  const list = [];
+  for (let i = 0; i < count; i++) {
+    const raw = Array.isArray(photos) ? photos[i] : (i === 0 ? photo : null);
+    const im = raw && raw.photo ? raw.photo : raw;
+    const slot = (slots && slots[i]) || (raw && typeof raw === 'object' && raw.fx != null ? raw : {});
+    if (im && im.naturalWidth) list.push({ src: photoData(im), fx: slot.fx, fy: slot.fy, zoom: slot.zoom });
+    else list.push(null);
+  }
+  if (!list[0]) {
+    const slate = photo || await brandSlate(location);
+    list[0] = { src: photoData(slate), fx: 50, fy: 38, zoom: 1 };
+  }
+  const tree = atmPostTree({ photo: list[0]?.src, photos: list, photoCount: count, headline: sanitizeHeadline(headline), location: sanitizePosterText(location) || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
     band, bandH: band ? bandHeight(bw, bh) : 0, handle: handle || '@at_this_time_kalavad' });
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   c.getContext('2d').drawImage(await svgImg(tree, W, H), 0, 0, W, H);
