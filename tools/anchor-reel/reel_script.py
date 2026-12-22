@@ -1,0 +1,246 @@
+"""Shared Kalavad reel script helpers for the Python renderer.
+
+Mirrors lib/reel-script.mjs: newsroom transitions, village-name guard,
+spoken-line dedup, filler stripping, and live-photo preference.
+"""
+from __future__ import annotations
+
+import json, os, re, time
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
+REF_PATH = os.path.join(ROOT, 'config', 'gujarati-newsroom-script.json')
+NEWSROOM_REF = json.load(open(REF_PATH, encoding='utf8'))
+
+MAX_REEL_AGE_HOURS = 24
+MAX_REEL_AGE_MS = MAX_REEL_AGE_HOURS * 3600 * 1000
+FUTURE_SKEW_MS = 5 * 60 * 1000
+
+FILLER = sorted(NEWSROOM_REF.get('filler_phrases') or [], key=len, reverse=True)
+VILLAGES = sorted({(v.get('gu') or '').strip() for v in NEWSROOM_REF.get('villages') or [] if v.get('gu')}, key=len, reverse=True)
+GENERIC = set(NEWSROOM_REF.get('generic_places') or [])
+PUBLISHERS = re.compile(
+    r'(divya ?bhaskar|sandesh|gujarat ?samachar|tv9|abp|asmita|vtv|gstv|news18|zee|akila|aajkaal|'
+    r'khabar gujarat|google news|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|ટીવી ?9|એબીપી અસ્મિતા|ખબર ગુજરાત|આજકાલ)',
+    re.I,
+)
+SOURCE_HANDLES = re.compile(r'@[\w.]+|instagram\.com|facebook\.com|youtube\.com|youtu\.be', re.I)
+
+LIVE_KALAVAD_SQL = """
+select p.id as post_id, p.story_id, p.headline, p.summary, p.caption, p.location, p.status, p.media_override,
+       p.frame_url, p.reel_frame_url, p.slides, p.edited_at, p.admin_version, p.active,
+       s.id as story_id, s.title, s.excerpt, s.body, s.link, s.image_url, s.published_at, s.place, s.kalavad, s.tag
+  from public.posts p
+  join public.stories s on s.id = p.story_id
+ where coalesce(s.kalavad, false) = true
+   and coalesce(p.active, true) = true
+   and coalesce(p.status, '') <> 'rejected'
+   and s.published_at >= now() - interval '24 hours'
+ order by coalesce(p.edited_at, p.pipeline_updated_at, s.published_at) desc, s.published_at desc
+""".strip()
+
+
+def strip_publishers(text):
+    t = PUBLISHERS.sub(' ', text or '')
+    t = SOURCE_HANDLES.sub(' ', t)
+    return re.sub(r'\s+', ' ', t).strip()
+
+
+def strip_filler(text):
+    t = str(text or '')
+    for phrase in FILLER:
+        if phrase:
+            t = t.replace(phrase, ' ')
+    t = re.sub(r'આ સિવાયની\s+વધુ\s+(વિગતો|માહિતી)\s+ઉપલબ્ધ\s+નથી[.]?', ' ', t)
+    t = re.sub(r'વધુ\s+(વિગતો|માહિતી)\s+(ઉપલબ્ધ નથી|ટૂંક સમયમાં)[.]?', ' ', t)
+    return re.sub(r'\s+', ' ', t).strip()
+
+
+def normalize_spoken(text):
+    t = strip_filler(strip_publishers(text))
+    t = re.sub(r'[।.!?,"\'`“”‘’:;|/\\()[\]{}]', ' ', t)
+    t = re.sub(r'[-–—]', ' ', t)
+    return re.sub(r'\s+', ' ', t).strip().lower()
+
+
+def _tokens(text):
+    return set(re.findall(r'[\u0A80-\u0AFF]{2,}|[a-z0-9]{2,}', normalize_spoken(text), re.I))
+
+
+def is_near_duplicate(a, b):
+    na, nb = normalize_spoken(a), normalize_spoken(b)
+    if not na or not nb:
+        return False
+    if na == nb:
+        return True
+    shorter, longer = (na, nb) if len(na) <= len(nb) else (nb, na)
+    if len(shorter) >= 12 and shorter in longer:
+        return True
+    ta, tb = _tokens(na), _tokens(nb)
+    if not ta or not tb:
+        return False
+    inter = len(ta & tb)
+    return inter / min(len(ta), len(tb)) >= 0.72
+
+
+def is_filler_only(text):
+    n = normalize_spoken(text)
+    if not n:
+        return True
+    return bool(re.fullmatch(r'(આ સિવાયની )?(વધુ )?(વિગતો|માહિતી) (ઉપલબ્ધ નથી|ટૂંક સમયમાં)', n))
+
+
+def split_spoken_sentences(text):
+    clean = strip_filler(strip_publishers(text))
+    if not clean:
+        return []
+    parts = re.split(r'(?<=[।.!?])\s+|\n+', clean)
+    return [re.sub(r'\s+', ' ', s).strip() for s in parts if s and not is_filler_only(s)]
+
+
+def dedupe_spoken_lines(lines):
+    kept = []
+    for raw in lines or []:
+        line = re.sub(r'\s+', ' ', strip_filler(strip_publishers(str(raw or '')))).strip()
+        if not line or is_filler_only(line):
+            continue
+        if any(is_near_duplicate(k, line) for k in kept):
+            continue
+        kept.append(line)
+    return kept
+
+
+def find_village_name(text):
+    hay = str(text or '')
+    if not hay:
+        return ''
+    for name in VILLAGES:
+        if name and name in hay:
+            return name
+    m = re.search(r'([\u0A80-\u0AFF]{2,18}(?:\s+[\u0A80-\u0AFF]{2,12})?)\s+ગામ(?:ે|માં|ના|નું|ની)?', hay)
+    if m:
+        name = m.group(1).strip()
+        if name and name not in GENERIC and name != 'કાલાવડ' and not re.search(r'તાલુકા|પંથક|જિલ્લા', name):
+            return name
+    return ''
+
+
+def anchor_transition(index, village=''):
+    i = max(0, int(index or 0))
+    if village:
+        opts = NEWSROOM_REF['transitions']['with_village']
+        return opts[i % len(opts)].replace('{village}', village)
+    opts = NEWSROOM_REF['transitions']['without_village']
+    return opts[i % len(opts)]
+
+
+def published_ms(value):
+    if value is None or value == '':
+        return None
+    if isinstance(value, (int, float)):
+        n = float(value)
+        if n <= 0:
+            return None
+        return int(n if n > 1e12 else n * 1000)
+    s = str(value).replace('Z', '+00:00')
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except Exception:
+        return None
+
+
+def is_fresh_news(published_at, now=None):
+    now = int(now if now is not None else time.time() * 1000)
+    ms = published_ms(published_at)
+    if ms is None:
+        return False
+    if ms > now + FUTURE_SKEW_MS:
+        return False
+    return ms >= now - MAX_REEL_AGE_MS
+
+
+def parse_override(mo):
+    if not mo:
+        return None
+    if isinstance(mo, str):
+        try:
+            mo = json.loads(mo)
+        except Exception:
+            return None
+    return mo if isinstance(mo, dict) else None
+
+
+def is_ai_ref_photo(url, source=''):
+    u, s = str(url or ''), str(source or '')
+    return s in ('ai-ref', 'ai') or '/storage/v1/object/public/post-media/ai/ref-' in u or '/gen-ref-' in u
+
+
+def is_own_post_media(url):
+    return '/storage/v1/object/public/post-media/' in str(url or '')
+
+
+def prefer_reel_photo(post=None, story=None):
+    post, story = post or {}, story or {}
+    mo = parse_override(post.get('media_override'))
+    if mo and mo.get('url') and (is_ai_ref_photo(mo.get('url'), mo.get('source')) or is_own_post_media(mo.get('url'))):
+        url = mo.get('poster') or mo.get('url') if mo.get('kind') == 'video' else mo.get('url')
+        return {'url': url, 'via': mo.get('source') or 'media_override'}
+    for u in (post.get('frame_url'), story.get('image_url'), post.get('reel_frame_url'), post.get('image_url')):
+        if u and (is_ai_ref_photo(u) or is_own_post_media(u) or '/api/media/gen-ref-' in str(u)):
+            return {'url': u, 'via': 'ai-ref' if is_ai_ref_photo(u) else 'own-media'}
+    if mo and mo.get('url'):
+        return {'url': mo['url'], 'via': 'media_override'}
+    return {'url': '', 'via': 'none'}
+
+
+def is_kalavad_row(row):
+    row = row or {}
+    if row.get('kalavad') in (True, 1, '1', 't', 'true') or row.get('kprimary') in (1, True):
+        return True
+    tag = str(row.get('tag') or row.get('story_tag') or '')
+    return tag in ('kalavad', 'કાલાવડ')
+
+
+def select_live_reel_items(rows, now=None):
+    now = int(now if now is not None else time.time() * 1000)
+    out, seen = [], set()
+    for row in rows or []:
+        published = row.get('published_at') or row.get('story_published_at')
+        if not is_kalavad_row(row) or not is_fresh_news(published, now):
+            continue
+        if str(row.get('status') or '') == 'rejected':
+            continue
+        key = str(row.get('story_id') or row.get('id') or row.get('post_id'))
+        if key in seen:
+            continue
+        seen.add(key)
+        photo = prefer_reel_photo(row, row)
+        out.append({
+            **row,
+            'headline': row.get('headline') or row.get('title') or '',
+            'summary': row.get('summary') or row.get('excerpt') or '',
+            'photo_url': photo['url'],
+            'photo_via': photo['via'],
+            'published_at': published,
+        })
+    return out
+
+
+def dedupe_story_lines(lines):
+    """lines: list of [say, quote] or strings."""
+    kept, spoken = [], []
+    for item in lines or []:
+        say = item[0] if isinstance(item, (list, tuple)) else item
+        quote = item[1] if isinstance(item, (list, tuple)) and len(item) > 1 else say
+        say = strip_filler(strip_publishers(say))
+        if not say or is_filler_only(say):
+            continue
+        if any(is_near_duplicate(say, prev) for prev in spoken):
+            continue
+        spoken.append(say)
+        kept.append([say, quote] if isinstance(item, (list, tuple)) else say)
+    return kept

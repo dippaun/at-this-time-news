@@ -7,6 +7,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import postgres from 'npm:postgres@3.4.5';
 import * as C from './core.ts';
+import { dedupeSpokenLines, findVillageName, sanitizeReelCaption, stripFiller } from '../_shared/reel-script.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -63,9 +64,10 @@ Deno.serve(async (req) => {
 
   try {
     if (mode === 'reel_caption') {
-    const title = String(b.title || 'કાલાવડ સમાચાર બુલેટિન').slice(0, 300);
-    const script = String(b.script || '').slice(0, 4000);
-    const heads = (Array.isArray(b.headlines) ? b.headlines : []).map((x: unknown) => String(x || '').slice(0, 200)).filter(Boolean).slice(0, 8);
+    const title = sanitizeReelCaption(String(b.title || 'કાલાવડ સમાચાર બુલેટિન').slice(0, 300));
+    const script = dedupeSpokenLines(stripFiller(String(b.script || '')).split(/(?<=[।.!?])\s+/)).join(' ').slice(0, 4000);
+    const heads = dedupeSpokenLines((Array.isArray(b.headlines) ? b.headlines : []).map((x: unknown) => stripFiller(String(x || '').slice(0, 200))).filter(Boolean)).slice(0, 8);
+    const village = findVillageName([title, script, ...heads].join(' '));
     const [k1, k2] = await Promise.all([
       sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'anthropic_api_key' limit 1`,
       sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`,
@@ -77,8 +79,10 @@ Deno.serve(async (req) => {
 Write a crisp, engaging Instagram Reel caption in natural Gujarati for this Kalavad news bulletin reel.
 RULES:
 - Use ONLY facts from TITLE, HEADLINES, and SCRIPT below. Never invent facts, dates, or names.
-- Never mention any newspaper, TV channel, website, social media page, or source name.
-- Format: 1 punchy hook line with 🎥 emoji, 2-4 concise bullet points (▪️), specific village/locality line (📍), follow CTA for @at_this_time_kalavad, and 8-10 relevant hashtags (#Kalavad #કાલાવડ #AtThisTimeKalavad #Jamnagar #KalavadNews #SaurashtraNews ...).
+- Never mention any newspaper, TV channel, website, social media page, source name, or third-party handle.
+- Never repeat the same headline or sentence twice. Strip filler such as "આ સિવાયની વધુ વિગતો ઉપલબ્ધ નથી."
+- Location line: ${village ? `mention the village ${village} once` : 'no village is named, so write મહત્વના મુદ્દા / કાલાવડ and never invent a ગામ'}.
+- Format: 1 punchy hook line with 🎥 emoji, 2-4 concise bullet points (▪️), specific village/locality line (📍), follow CTA for એટ ધીસ ટાઈમ કાલાવડ, and 8-10 relevant hashtags (#Kalavad #કાલાવડ #AtThisTimeKalavad #Jamnagar #KalavadNews #SaurashtraNews ...).
 - Keep total length 350-900 characters. Variant #${variant + 1}.
 TITLE: ${title}
 HEADLINES:
@@ -88,7 +92,7 @@ ${script || '(none)'}
 Return JSON: {"caption": "full Gujarati Instagram Reel caption"}`;
     try {
       const r = await C.aiJson({ claudeKey, key, prompt, schema: { type: 'object', properties: { caption: { type: 'string' } }, required: ['caption'] }, temperature: 0.7, maxTokens: 1400 });
-      const caption = C.scrubText(String(r.json.caption || '').trim(), '');
+      const caption = sanitizeReelCaption(C.scrubText(String(r.json.caption || '').trim(), ''));
       if (!caption) return json({ error: 'ai_empty' }, 502);
       await sql`insert into public.ai_calls (user_id, post_id, mode, model, chars) values (${u.user.id}, null, 'reel_caption', ${r.model}, ${caption.length})`.catch(() => {});
       return json({ mode: 'reel_caption', caption, model: r.model });

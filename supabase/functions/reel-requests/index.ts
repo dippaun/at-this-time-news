@@ -3,12 +3,14 @@
 // Actions:  claim          -> oldest queued request becomes 'dispatched'; returns {id, story_ids (in the chosen order), title, post_ids, mandi_endcard, custom_script}
 //           get_script     -> {id} -> {custom_script}
 //           get_bundle     -> {id} -> live stories, posts and mandi_rates for that reel request (includes Supabase-only 5000000xxx rows)
+//           live_kalavad   -> fresh last-24-hours Kalavad posts + stories, latest edited copy, media_override / ai-ref photos
 //           sign_upload    -> {tag, file: 'reel.mp4'|'poster.jpg'} -> returns signed Supabase Storage upload URL + public video/mp4 URL
 //           mirror_release -> {tag, request_id?, caption?, script?} -> copies GitHub Release reel.mp4 + poster.jpg into Supabase Storage reels/<tag>/ and updates DB URLs
 //           status         -> {id, status: rendering|ready|failed, progress?, run_url?, url?, poster?, tag?, duration?, caption?, script?, error?}
 //                             'ready' also upserts public.reels so the reel shows in the admin + portal lists.
 // Nothing secret is logged or returned.
 import postgres from 'npm:postgres@3.4.5';
+import { preferReelPhoto, selectLiveReelItems } from '../_shared/reel-script.ts';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 2, prepare: false, idle_timeout: 20 });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
@@ -72,13 +74,15 @@ Deno.serve(async (req) => {
         : [];
       const postsById = postIds.length
         ? await sql`select id, story_id, headline, summary, caption, hashtags, keywords, category, focus, lang, template, score, status, keyword, location,
-                           frame_url, reel_frame_url, slides, media_override
-                    from public.posts where id = any(${postIds}::bigint[])`
+                           frame_url, reel_frame_url, slides, media_override, edited_at, admin_version
+                    from public.posts where id = any(${postIds}::bigint[])
+                    order by edited_at desc nulls last, admin_version desc, id desc`
         : [];
       const postsByStory = storyIds.length
         ? await sql`select id, story_id, headline, summary, caption, hashtags, keywords, category, focus, lang, template, score, status, keyword, location,
-                           frame_url, reel_frame_url, slides, media_override
-                    from public.posts where story_id = any(${storyIds}::bigint[]) order by id desc`
+                           frame_url, reel_frame_url, slides, media_override, edited_at, admin_version
+                    from public.posts where story_id = any(${storyIds}::bigint[])
+                    order by edited_at desc nulls last, admin_version desc, id desc`
         : [];
       const seenPosts = new Set();
       const posts = [...postsById, ...postsByStory].filter((p: any) => {
@@ -94,15 +98,52 @@ Deno.serve(async (req) => {
                               where coalesce(source, '') <> ''
                               order by date desc
                               limit 1500`;
+      const postsWithPhoto = posts.map((p: any) => {
+        const story = byStory.get(Number(p.story_id)) || {};
+        const photo = preferReelPhoto(p, story);
+        return { ...p, photo_url: photo.url, photo_via: photo.via };
+      });
       return json({
         ok: true,
         request: { id: q.id, post_ids: postIds, story_ids: storyIds, title: q.title || '', custom_script: q.custom_script || '', mandi_endcard: q.mandi_endcard !== false, status: q.status },
         stories: orderedStories,
-        posts,
+        posts: postsWithPhoto,
         mandi_rates: mandi,
         custom_script: q.custom_script || '',
         title: q.title || '',
       });
+    }
+
+    if (body.action === 'live_kalavad') {
+      const rows = await sql`
+        select p.id as post_id, p.story_id, p.headline, p.summary, p.caption, p.location, p.status, p.media_override,
+               p.frame_url, p.reel_frame_url, p.slides, p.edited_at, p.admin_version, p.active, p.keywords, p.category, p.focus,
+               s.id, s.title, s.excerpt, s.body, s.link, s.publisher, s.image_url, s.published_at, s.place, s.kalavad, s.tag, s.kscore, s.via, s.public_url
+          from public.posts p
+          join public.stories s on s.id = p.story_id
+         where coalesce(s.kalavad, false) = true
+           and coalesce(p.active, true) = true
+           and coalesce(p.status, '') <> 'rejected'
+           and s.published_at >= now() - interval '24 hours'
+         order by coalesce(p.edited_at, p.pipeline_updated_at, s.published_at) desc, s.published_at desc`;
+      const live = selectLiveReelItems(rows as any);
+      const stories = live.map((r: any) => ({
+        id: r.story_id || r.id, title: r.headline || r.title, excerpt: r.summary || r.excerpt, body: r.body || r.summary,
+        link: r.link, publisher: r.publisher, image_url: r.photo_url || '', published_at: r.published_at,
+        tag: r.tag, place: r.location || r.place, kalavad: true, kscore: r.kscore, category: r.category, via: r.via, public_url: r.public_url,
+      }));
+      const posts = live.map((r: any) => ({
+        id: r.post_id, story_id: r.story_id, headline: r.headline, summary: r.summary, caption: r.caption, keywords: r.keywords,
+        category: r.category, focus: r.focus, status: r.status, location: r.location, frame_url: r.frame_url,
+        reel_frame_url: r.reel_frame_url, slides: r.slides, media_override: r.media_override, edited_at: r.edited_at,
+        photo_url: r.photo_url, photo_via: r.photo_via,
+      }));
+      const mandi = await sql`select yard, date::text as date, commodity, min_price, max_price, modal_price, unit, arrival, source
+                              from public.mandi_rates
+                              where coalesce(source, '') <> ''
+                              order by date desc
+                              limit 1500`;
+      return json({ ok: true, hours: 24, stories, posts, mandi_rates: mandi });
     }
 
     if (body.action === 'sign_upload') {

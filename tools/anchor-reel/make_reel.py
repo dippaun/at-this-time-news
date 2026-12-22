@@ -63,6 +63,9 @@ def gemini_script(facts):
     prompt = f"""You write Gujarati TV news anchor scripts for AT THIS TIME KALAVAD (Kalavad/Jamnagar).
 Use ONLY the facts below. Do not add facts, names of accused/private persons, guesses or opinions.
 Never mention any newspaper, channel, website or 'reports say'.
+Never repeat the same headline or near-duplicate sentence twice. If facts are thin, keep one crisp delivery instead of padding.
+Only say ગામ when FACTS name a specific Kalavad taluka village; otherwise use મહત્વના મુદ્દા.
+Strip filler such as આ સિવાયની વધુ વિગતો ઉપલબ્ધ નથી.
 Return JSON: {{"script": "...", "headline": "...", "ticker": ["...", "...", "..."]}}
 - script: Gujarati, 55-85 words, 4-6 short sentences ending with '.', first sentence exactly "{INTRO}", last sentence exactly "{OUTRO}". Write numbers as Gujarati words (e.g. ચાર લાખ અઠ્ઠાવીસ હજાર).
 - headline: Gujarati, max 12 words, factual, for a red lower-third.
@@ -87,9 +90,18 @@ Article: {facts.get('article','')[:4000]}"""
     print('Gemini script failed, using extractive script:', str(last)[:160] if last else 'no model'); return None
 
 def fallback_script(f):
-    summ = [s for s in tts.sentences(f['summary']) if not re.search(SOURCES, s, re.I)][:3]
-    head = f['headline'].rstrip('.') + '.'
-    return {'script': ' '.join([INTRO, head] + summ + [OUTRO]), 'headline': f['headline'], 'ticker': summ or [f['headline']]}
+    import reel_script
+    head = reel_script.strip_filler(f.get('headline') or '')
+    summ = reel_script.dedupe_spoken_lines(
+        [s for s in tts.sentences(reel_script.strip_filler(f.get('summary') or '')) if not re.search(SOURCES, s, re.I)]
+    )
+    spoken = reel_script.dedupe_spoken_lines([head] + summ)
+    village = reel_script.find_village_name(' '.join([head, f.get('summary') or '', f.get('article') or '']))
+    if not village:
+        spoken = [re.sub(r'(^|[\s,])ગામ(?:ે|માં|ના|નું|ની)?', r'\1મહત્વના મુદ્દા', x) for x in spoken]
+        spoken = reel_script.dedupe_spoken_lines(spoken)
+    lines = [INTRO] + [x if x.endswith(('.', '।')) else x + '.' for x in spoken] + [OUTRO]
+    return {'script': ' '.join(reel_script.dedupe_spoken_lines(lines)), 'headline': f['headline'], 'ticker': spoken or [f['headline']]}
 
 def main():
     ap = argparse.ArgumentParser()
@@ -103,15 +115,17 @@ def main():
     a = ap.parse_args()
     if os.environ.get('ANCHOR_REEL', '1') in ('0', 'false', 'off'): sys.exit('ANCHOR_REEL is off')
     req_id = os.environ.get('REQ_ID') or ''
-    if req_id and os.environ.get('KALAVAD_SYNC_SECRET') and os.environ.get('HYDRATE_REEL', '1') != '0':
+    if os.environ.get('KALAVAD_SYNC_SECRET') and os.environ.get('HYDRATE_REEL', '1') != '0':
         try:
             import hydrate_reel
-            bundle = hydrate_reel.fetch_bundle(int(req_id))
-            hydrate_reel.upsert_bundle(bundle)
-            hydrate_reel.write_custom_script(bundle, os.path.dirname(os.path.abspath(a.out)) or 'out')
+            hydrate_reel.hydrate_live_kalavad()
+            if req_id:
+                bundle = hydrate_reel.fetch_bundle(int(req_id))
+                hydrate_reel.upsert_bundle(bundle)
+                hydrate_reel.write_custom_script(bundle, os.path.dirname(os.path.abspath(a.out)) or 'out')
         except Exception as e:
-            print('hydrate from reel-requests failed:', str(e)[:200])
-            if os.environ.get('BULLETIN_EXACT') == '1':
+            print('hydrate from live Supabase failed:', str(e)[:200])
+            if os.environ.get('BULLETIN_EXACT') == '1' or req_id:
                 raise
     if a.bulletin:
         import bulletin
@@ -146,6 +160,8 @@ def main():
     else:
         if f.get('link') and not f.get('article'): f['article'] = article_text(f['link'])
         s = gemini_script(f) or fallback_script(f)
+        import reel_script
+        s['script'] = ' '.join(reel_script.dedupe_spoken_lines(re.split(r'(?<=[।.!?])\s+', s.get('script') or '')))
     s['ticker'] = f.get('ticker') or s.get('ticker') or []
     json.dump(s, open(os.path.join(work, 'script.json'), 'w'), ensure_ascii=False, indent=1)
     # voice
