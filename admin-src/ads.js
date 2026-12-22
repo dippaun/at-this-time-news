@@ -6,7 +6,7 @@
 import { AD_CROP, openBannerCropper } from './ad-crop.js';
 export const AD_BAND = { post: { w: 1080, h: 270, y: 1080 }, reel: { w: 1080, h: 270, y: 1600 } };
 const RED = '#E31E24', DEEP = '#B8111A';
-const PF_URL = new URL('poster-frame.js?v=pf6', import.meta.url).href;
+const PF_URL = new URL('poster-frame.js?v=pf7', import.meta.url).href;
 
 const TX = {
   gu: { ads: 'જાહેરાત', newAd: 'નવી જાહેરાત', editAd: 'જાહેરાત એડિટ', advertiser: 'કંપની / જાહેરાતદાર', line: 'લાઇન (ફોન / ઓફર) — વૈકલ્પિક', poster: 'બેનર છબી · 1080×270 (4:1)', changeImg: 'છબી બદલો',

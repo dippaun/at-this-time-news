@@ -62,13 +62,20 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
         }
       } catch { /* keep going */ }
     }
-    const visual = (p.headline || '') !== (row.headline || '') || (p.summary || '') !== (row.summary || '');
+    const visual = (p.headline || '') !== (row.headline || '') || (p.summary || '') !== (row.summary || '') || JSON.stringify(p.slide2 ?? null) !== JSON.stringify((() => { try { return JSON.parse(row.flags || '{}').slide2 ?? null; } catch { return null; } })());
     const tags = Array.isArray(p.hashtags) ? p.hashtags : JSON.parse(row.hashtags || '[]');
     if (p.caption != null && p.caption !== row.caption) { // a human changed the caption: keep the structured copy but mark it so the backfill never overwrites it
       try { const fl = JSON.parse(row.flags || '{}'); fl.cap = { ...(fl.cap || {}), edited: true }; d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id); } catch { /* ignore */ }
     }
     d.prepare('UPDATE posts SET status=?, headline=?, summary=?, caption=?, hashtags=?, rev=rev+?, updated_at=? WHERE id=?')
       .run(status, p.headline || row.headline, p.summary ?? row.summary, p.caption ?? row.caption, JSON.stringify(tags), visual ? 1 : 0, Date.now(), p.id);
+    if (p.slide2 !== undefined) {
+      try {
+        const fl = JSON.parse((d.prepare('SELECT flags FROM posts WHERE id=?').get(p.id) as any)?.flags || '{}');
+        if (p.slide2) fl.slide2 = p.slide2; else delete fl.slide2;
+        d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id);
+      } catch { /* keep going */ }
+    }
     // "Approve anyway" in the admin's no-news-content tab: the human override sticks, the validator never re-judges this post
     // (any human move of a validator-rejected post out of 'rejected' - Approve anyway, To draft, Approve - counts as the override)
     if ((p.validation && p.validation.override) || status !== 'rejected') {
