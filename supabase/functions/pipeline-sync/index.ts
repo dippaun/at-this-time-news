@@ -3,6 +3,7 @@
 // The plain secret lives only in the GitHub repo secret KALAVAD_SYNC_SECRET. Nothing secret is logged or returned.
 import postgres from 'npm:postgres@3.4.5';
 import { sanitizeHeadline, sanitizePosterText } from '../_shared/gujarati-text.ts';
+import { MAX_NEWS_AGE_HOURS, isFreshNews } from '../_shared/news-age.ts';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 2, prepare: false, idle_timeout: 20 });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
@@ -90,8 +91,16 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'push') {
-      const stories = arr(body.stories).map((x: any) => ({ ...x, title: sanitizeHeadline(x.title), excerpt: sanitizePosterText(x.excerpt), body: sanitizePosterText(x.body) }));
-      const posts = arr(body.posts).map((x: any) => ({ ...x, headline: sanitizeHeadline(x.headline), summary: sanitizePosterText(x.summary), caption: sanitizePosterText(x.caption) }));
+      const existingStories = new Set((await sql`select id from public.stories`).map((r: any) => String(r.id)));
+      const existingPosts = new Set((await sql`select id from public.posts`).map((r: any) => String(r.id)));
+      const allStories = arr(body.stories).map((x: any) => ({ ...x, title: sanitizeHeadline(x.title), excerpt: sanitizePosterText(x.excerpt), body: sanitizePosterText(x.body) }));
+      const stories = allStories.filter((x: any) => isFreshNews(x.published_at) || existingStories.has(String(x.id)));
+      const keptStoryIds = new Set([...existingStories, ...stories.map((x: any) => String(x.id))]);
+      const allPosts = arr(body.posts).map((x: any) => ({ ...x, headline: sanitizeHeadline(x.headline), summary: sanitizePosterText(x.summary), caption: sanitizePosterText(x.caption) }));
+      const posts = allPosts.filter((x: any) => keptStoryIds.has(String(x.story_id)) || existingPosts.has(String(x.id)));
+      const skippedStories = allStories.length - stories.length;
+      const skippedPosts = allPosts.length - posts.length;
+      if (skippedStories || skippedPosts) console.log(`pipeline-sync: skipped ${skippedStories} stories and ${skippedPosts} posts outside the ${MAX_NEWS_AGE_HOURS}h window`);
       const reels = arr(body.reels), mandi = arr(body.mandi), sources = arr(body.sources);
       await sql.begin(async (tx: any) => {
         if (stories.length) await tx`

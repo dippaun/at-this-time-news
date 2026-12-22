@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: "scripts\nconfig", sparse-checkout-cone-mode: true }
+        with: { sparse-checkout: "scripts\nconfig\nlib", sparse-checkout-cone-mode: true }
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Scan
