@@ -55,6 +55,11 @@ jobs:
       IMAGE_BACKFILL_PER_RUN: '12'
       AI_BACKFILL_PER_RUN: '8'            # re-summarise this many older extractive (English / headline-only) posts per run once Gemini quota allows (was 3)
       IMAGE_AI_PER_RUN: ${{ github.event.inputs.repair == '1' && '50' || '8' }}          # story-specific AI images per run for posts (headline-card guarantee is unlimited)
+      UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}   # optional; stock search is India/Gujarat-anchored and rejects Western / Fahrenheit photos
+      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      FAL_KEY: ${{ secrets.FAL_KEY }}                           # optional Flux fallback: explicit rural Gujarat AI photo when stock has no Indian match
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       WATERMARK_REQUIRE_OCR: '1'
       VALIDATE_PER_RUN: ${{ github.event.inputs.repair == '1' && '1500' || '400' }}          # news validator: drafts judged per run
       VALIDATE_BUDGET_MS: ${{ github.event.inputs.repair == '1' && '600000' || '240000' }}

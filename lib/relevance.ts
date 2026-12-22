@@ -12,6 +12,7 @@ import { spawnSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { MEDIA_DIR, LOCAL_PREFIX } from './media';
+import { westernStockReject } from './india-photo';
 
 /** [story mentions, Commons search, title must match] — specific subjects first, places last. */
 export const SUBJECTS: [RegExp, string, RegExp, boolean][] = [
@@ -54,6 +55,7 @@ export function commonsRelevance(storyText: string, title: string): string {
   if (!title) return '';
   if (ARCHIVAL_TITLE.test(title) && !HISTORY_STORY.test(storyText)) return `archival photo (${title.slice(0, 60)})`;
   if (BRANDED_TITLE.test(title)) return `photo with another brand's packaging (${title.slice(0, 60)})`;
+  if (westernStockReject(title)) return `Western / foreign stock photo (${title.slice(0, 60)})`;
   const subs = storySubjects(storyText);
   if (!subs.length) return '';
   if (subs.some((s) => s[2].test(title))) return '';

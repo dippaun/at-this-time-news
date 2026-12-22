@@ -21,8 +21,35 @@ const cors = (o: string | null) => ({
 const LIMITS = { perMinute: 3, perHour: 20, globalPerMinute: 8 };
 const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest']; // Gemini Paid Tier 1 text models
 const IMAGE_MODELS = ['gemini-3.1-flash-image', 'gemini-3-pro-image']; // Gemini Paid Tier 1: fast + crisp first, Pro fallback
-const STYLE_SHORT = 'Real documentary news photograph, Canon EOS R5 35mm, natural daylight, authentic Saurashtra Gujarat village, muted true-to-life colours, film grain, candid. People only from behind or far away. No text, no signs, no logos. Not illustration, not 3D render, not CGI.';
-const STYLE = 'Real photograph, not an illustration: documentary photojournalism shot on a Canon EOS R5 with a 35mm lens, natural daylight, authentic Gujarat Saurashtra village / small-town setting, true-to-life muted colours, realistic textures, slight film grain, candid composition. Ordinary Indian villagers only seen from behind or far away, faces not visible. Absolutely no text, letters, signage, number plates, logos or watermarks. Not a cartoon, not a painting, not 3D render, not CGI, not stock-photo glossy, no fantasy lighting.';
+const STYLE_SHORT = 'Photorealistic documentary photo, authentic rural Gujarat Saurashtra India village, Indian farmers, Indian vehicles, natural Indian sunlight. People from behind or far away. No text, no signs, no logos, no thermometers, no Fahrenheit, no Western architecture, no US police cars, no English billboards.';
+const STYLE = 'Photorealistic documentary news photograph, Canon EOS R5 35mm, natural Indian daylight, authentic rural Gujarat / Saurashtra village in India: Indian village streets, Indian farmers and villagers, Gujarat farmland, Indian tractors and two-wheelers, Indian government offices schools hospitals or temples, Saurashtra dryland cotton or groundnut fields, Indian monsoon summer or winter sunlight. Ordinary Indian villagers only from behind or far away, faces not visible. Absolutely no text, letters, numbers, signage, number plates, logos, watermarks, thermometers, or temperature displays. Forbidden: Western US or European architecture, American suburbs, Western police cars or ambulances, US road signs, English billboards, Fahrenheit, snow scenes. Not illustration, not 3D render, not CGI, not stock-photo glossy.';
+const WESTERN_STOCK = /\b(usa|u\.s\.a\.?|united states|america|american|fahrenheit|new york|nyc|california|texas|chicago|florida|london|paris|europe|european|canada|canadian|australia|midwest|suburban|nypd|usps|yellow cab|school bus|fire hydrant|stars and stripes|capitol hill|washington dc)\b|°\s*f\b|\b\d+\s*°\s*f\b|\bthermometers?\b|\b(snow|snowy|blizzard|skiing)\b/i;
+const INDIA_META = /\b(india|indian|gujarat|gujarati|saurashtra|rajkot|jamnagar|kalavad|bharat|desi|sari|saree|kurta|dhoti|auto[- ]?rickshaw|tuk[- ]?tuk|monsoon)\b/i;
+const westernStockReject = (meta: string, country = '') => {
+  const blob = `${meta || ''} ${country || ''}`.replace(/\s+/g, ' ').trim();
+  if (!blob) return false;
+  if (WESTERN_STOCK.test(blob)) return true;
+  return /\b(united states|usa|u\.s\.a\.?|canada|united kingdom|england|australia|germany|france)\b/i.test(country);
+};
+const rewriteUnsafeStockQuery = (q: string) => String(q || '').replace(/\bthermometers?\b/gi, 'summer heat sun').replace(/\btemperatures?\b/gi, 'summer heat').replace(/\bfahrenheit\b/gi, ' ').replace(/\bcelsius\b/gi, ' ').replace(/\s+/g, ' ').trim();
+const indiaAnchorQuery = (q: string) => {
+  const rewritten = rewriteUnsafeStockQuery(q);
+  if (!rewritten || /^(temperature|temperatures|thermometer|thermometers|weather|heat|cold|hot)$/i.test(rewritten)) return 'Indian weather heat sun rural Gujarat village India';
+  if (/\b(india|indian|gujarat|saurashtra)\b/i.test(rewritten)) return rewritten;
+  return `${rewritten} rural Gujarat village India`;
+};
+const indiaAnchorQueries = (queries: string[]) => [...new Set(queries.map((q) => indiaAnchorQuery(q)).filter((q) => q.length > 2))];
+const indiaAiPrompt = (prompt: string, short = false) => {
+  const body = String(prompt || 'rural Gujarat village street with Indian farmers').replace(/\s+/g, ' ').trim();
+  const anchored = /\b(gujarat|saurashtra|india|indian)\b/i.test(body) ? body : `${body}, authentic rural Gujarat Saurashtra India`;
+  return `${anchored}. ${short ? STYLE_SHORT : STYLE}`;
+};
+function rankStockMeta<T>(items: T[], metaOf: (item: T) => { text: string; country?: string }): T[] {
+  const ok = items.filter((item) => { const m = metaOf(item); return !westernStockReject(m.text, m.country || ''); });
+  const indian = ok.filter((item) => INDIA_META.test(metaOf(item).text));
+  const rest = ok.filter((item) => !INDIA_META.test(metaOf(item).text));
+  return [...indian, ...rest];
+}
 const clean = (s: string) => String(s || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim();
 const timeout = (ms: number) => AbortSignal.timeout(ms);
 let diag: string[] = []; // per-request provider statuses (no secrets), returned on failure
@@ -36,10 +63,10 @@ const SCENES: Record<string, string> = {
 /** Fallback when Gemini cannot write the prompt: English only (Pollinations does not understand Gujarati). */
 function fallbackPrompt(focus: string, category: string) {
   const s = SCENES[focus] || SCENES[category] || SCENES.default;
-  return `Documentary news photograph of a ${s}, Kalavad, Jamnagar district, natural daylight. No text, signs or logos.`;
+  return indiaAiPrompt(`Documentary news photograph of a ${s}, Kalavad, Jamnagar district, natural daylight. No text, signs or logos.`);
 }
 async function aiPrompt(key: string, head: string, text: string, variant: number): Promise<string | null> {
-  const ask = `For this Gujarat news headline, write ONE English sentence (max 30 words) describing a realistic, news-appropriate photograph that shows the SPECIFIC subject of THAT story (the exact crop, product, vehicle, building, place or event named), never a generic street or field scene, in Gujarat, India. No text, signs, logos or identifiable faces (people only from behind or far away). Never show officials, politicians or named persons. ${variant ? `Choose a different camera angle or moment than the obvious one (variant ${variant}).` : ''} Return JSON {"prompt": string}.\n\nHeadline: ${head}\nFacts: ${text.slice(0, 900)}`;
+  const ask = `For this Gujarat news headline, write ONE English sentence (max 30 words) describing a photorealistic news photograph of the SPECIFIC subject of THAT story (the exact crop, product, vehicle, building, place or event named), set in authentic rural Gujarat / Saurashtra, India: Indian village streets, Indian farmers or villagers, Gujarat farmland, Indian vehicles, Indian government offices schools hospitals or temples, Saurashtra dryland cotton or groundnut fields, Indian monsoon summer or winter sunlight. Never a generic street or field scene. Forbidden: Western US or European architecture, American suburbs, Western police cars or ambulances, US road signs, English billboards, Fahrenheit, thermometers, or any temperature display. No text, signs, logos, watermarks or identifiable faces (people only from behind or far away). Never show officials, politicians or named persons. ${variant ? `Choose a different camera angle or moment than the obvious one (variant ${variant}).` : ''} Return JSON {"prompt": string}.\n\nHeadline: ${head}\nFacts: ${text.slice(0, 900)}`;
   for (const m of TEXT_MODELS) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: timeout(25000),
@@ -61,7 +88,7 @@ async function geminiImage(key: string, prompt: string): Promise<{ bytes: Uint8A
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: timeout(45000),
         headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${prompt}. ${STYLE} Landscape 5:4.` }] }], generationConfig: { responseModalities: ['IMAGE'] } }) });
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${indiaAiPrompt(prompt)} Landscape 5:4.` }] }], generationConfig: { responseModalities: ['IMAGE'] } }) });
       if (!r.ok) { diag.push(`image ${m} ${r.status}`); continue; }
       const j: any = await r.json();
       const part = (j.candidates?.[0]?.content?.parts || []).find((p: any) => p.inlineData?.data);
@@ -71,7 +98,7 @@ async function geminiImage(key: string, prompt: string): Promise<{ bytes: Uint8A
   return null;
 }
 async function pollinations(prompt: string, seed: number): Promise<{ bytes: Uint8Array; type: string } | null> {
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(`${prompt.slice(0, 260)}. ${STYLE_SHORT}`)}?width=1280&height=1024&nologo=true&model=flux&seed=${seed}`;
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(indiaAiPrompt(prompt, true).slice(0, 700))}?width=1280&height=1024&nologo=true&model=flux&seed=${seed}`;
   for (let i = 0; i < 3; i++) {
     try {
       const r = await fetch(url, { headers: { accept: 'image/*' }, signal: timeout(45000) });
@@ -88,11 +115,12 @@ async function pollinations(prompt: string, seed: number): Promise<{ bytes: Uint
 // ---------- Gujarati -> English visual keywords (Deep: "convert it into English first, then find relatable image") ----------
 // a) Gemini text keywords (when the key works), b) Claude Haiku if ANTHROPIC_API_KEY is set,
 // c) FREE Google Translate (no key): translate_a/t dict-chrome-ex, then clients5, then translate_a/single gtx.
-// Then strip Gujarat/local place names + news filler so stock search never falls back to a city aerial / map photo.
+// Then strip specific local place names + news filler, ALWAYS anchor queries to rural Gujarat / India, and rewrite
+// generic "temperature" / "thermometer" so stock search cannot return a US Fahrenheit photo.
 const GUJ = /[\u0A80-\u0AFF]/;
-const PLACES = new Set(('kalavad kalavd kalawad jamnagar rajkot gujarat gujarati saurashtra jasdan taluka taluko district village villages panthak '
+const PLACES = new Set(('kalavad kalavd kalawad jamnagar rajkot jasdan taluka taluko district panthak '
   + 'ahmedabad surat vadodara bhavnagar junagadh morbi gondal dwarka kutch bhuj porbandar amreli botad gir somnath gandhinagar mehsana patan banaskantha sabarkantha '
-  + 'navsari valsad bharuch nadiad anand kheda dahod panchmahal mahisagar aravalli tapi dang india state city town').split(' '));
+  + 'navsari valsad bharuch nadiad anand kheda dahod panchmahal mahisagar aravalli tapi dang state city town').split(' '));
 const FILLER = new Set(('a an the of in on at by for with and or to from is are was were be been being this that these those its their his her it as into over under after before '
   + 'new news trending breaking today yesterday tomorrow update updates video videos viral song songs report reports amid says say said will would shall can may might '
   + 'begins begin began start starts started launch launched held about more than up out not no so also just now again still very big major '
@@ -101,21 +129,24 @@ const FILLER = new Set(('a an the of in on at by for with and or to from is are 
   + 'photo photos photograph image picture documentary realistic scene showing shows seen').split(' '));
 const TOPIC_EXPANSIONS: [RegExp, string[]][] = [
   [/\bbridal\b.*\bmake ?up\b|\bmake ?up\b.*\bbridal\b|\bbride\b|\bbridal\b/i, ['Indian bridal makeup', 'bridal makeup bride', 'Indian bride']],
-  [/\bmake ?up\b/i, ['makeup artist']],
-  [/\bwedding\b|\bmarriage\b/i, ['Indian wedding']],
-  [/\brain\b|\bshowers?\b|\bmonsoon\b/i, ['rain farm field', 'rain clouds village', 'monsoon rain']],
-  [/\bmela\b|\bfair\b|\bexhibition\b/i, ['fair stalls handicraft', 'handicraft fair India', 'craft stalls market']],
+  [/\bmake ?up\b/i, ['Indian makeup artist']],
+  [/\bwedding\b|\bmarriage\b/i, ['Indian wedding Gujarat']],
+  [/\b(temperature|thermometer|heatwave|heat wave|scorching)\b/i, ['Indian weather heat sun', 'Gujarat village summer heat', 'rural India hot sun dry field']],
+  [/\b(hot|heat|garmi)\b/i, ['Indian weather heat sun', 'Gujarat village summer heat']],
+  [/\b(cold|winter|chilly|thand)\b/i, ['Gujarat village winter morning fog', 'rural India winter field']],
+  [/\brain\b|\bshowers?\b|\bmonsoon\b/i, ['rain farm field Gujarat', 'rain clouds Indian village', 'monsoon rain rural India']],
+  [/\bmela\b|\bfair\b|\bexhibition\b/i, ['fair stalls handicraft India', 'handicraft fair India', 'craft stalls market Gujarat']],
   [/\bswadeshi\b/i, ['handicraft stalls India']],
   [/\bgarba\b/i, ['garba dance Gujarat']],
 ];
-const GEO_TOPIC = /\b(weather|rain|showers?|monsoon|flood|flooding|cyclone|storm|aerial|city|lake|dam|river|coast|beach|map)\b/i;
+const GEO_TOPIC = /\b(flood|flooding|cyclone|aerial|city|lake|dam|river|coast|beach|map)\b/i;
 const AERIAL_TITLE = /aerial|satellite|skyline|cityscape|view of|\bmap\b|\blake\b|panorama|from above|bird.?s eye/i;
 function visualQueriesFromEnglish(english: string): { queries: string[]; geo: boolean } {
   const words = String(english || '').toLowerCase().replace(/[^a-z\s-]/g, ' ').replace(/-/g, ' ').split(/\s+/).filter(Boolean);
   const uniq = [...new Set(words.filter((w) => w.length > 2 && !PLACES.has(w) && !FILLER.has(w)))];
   const cleaned = uniq.join(' ');
   const expansions = TOPIC_EXPANSIONS.filter(([re]) => re.test(cleaned)).flatMap(([, qs]) => qs);
-  const queries = [...new Set([...expansions, cleaned, uniq.slice(0, 3).join(' '), uniq.slice(0, 2).join(' ')].map((q) => q.trim()).filter((q) => q.length > 2))];
+  const queries = indiaAnchorQueries([...new Set([...expansions, cleaned, uniq.slice(0, 3).join(' '), uniq.slice(0, 2).join(' ')].map((q) => q.trim()).filter((q) => q.length > 2))]);
   return { queries, geo: GEO_TOPIC.test(cleaned + ' ' + expansions.join(' ')) };
 }
 async function getJsonSafe(url: string, ms: number, init: RequestInit = {}): Promise<any | null> {
@@ -139,7 +170,7 @@ async function googleTranslateGuEn(text: string): Promise<string | null> {
   }
   return null;
 }
-const KW_ASK = (text: string) => 'Translate this Gujarati news headline to English, then give 3-5 concrete English visual subject keywords for a stock photo that matches the story (objects, people types, events, scenes). No city / place names, no names of people, no news filler words. Return JSON {"english": string, "keywords": string[]}.\n\n' + text;
+const KW_ASK = (text: string) => 'Translate this Gujarati news headline to English, then give 3-5 concrete English visual subject keywords for a stock photo that matches the story (objects, people types, events, scenes). ALWAYS include Indian / rural Gujarat context such as "rural India", "Gujarat village", "Indian farmer", "India agriculture". NEVER use generic "temperature" or "thermometer" (those return US Fahrenheit stock photos); for heat or weather use "Indian weather heat sun" or "Gujarat village summer". No specific city / village names, no names of people, no news filler words. Return JSON {"english": string, "keywords": string[]}.\n\n' + text;
 function parseKw(t: string): { english: string; keywords: string[] } | null {
   try { const o = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); if (o && (o.english || Array.isArray(o.keywords))) return { english: String(o.english || ''), keywords: (Array.isArray(o.keywords) ? o.keywords : []).map(String) }; } catch { /* ignore */ }
   return null;
@@ -188,7 +219,7 @@ async function englishVisualQueries(key: string | undefined, headline: string, s
 type Photo = { bytes: Uint8Array; type: string };
 const UA_BOT = 'AtThisTimeNewsBot/1.0 (https://dippaun.github.io/at-this-time-news/; local news portal)';
 const BAD_TITLE = /map|flag|logo|symbol|diagram|chart|icon|emblem|stamp|coat of arms|seal|poster|signature|screenshot|\.pdf|\.svg|\.gif|\.tif|cover|plan\b|watermark|banner/i;
-const badTitle = (t: string) => BAD_TITLE.test(t) || (!geoOk && AERIAL_TITLE.test(t));
+const badTitle = (t: string) => BAD_TITLE.test(t) || westernStockReject(t) || (!geoOk && AERIAL_TITLE.test(t));
 const GOOD_LIC = /^(CC0|Public domain|PD[- ]|CC BY(-SA)?[ -]?\d|CC BY(-SA)? \d|Attribution|GFDL|OGL)/i;
 const STOP = new Set(('a an the of in on at by for with and or to from is are was were be this that these those its their his her documentary news photograph photo image '
   + 'realistic real picture shot view wide close up scene showing shows seen background gujarat gujarati india indian saurashtra kalavad jamnagar district natural daylight day '
@@ -198,7 +229,8 @@ const TOPIC_KW: [RegExp, string][] = [
   [/કપાસ|cotton/i, 'cotton field harvest'], [/મગફળી|groundnut|peanut/i, 'groundnut harvest'], [/જીરું|જીરા|cumin/i, 'cumin seeds market'],
   [/ડુંગળી|onion/i, 'onion market sacks'], [/લસણ|garlic/i, 'garlic bulbs market'], [/ઘઉં|wheat/i, 'wheat field'], [/બાજર|millet/i, 'millet crop field'],
   [/યાર્ડ|એપીએમસી|માર્કેટિંગ|apmc|mandi|હરાજી/i, 'agricultural market yard sacks'],
-  [/વરસાદ|માવઠો|કમોસમી|rain|monsoon/i, 'rain farm field'], [/વાવાઝોડ|cyclone/i, 'storm clouds village'], [/ઠંડી|cold/i, 'foggy winter morning field'],
+  [/તાપમાન|ગરમી|temperature|heatwave|heat/i, 'Indian weather heat sun Gujarat village'],
+  [/વરસાદ|માવઠો|કમોસમી|rain|monsoon/i, 'rain farm field Gujarat'], [/વાવાઝોડ|cyclone/i, 'storm clouds village Gujarat'], [/ઠંડી|cold/i, 'foggy winter morning field Gujarat'],
   [/ખેડૂત|ખેતી|પાક|farmer|farm|crop/i, 'farmer crop field gujarat'], [/પશુ|ગાય|ભેંસ|cattle|dairy|દૂધ/i, 'cattle dairy village gujarat'],
   [/દારૂ|બુટલેગ|liquor|bootleg|દરોડ/i, 'police seized liquor bottles'], [/ચોરી|theft|ચોર/i, 'police investigation india'],
   [/પોલીસ|police|ધરપકડ|arrest|ઝડપા|પકડ/i, 'police vehicle india'], [/અકસ્માત|accident|ટક્કર/i, 'road accident highway india'],
@@ -213,7 +245,7 @@ const TOPIC_KW: [RegExp, string][] = [
   [/બજાર|market|ભાવ|price/i, 'market street india'], [/ગ્રામ|ગામ|village/i, 'village gujarat'],
 ];
 const CAT_KW: Record<string, string> = {
-  agri: 'farm field crops gujarat', Agriculture: 'farm field crops gujarat', Weather: 'clouds sky village gujarat', Crime: 'police vehicle india',
+  agri: 'farm field crops gujarat india', Agriculture: 'farm field crops gujarat india', Weather: 'Indian weather heat sun Gujarat village', Crime: 'police vehicle india',
   Education: 'school classroom india', Health: 'hospital india', Politics: 'government building india', Sports: 'sports ground india',
   Business: 'market street india', industry: 'factory india',
 };
@@ -271,7 +303,8 @@ async function unsplashPhoto(q: string, variant: number): Promise<Photo | null> 
       { headers: { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' }, signal: timeout(15000) });
     if (!r.ok) { diag.push(`unsplash ${r.status}`); return null; }
     const j: any = await r.json();
-    for (const p of pickOrder<any>(j.results || [], variant)) { if (badTitle(`${p.alt_description || ''} ${p.description || ''}`)) continue; const ph = await dl(p.urls?.regular || p.urls?.full || ''); if (ph) return ph; }
+    const ranked = rankStockMeta(j.results || [], (p: any) => ({ text: `${p.alt_description || ''} ${p.description || ''} ${(p.tags || []).map((t: any) => t.title || t).join(' ')} ${p.location?.title || ''} ${p.user?.location || ''}`, country: String(p.location?.country || '') }));
+    for (const p of pickOrder<any>(ranked, variant)) { if (badTitle(`${p.alt_description || ''} ${p.description || ''}`) || westernStockReject(`${p.alt_description || ''} ${p.description || ''}`, String(p.location?.country || ''))) continue; const ph = await dl(p.urls?.regular || p.urls?.full || ''); if (ph) return ph; }
   } catch { diag.push('unsplash error'); }
   return null;
 }
@@ -281,7 +314,8 @@ async function pexelsPhoto(q: string, variant: number): Promise<Photo | null> {
     const r = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=15&orientation=landscape`, { headers: { Authorization: key }, signal: timeout(15000) });
     if (!r.ok) { diag.push(`pexels ${r.status}`); return null; }
     const j: any = await r.json();
-    for (const p of pickOrder<any>(j.photos || [], variant)) { if (badTitle(String(p.alt || ''))) continue; const ph = await dl(p.src?.large2x || p.src?.large || ''); if (ph) return ph; }
+    const ranked = rankStockMeta(j.photos || [], (p: any) => ({ text: String(p.alt || ''), country: '' }));
+    for (const p of pickOrder<any>(ranked, variant)) { if (badTitle(String(p.alt || ''))) continue; const ph = await dl(p.src?.large2x || p.src?.large || ''); if (ph) return ph; }
   } catch { diag.push('pexels error'); }
   return null;
 }
@@ -316,10 +350,14 @@ async function commonsPhoto(q: string, variant: number): Promise<Photo | null> {
     } catch { diag.push('commons error'); }
   }
   if (!j) return null;
-  const pages = (Object.values(j.query?.pages || {}) as any[]).sort((a, b) => (a.index || 0) - (b.index || 0)).filter((p) => {
-    const ii = p.imageinfo?.[0]; if (!ii || !['image/jpeg', 'image/png'].includes(ii.mime) || ii.width < 800 || ii.height < 450) return false;
-    return GOOD_LIC.test(String(ii.extmetadata?.LicenseShortName?.value || '')) && !badTitle(String(p.title || ''));
-  });
+  const pages = rankStockMeta(
+    (Object.values(j.query?.pages || {}) as any[]).sort((a, b) => (a.index || 0) - (b.index || 0)).filter((p) => {
+      const ii = p.imageinfo?.[0]; if (!ii || !['image/jpeg', 'image/png'].includes(ii.mime) || ii.width < 800 || ii.height < 450) return false;
+      const desc = `${p.title || ''} ${String(ii.extmetadata?.ImageDescription?.value || '').replace(/<[^>]+>/g, '')}`;
+      return GOOD_LIC.test(String(ii.extmetadata?.LicenseShortName?.value || '')) && !badTitle(desc);
+    }),
+    (p) => ({ text: `${p.title || ''} ${String(p.imageinfo?.[0]?.extmetadata?.ImageDescription?.value || '').replace(/<[^>]+>/g, '')}`, country: '' }),
+  );
   const land = pages.filter((p) => p.imageinfo[0].width >= p.imageinfo[0].height), port = pages.filter((p) => p.imageinfo[0].width < p.imageinfo[0].height);
   for (const p of pickOrder([...land, ...port], variant).slice(0, 6)) {
     const ii = p.imageinfo[0];
@@ -329,7 +367,7 @@ async function commonsPhoto(q: string, variant: number): Promise<Photo | null> {
   return null;
 }
 async function stockPhoto(queries: string[], variant: number): Promise<{ img: Photo; via: string; q: string } | null> {
-  for (const q of [...new Set(queries)].filter((x) => x && x.length > 2)) {
+  for (const q of indiaAnchorQueries([...new Set(queries)].filter((x) => x && x.length > 2))) {
     for (const [via, fn] of [['unsplash', unsplashPhoto], ['pexels', pexelsPhoto], ['commons', commonsPhoto]] as const) {
       const img = await fn(q, variant).catch(() => null);
       if (img) { diag.push(`${via} "${q}"`); return { img, via, q }; }
@@ -337,9 +375,8 @@ async function stockPhoto(queries: string[], variant: number): Promise<{ img: Ph
   }
   return null;
 }
-const NO_TEXT = 'photorealistic documentary photograph, natural light, no text, no letters, no words, no numbers, no signs, no logos, no watermark, no captions';
 async function fluxPhoto(prompt: string): Promise<{ img: Photo; via: string } | null> {
-  const p = `${String(prompt || 'rural Gujarat landscape').slice(0, 300)}. ${NO_TEXT}`;
+  const p = indiaAiPrompt(String(prompt || 'rural Gujarat landscape').slice(0, 300));
   const fal = Deno.env.get('FAL_KEY');
   if (fal) {
     try {
@@ -405,17 +442,18 @@ Deno.serve(async (req) => {
     if (key && b.gemini_image !== false) { const g = await geminiImage(key, prompt); if (g) { img = g; via = 'gemini'; model = g.model; } }
     if (!img && !legacyGeminiImages()) {
       // template mode: free stock (Unsplash -> Pexels -> Wikimedia Commons), then optional FLUX; never Pollinations.
-      // Translate the Gujarati headline to English first, then search with cleaned visual keywords (no city names / filler).
+      // Translate the Gujarati headline to English first, then search with cleaned visual keywords ALWAYS anchored to rural Gujarat / India.
+      // Western / US / Fahrenheit stock is rejected. If nothing Indian matches, Flux uses an explicit Gujarat prompt.
       const tq = await englishVisualQueries(key, head, clean(p.summary || '')).catch(() => null);
       diag.push(`translated (${tq?.via || 'none'}): "${(tq?.english || '').slice(0, 120)}" -> ${JSON.stringify(tq?.queries || [])}`);
       const topic = topicKeywords(head, clean(p.title || ''), p.focus || '', p.category || '').flatMap((q) => visualQueriesFromEnglish(q).queries);
       const aiQ = aiP ? promptKeywords(aiP).flatMap((q) => visualQueriesFromEnglish(q).queries) : [];
       geoOk = !!(tq?.geo || GEO_TOPIC.test(`${topic.join(' ')} ${aiQ.join(' ')}`));
       // Translated story queries first; generic topic/category words only as a later fallback.
-      const queries = [...new Set([...(tq?.queries || []), ...aiQ, ...topic])];
+      const queries = indiaAnchorQueries([...new Set([...(tq?.queries || []), ...aiQ, ...topic])]);
       const st = await stockPhoto(queries, variant);
       if (st) { img = st.img; via = st.via; }
-      if (!img) { const fx = await fluxPhoto(aiP || queries[0] || ''); if (fx) { img = fx.img; via = fx.via; } }
+      if (!img) { const fx = await fluxPhoto(aiP || queries[0] || 'rural Gujarat village India'); if (fx) { img = fx.img; via = fx.via; } }
       // v7: never show the generic "main bazaar street of a small Saurashtra town" fallback prompt when we know the story in English.
       // Show the English translation + the photo query that was actually used instead.
       if (!aiP) {
