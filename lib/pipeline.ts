@@ -77,6 +77,20 @@ export function ratesForPost(p: any): RateSet | null {
   return (y && latestRates(p.ws_id, y)) || latestRates(p.ws_id);
 }
 
+async function layoutPhotos(fl: any, p: any): Promise<{ photos?: FrameData['photos']; photoCount?: number }> {
+  const lay = fl?.poster_layout;
+  const count = Math.max(1, Math.min(4, Number(lay?.count) || 1));
+  if (count <= 1 || !Array.isArray(lay?.slots)) return {};
+  const photos = [];
+  for (let i = 0; i < count; i++) {
+    const s = lay.slots[i] || {};
+    const local = s.local || (i === 0 ? p.image_url : '');
+    const src = local ? await loadImageDataUri(local) : null;
+    photos.push(src ? { src, fx: s.fx, fy: s.fy, zoom: s.zoom } : null);
+  }
+  return { photos, photoCount: count };
+}
+
 export async function frameDataForPost(p: any): Promise<FrameData & { points?: string[]; body?: string[] }> {
   const fl = JSON.parse(p.flags || '{}');
   const kh = fl.kh === p.headline && fl.hook ? { kicker: fl.kicker || '', hook: fl.hook } : {}; // AI kicker/hook only while the headline is unedited
@@ -84,6 +98,7 @@ export async function frameDataForPost(p: any): Promise<FrameData & { points?: s
     ...kh,
     headline: sanitizeHeadline(p.headline), summary: noEmoji(p.summary), keywords: JSON.parse(p.keywords || '[]').map(noEmoji),
     category: p.category || 'Gujarat', focus: p.focus, publishedAt: p.published_at, image: p.image_src === 'card' ? null : await loadImageDataUri(p.image_url),
+    ...(await layoutPhotos(fl, p)),
     lang: p.lang, rajkot: RAJKOT_RE.test(`${p.title} ${p.headline}`), reporter: p.reporter || '',
     rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : yardRates(p),
     tag: (p.tag && loadKeywords().find((x) => x.key === p.tag)?.gu) || '',
