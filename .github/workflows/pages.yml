@@ -297,10 +297,6 @@ jobs:
       - name: Stop app
         if: always() && steps.decide.outputs.go == '1'
         run: pkill -f "next start" || true; pkill -f next-server || true; tail -n 15 app.log || true
-      - name: Save rendered frames cache
-        if: always() && steps.decide.outputs.go == '1'
-        uses: actions/cache/save@v4
-        with: { path: "data/static-frames", key: 'frames-${{ github.run_id }}' }
       - uses: actions/configure-pages@v5
         if: steps.decide.outputs.go == '1'
       - uses: actions/upload-pages-artifact@v3
@@ -316,6 +312,13 @@ jobs:
       - id: deploy2
         if: steps.decide.outputs.go == '1' && steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
+      # Cache upload after deploy so a hung save cannot block live Pages publishing.
+      - name: Save rendered frames cache
+        if: always() && steps.decide.outputs.go == '1'
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with: { path: "data/static-frames", key: 'frames-${{ github.run_id }}' }
 
   # GitHub silently drops most '*/5' schedule runs (often only 1-2 a day actually run), so each run queues the next light pass itself,
   # ~5 minutes after its discover job started. Public repo => no Actions minutes billed. At most one run is ever queued.
