@@ -99,7 +99,7 @@ Deno.serve(async (req) => {
           select id, coalesce(title,''), coalesce(excerpt,''), coalesce(body,''), link, publisher, image_url, published_at, coalesce(tag,''), coalesce(place,''), coalesce(kalavad,false), coalesce(kscore,0), focus, category, via, public_url, now()
           from jsonb_to_recordset(${tx.json(stories)}::jsonb) as x(id bigint, title text, excerpt text, body text, link text, publisher text, image_url text, published_at timestamptz,
             tag text, place text, kalavad boolean, kscore int, focus text, category text, via text, public_url text)
-          on conflict (id) do update set title = excluded.title, excerpt = excluded.excerpt, body = excluded.body, link = excluded.link, publisher = excluded.publisher, image_url = excluded.image_url,
+          on conflict (id) do update set title = excluded.title, excerpt = excluded.excerpt, body = excluded.body, link = excluded.link, publisher = excluded.publisher, image_url = case when public.stories.image_url like '%/storage/v1/object/public/%' then public.stories.image_url else excluded.image_url end,
             published_at = excluded.published_at, tag = excluded.tag, place = excluded.place, kalavad = excluded.kalavad, kscore = excluded.kscore, focus = excluded.focus,
             category = excluded.category, via = excluded.via, public_url = excluded.public_url, synced_at = now()`;
         if (posts.length) await tx`
@@ -119,8 +119,8 @@ Deno.serve(async (req) => {
             hashtags = case when p.admin_version > p.admin_synced_version then p.hashtags else excluded.hashtags end,
             status   = case when p.admin_version > p.admin_synced_version then p.status   else excluded.status   end,
             story_id = excluded.story_id, keywords = excluded.keywords, category = excluded.category, focus = excluded.focus, lang = excluded.lang, template = excluded.template,
-            score = excluded.score, keyword = excluded.keyword, location = excluded.location, frame_url = excluded.frame_url, reel_frame_url = excluded.reel_frame_url,
-            slides = excluded.slides, rev = excluded.rev, summarizer = excluded.summarizer, caption_parts = coalesce(excluded.caption_parts, p.caption_parts), media_applied = excluded.media_applied, validation = case when p.admin_version > p.admin_synced_version then p.validation else excluded.validation end, active = true, pipeline_updated_at = excluded.pipeline_updated_at, synced_at = now()`;
+            score = excluded.score, keyword = excluded.keyword, location = excluded.location, frame_url = case when p.frame_url like '%/storage/v1/object/public/%' then p.frame_url else excluded.frame_url end, reel_frame_url = excluded.reel_frame_url,
+            slides = case when p.frame_url like '%/storage/v1/object/public/%' then p.slides else excluded.slides end, rev = case when p.frame_url like '%/storage/v1/object/public/%' then greatest(coalesce(p.rev, 1), coalesce(excluded.rev, 1)) else excluded.rev end, summarizer = excluded.summarizer, caption_parts = coalesce(excluded.caption_parts, p.caption_parts), media_applied = excluded.media_applied, validation = case when p.admin_version > p.admin_synced_version then p.validation else excluded.validation end, active = true, pipeline_updated_at = excluded.pipeline_updated_at, synced_at = now()`;
         if (body.full && posts.length) await tx`update public.posts set active = false where active and left(coalesce(template, ''), 6) <> 'mandi_' and id < 5000000000 and not (id = any(${posts.map((p: any) => Number(p.id))}::bigint[]))`;   // admin-made drafts (mandi-share, Social Media / Location Traffic instant drafts; ids >= 5e9) are not pipeline rows
         if (reels.length) await tx`
           insert into public.reels (tag, url, poster, title, story_ids, created_at, synced_at)

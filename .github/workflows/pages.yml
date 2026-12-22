@@ -293,7 +293,7 @@ jobs:
           echo "CRON_SECRET=$CRON_SECRET" >> "$GITHUB_ENV"   # ephemeral value (never printed)
           for p in 3000 3001 3002; do PORT=$p nohup npx next start -p $p > app$p.log 2>&1 & done
           for p in 3000 3001 3002; do for i in $(seq 1 30); do curl -sf -o /dev/null localhost:$p/at-this-time-news/api/health/ && break; sleep 2; done; done
-          APP_POOL=http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:3002 EXPORT_WORKERS=9 EXPORT_BUDGET_MS=720000 node scripts/export-static.mjs
+          APP_POOL=http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:3002 EXPORT_WORKERS=9 EXPORT_CRAWL_WORKERS=3 EXPORT_PAGE_TIMEOUT_MS=30000 EXPORT_BUDGET_MS=720000 node scripts/export-static.mjs
       - name: Stop app
         if: always() && steps.decide.outputs.go == '1'
         run: pkill -f "next start" || true; pkill -f next-server || true; tail -n 15 app.log || true
