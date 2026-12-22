@@ -185,7 +185,7 @@ function mountShell() {
         <div class="ttl"><div class="crumb">KALAVAD · કાલાવડ</div><h1 id="title"></h1></div>
         <div class="top-r"><div class="tc"><small>IST</small><span id="clock">${tick()}</span></div>
           <button class="cmdk" id="cmdk" aria-label="command palette">${ic('search')}<span>${esc(t('cmdHint'))}</span><span class="kbd">Ctrl K</span></button>
-          ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Atur તાજા સમાચાર લાવો</span></button>` : ''}<a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
+          ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Deep તાજા સમાચાર લાવો</span></button>` : ''}<a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
       ${lv().barHTML()}
       <div class="ticker" id="ticker"><div class="onair"><i></i>ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
       <section id="view" class="view"></section></main></div>
@@ -196,12 +196,12 @@ function mountShell() {
   $('#atur-fetch')?.addEventListener('click', async () => {
     const btn = $('#atur-fetch'); if (!btn || btn.disabled) return;
     btn.disabled = true; const sp = $('span', btn); const orig = sp ? sp.textContent : '';
-    if (sp) sp.textContent = 'Atur ને મોકલી રહ્યા છીએ…';
+    if (sp) sp.textContent = 'Deep ને મોકલી રહ્યા છીએ…';
     try {
       await callAturBridge({ action: 'fetch_news' });
-      toast('Sent to Atur — pulling latest genuine news live into Kalavad Admin', 'ok');
+      toast('Sent to Deep — pulling latest genuine news live into Kalavad Admin', 'ok');
     } catch (e) {
-      toast('Atur error: ' + (e?.message || e), 'err');
+      toast('Deep error: ' + (e?.message || e), 'err');
     } finally {
       if (sp) sp.textContent = orig; btn.disabled = false;
     }
@@ -701,13 +701,13 @@ function postCard(p) {
     <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>${val().box(p, '', can.edit())}
       <div class="meta">${rm().box(p)}${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div>
       ${can.edit() ? `<div class="atur-studio" data-atur-box>
-        <div class="atur-hdr"><span>⚡ Atur Live Studio</span><em class="atur-st" data-atur-st></em></div>
-        <input type="text" class="atur-note" data-atur-note placeholder="${lang === 'gu' ? 'નોંધ (દા.ત. tractor photo / 30s reel)…' : 'Optional note (e.g. tractor photo / 30s reel)…'}" aria-label="Atur note">
+        <div class="atur-hdr"><span>⚡ Deep Live Studio</span><em class="atur-st" data-atur-st></em></div>
+        <input type="text" class="atur-note" data-atur-note placeholder="${lang === 'gu' ? 'નોંધ (દા.ત. tractor photo / 30s reel)…' : 'Optional note (e.g. tractor photo / 30s reel)…'}" aria-label="Deep note">
         <div class="atur-btns">
-          <button type="button" class="btn xs" data-atur="update_photo">Atur ફોટો</button>
-          <button type="button" class="btn xs" data-atur="update_copy">Atur લખાણ</button>
-          <button type="button" class="btn xs" data-atur="make_audio_video">Atur ઓડિયો + રીલ</button>
-          <button type="button" class="btn xs" data-atur="custom">Atur અપડેટ</button>
+          <button type="button" class="btn xs" data-atur="update_photo">Deep ફોટો</button>
+          <button type="button" class="btn xs" data-atur="update_copy">Deep લખાણ</button>
+          <button type="button" class="btn xs" data-atur="make_audio_video">Deep ઓડિયો + રીલ</button>
+          <button type="button" class="btn xs" data-atur="custom">Deep અપડેટ</button>
         </div>
       </div>` : ''}</div>
     ${ed && !isNC(p) ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
@@ -738,10 +738,10 @@ function bindCard(card) {
         await callAturBridge({ action, post_id: id, story_id: storyId, note: note || undefined });
         if (noteEl) noteEl.value = '';
         if (stEl) { stEl.textContent = 'Queued ✓'; stEl.className = 'atur-st ok'; }
-        toast('Sent to Atur — updating live in Kalavad Admin', 'ok');
+        toast('Sent to Deep — updating live in Kalavad Admin', 'ok');
       } catch (err) {
         if (stEl) { stEl.textContent = 'Failed'; stEl.className = 'atur-st err'; }
-        toast('Atur error: ' + (err?.message || err), 'err');
+        toast('Deep error: ' + (err?.message || err), 'err');
       } finally {
         allBtns.forEach((b) => (b.disabled = false));
       }
