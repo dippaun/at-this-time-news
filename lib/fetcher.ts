@@ -4,6 +4,7 @@ import { db, log } from './db';
 import { classify } from './classify';
 import type { Focus } from './sources';
 import { MAX_NEWS_AGE_HOURS, isFreshNews, publishedMs } from './news-age';
+import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36 GujaratNewsStudio/0.1';
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', textNodeName: '#text', cdataPropName: false as any, processEntities: true, htmlEntities: true });
@@ -59,7 +60,7 @@ function parseFeed(xml: string): Parsed[] {
     if (link.includes('news.google.com')) description = '';
     const rawPub = publishedMs(txt(it.pubDate) || txt(it.published) || txt(it.updated) || txt(it['dc:date']));
     const pub = rawPub || Date.now();
-    return { title, link: String(link).trim(), description: description.slice(0, 1200), publisher, image: pickImage(it), published: pub, rawPublished: rawPub };
+    return { title: sanitizeHeadline(title) || title, link: String(link).trim(), description: sanitizePosterText(description).slice(0, 1200), publisher, image: pickImage(it), published: pub, rawPublished: rawPub };
   }).filter((x) => x.title && x.link);
 }
 
@@ -138,7 +139,7 @@ export async function enrichFromPage(link: string): Promise<{ image?: string; de
     const html = (await r.text()).slice(0, 300000);
     const meta = (p: string) => html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${p}["'][^>]*content=["']([^"']+)["']`, 'i'))?.[1]
       || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${p}["']`, 'i'))?.[1];
-    return { image: meta('og:image') || meta('twitter:image'), description: stripHtml(meta('og:description') || meta('description') || '') };
+    return { image: meta('og:image') || meta('twitter:image'), description: sanitizePosterText(stripHtml(meta('og:description') || meta('description') || '')) };
   } catch {
     return {};
   }

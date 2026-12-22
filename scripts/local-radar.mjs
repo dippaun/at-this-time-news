@@ -6,6 +6,7 @@
 // Env: GOOGLE_MAPS_API_KEY (optional - Google source is skipped without it), KALAVAD_SYNC_SECRET. Neither is ever printed.
 import fs from 'fs';
 import { MAX_NEWS_AGE_HOURS, isFreshNews } from '../lib/news-age.mjs';
+import { sanitizeHeadline, sanitizePosterText } from '../lib/gujarati-text.mjs';
 
 const FN = process.env.LOCAL_RADAR_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/local-radar';
 const KEY = process.env.GOOGLE_MAPS_API_KEY || '';
@@ -68,7 +69,7 @@ async function gnews(q, hl) {
     const r = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; KalavadRadar/1.0)' }, signal: AbortSignal.timeout(20000) });
     if (!r.ok) return [];
     const x = await r.text();
-    return [...x.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => ({ title: strip(tag(m[1], 'title')), url: strip(tag(m[1], 'link')), published_at: tag(m[1], 'pubDate'), source_name: strip(tag(m[1], 'source')), summary: strip(tag(m[1], 'description')).slice(0, 400) }));
+    return [...x.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => ({ title: sanitizeHeadline(strip(tag(m[1], 'title'))), url: strip(tag(m[1], 'link')), published_at: tag(m[1], 'pubDate'), source_name: strip(tag(m[1], 'source')), summary: sanitizePosterText(strip(tag(m[1], 'description'))).slice(0, 400) }));
   } catch { return []; }
 }
 // Rajkot's "Kalavad Road" is not Kalavad town: drop those mentions before matching
@@ -100,7 +101,7 @@ async function alertScan() {
     const r = await fetch('https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml', { headers: { 'user-agent': 'Mozilla/5.0 (compatible; KalavadRadar/1.0)' }, signal: AbortSignal.timeout(30000) });
     if (!r.ok) { console.log('SACHET alerts: HTTP ' + r.status + ' - skipped'); return []; }
     const x = await r.text();
-    const items = [...x.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => ({ title: strip(tag(m[1], 'title')), summary: strip(tag(m[1], 'description')), url: strip(tag(m[1], 'link')), published_at: tag(m[1], 'pubDate'), id: strip(tag(m[1], 'guid')) }));
+    const items = [...x.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => ({ title: sanitizeHeadline(strip(tag(m[1], 'title'))), summary: sanitizePosterText(strip(tag(m[1], 'description'))), url: strip(tag(m[1], 'link')), published_at: tag(m[1], 'pubDate'), id: strip(tag(m[1], 'guid')) }));
     const matched = items.filter((a) => /jamnagar|જામનગર|kalavad|kalawad/i.test(a.title + ' ' + a.summary));
     const fresh = matched.filter((a) => isFreshNews(a.published_at));
     if (matched.length !== fresh.length) console.log('SACHET alerts: skipped ' + (matched.length - fresh.length) + ' item(s) outside the ' + MAX_NEWS_AGE_HOURS + 'h window');
