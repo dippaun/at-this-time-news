@@ -89,6 +89,42 @@ export async function applyMediaOverride(postId: number, mo: MediaOverride | nul
   return true;
 }
 
+type LayoutSlot = { url?: string; fx?: number; fy?: number; zoom?: number; local?: string };
+type PosterLayout = { count?: number; slots?: LayoutSlot[]; at?: string };
+
+/** Apply a 1–4 photo Slide 1 layout. Extra slot files are stored next to the cover photo. Returns true when frames must re-render. */
+export async function applyPosterLayout(postId: number, layout: PosterLayout | null | undefined): Promise<boolean> {
+  const d = db();
+  const p = d.prepare('SELECT p.id, p.item_id, p.flags FROM posts p WHERE p.id=?').get(postId) as any;
+  if (!p) return false;
+  const fl = JSON.parse(p.flags || '{}');
+  const count = Math.max(1, Math.min(4, Number(layout?.count) || 1));
+  const slotsIn = Array.isArray(layout?.slots) ? layout!.slots! : [];
+  const stamp = JSON.stringify({ count, slots: slotsIn.map((s) => ({ url: s?.url || '', fx: s?.fx, fy: s?.fy, zoom: s?.zoom })), at: layout?.at || '' });
+  if (count <= 1) {
+    if (!fl.poster_layout) return false;
+    delete fl.poster_layout;
+    d.prepare('UPDATE posts SET flags=?, rev=rev+1, image_path=NULL, updated_at=? WHERE id=?').run(JSON.stringify(fl), Date.now(), postId);
+    return true;
+  }
+  if (fl.poster_layout?.stamp === stamp && (fl.poster_layout.slots || []).every((s: LayoutSlot) => !s.url || have(s.local || ''))) return false;
+  const slots: LayoutSlot[] = [];
+  for (let i = 0; i < count; i++) {
+    const s = slotsIn[i] || {};
+    const url = String(s.url || '');
+    let local = '';
+    if (url) {
+      if (!url.startsWith(MEDIA_BUCKET_PREFIX)) throw new Error('layout photos must come from the post-media bucket');
+      const got = await fetchFiles(p.item_id + i * 100000, { url, kind: 'image' });
+      local = got.local;
+    }
+    slots.push({ url, local, fx: Number(s.fx ?? 50), fy: Number(s.fy ?? 38), zoom: Number(s.zoom ?? 1) });
+  }
+  fl.poster_layout = { count, slots, at: String(layout?.at || ''), stamp };
+  d.prepare('UPDATE posts SET flags=?, rev=rev+1, image_path=NULL, updated_at=? WHERE id=?').run(JSON.stringify(fl), Date.now(), postId);
+  return true;
+}
+
 /** The media store is a cache (Actions cache + data branch): re-fetch replaced media that went missing so frames and reels keep it. */
 export async function repairMediaOverrides(max = 10): Promise<number> {
   const rows = db().prepare("SELECT id, flags FROM posts WHERE flags LIKE '%\"media\":{%' ORDER BY id DESC LIMIT 200").all() as any[];

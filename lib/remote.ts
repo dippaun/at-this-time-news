@@ -9,7 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { DATA_DIR, db, log, saveSettings, getWorkspace } from './db';
 import { DESIGN_V } from './site';
-import { applyMediaOverride, repairMediaOverrides } from './media-override';
+import { applyMediaOverride, applyPosterLayout, repairMediaOverrides } from './media-override';
 import { sha, normTitle } from './fetcher';
 import { isFreshNews, skipReason } from './news-age';
 import { classify } from './classify';
@@ -81,10 +81,11 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
     if ((p.validation && p.validation.override) || status !== 'rejected') {
       try { const fl = JSON.parse((d.prepare('SELECT flags FROM posts WHERE id=?').get(p.id) as any)?.flags || '{}'); if (!(p.validation && p.validation.override) && !(fl.validation && fl.validation.ok === false)) throw new Error('nothing to override'); fl.validation = { ...(fl.validation || {}), ...(p.validation || {}), override: true }; d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id); } catch { /* ignore */ }
     }
-    let media = false;
+    let media = false, layout = false;
     try { media = await applyMediaOverride(p.id, p.media_override); } catch (e: any) { ackPosts.pop(); log(wsId, 'warn', `Admin media for post #${p.id} not applied (retrying next run): ${String(e.message).slice(0, 120)}`); }
-    if (visual || media) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
-    log(wsId, status === 'approved' ? 'success' : 'info', `Admin panel: post #${p.id} ${status}${media ? (p.media_override ? ' (media replaced, frames re-rendered)' : ' (media reverted, frames re-rendered)') : visual ? ' (edited, frame re-rendered)' : ''}`);
+    try { layout = await applyPosterLayout(p.id, p.poster_layout); } catch (e: any) { if (ackPosts.length && ackPosts[ackPosts.length - 1]?.id === p.id) ackPosts.pop(); log(wsId, 'warn', `Admin layout for post #${p.id} not applied (retrying next run): ${String(e.message).slice(0, 120)}`); }
+    if (visual || media || layout) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
+    log(wsId, status === 'approved' ? 'success' : 'info', `Admin panel: post #${p.id} ${status}${media ? (p.media_override ? ' (media replaced, frames re-rendered)' : ' (media reverted, frames re-rendered)') : visual ? ' (edited, frame re-rendered)' : ''}${layout ? ' (photo layout updated)' : ''}`);
     changed++;
   }
   await repairMediaOverrides().catch(() => 0);
