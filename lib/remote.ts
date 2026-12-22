@@ -9,7 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { DATA_DIR, db, log, saveSettings, getWorkspace } from './db';
 import { DESIGN_V } from './site';
-import { applyMediaOverride, repairMediaOverrides } from './media-override';
+import { applyMediaOverride, applyPosterLayout, repairMediaOverrides } from './media-override';
 import { sha, normTitle } from './fetcher';
 import { isFreshNews, skipReason } from './news-age';
 import { classify } from './classify';
@@ -62,22 +62,30 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
         }
       } catch { /* keep going */ }
     }
-    const visual = (p.headline || '') !== (row.headline || '') || (p.summary || '') !== (row.summary || '');
+    const visual = (p.headline || '') !== (row.headline || '') || (p.summary || '') !== (row.summary || '') || JSON.stringify(p.slide2 ?? null) !== JSON.stringify((() => { try { return JSON.parse(row.flags || '{}').slide2 ?? null; } catch { return null; } })());
     const tags = Array.isArray(p.hashtags) ? p.hashtags : JSON.parse(row.hashtags || '[]');
     if (p.caption != null && p.caption !== row.caption) { // a human changed the caption: keep the structured copy but mark it so the backfill never overwrites it
       try { const fl = JSON.parse(row.flags || '{}'); fl.cap = { ...(fl.cap || {}), edited: true }; d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id); } catch { /* ignore */ }
     }
     d.prepare('UPDATE posts SET status=?, headline=?, summary=?, caption=?, hashtags=?, rev=rev+?, updated_at=? WHERE id=?')
       .run(status, p.headline || row.headline, p.summary ?? row.summary, p.caption ?? row.caption, JSON.stringify(tags), visual ? 1 : 0, Date.now(), p.id);
+    if (p.slide2 !== undefined) {
+      try {
+        const fl = JSON.parse((d.prepare('SELECT flags FROM posts WHERE id=?').get(p.id) as any)?.flags || '{}');
+        if (p.slide2) fl.slide2 = p.slide2; else delete fl.slide2;
+        d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id);
+      } catch { /* keep going */ }
+    }
     // "Approve anyway" in the admin's no-news-content tab: the human override sticks, the validator never re-judges this post
     // (any human move of a validator-rejected post out of 'rejected' - Approve anyway, To draft, Approve - counts as the override)
     if ((p.validation && p.validation.override) || status !== 'rejected') {
       try { const fl = JSON.parse((d.prepare('SELECT flags FROM posts WHERE id=?').get(p.id) as any)?.flags || '{}'); if (!(p.validation && p.validation.override) && !(fl.validation && fl.validation.ok === false)) throw new Error('nothing to override'); fl.validation = { ...(fl.validation || {}), ...(p.validation || {}), override: true }; d.prepare('UPDATE posts SET flags=? WHERE id=?').run(JSON.stringify(fl), p.id); } catch { /* ignore */ }
     }
-    let media = false;
+    let media = false, layout = false;
     try { media = await applyMediaOverride(p.id, p.media_override); } catch (e: any) { ackPosts.pop(); log(wsId, 'warn', `Admin media for post #${p.id} not applied (retrying next run): ${String(e.message).slice(0, 120)}`); }
-    if (visual || media) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
-    log(wsId, status === 'approved' ? 'success' : 'info', `Admin panel: post #${p.id} ${status}${media ? (p.media_override ? ' (media replaced, frames re-rendered)' : ' (media reverted, frames re-rendered)') : visual ? ' (edited, frame re-rendered)' : ''}`);
+    try { layout = await applyPosterLayout(p.id, p.poster_layout); } catch (e: any) { if (ackPosts.length && ackPosts[ackPosts.length - 1]?.id === p.id) ackPosts.pop(); log(wsId, 'warn', `Admin layout for post #${p.id} not applied (retrying next run): ${String(e.message).slice(0, 120)}`); }
+    if (visual || media || layout) await deps.renderPost(p.id).catch((e) => log(wsId, 'warn', `Re-render of post #${p.id} failed: ${e.message}`));
+    log(wsId, status === 'approved' ? 'success' : 'info', `Admin panel: post #${p.id} ${status}${media ? (p.media_override ? ' (media replaced, frames re-rendered)' : ' (media reverted, frames re-rendered)') : visual ? ' (edited, frame re-rendered)' : ''}${layout ? ' (photo layout updated)' : ''}`);
     changed++;
   }
   await repairMediaOverrides().catch(() => 0);

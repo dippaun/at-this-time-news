@@ -6,6 +6,7 @@
 - Supabase project `at-this-time-kalavad` (ref `ieuvqiuzqyqfiiayafqo`, ap-south-1, free tier). Browser uses only the publishable key; every permission is enforced by Postgres RLS (`supabase/migrations/`).
 - Roles live in `public.profiles.role` (not user-editable): **viewer** reads everything; **editor** approves/rejects drafts, edits headline/summary/caption/hashtags, queues frame/text regeneration, hides reels; **admin** also manages users, villages/keywords, sources and settings and can mark posts published.
 - Public sign-up is blocked by a trigger on `auth.users`; only admins create users (Users page → `admin-users` Edge Function).
+- Post editor **Post layout**: switch Slide 1 between 1 / 2 / 3 / 4 photos. Each slot can be uploaded, remade with Deep (`media-ai`), swapped, and cropped (focus + zoom). Stored in `posts.poster_layout`; the admin live preview and the pipeline ATM renderer both paint the collage.
 
 ## Sync (every 5-minute pages.yml cycle)
 1. `lib/remote.ts remotePull` → `pipeline-sync` Edge Function (`x-sync-secret` = repo secret `KALAVAD_SYNC_SECRET`; only its SHA-256 is stored in `private.sync_secret`).
@@ -29,9 +30,9 @@ Instagram publishing remains a demo stub: “Ready to post” = approved.
 ## Ads (જાહેરાત)
 - **Menu:** sidebar, mobile tab bar and Ctrl+K → `#/ads`. Admins and editors create, edit, pause and delete; viewers can only read.
 - **Campaign fields:** advertiser, an optional text/phone line, a poster (stored in the Supabase Storage bucket `ads`), a post count and a reel count, optional start and end dates, active or paused, and a demo flag.
-- **Footer bands:** the admin paints two PNG bands from the poster and uploads them. The poster is fit as *contain* inside a blurred, branded box and is never distorted. The pipeline pastes exactly these bands, so the preview is exact.
-  - Post (1080x1350): a 1080x170 band at y=1180. The v3 photo frame ends at y=1164, so nothing is covered.
-  - Reel (1080x1920): a 1080x230 band at y=1600, below the reporter frame and name strip. On reels, y 1600–1830 is reserved for this band.
+- **Footer bands:** the admin asks for the exact Atur banner size (**1080×270, 4:1**). After the image is chosen, a crop frame locked to that ratio lets the editor drag and zoom, then exports a crisp 1080×270 PNG. The uploaded banner is painted full-bleed, edge to edge, with no split text card. The pipeline pastes exactly these bands, so the preview is exact.
+  - Post (1080x1350): a 1080x270 band at the bottom of Slide 1 and Slide 2.
+  - Reel (1080x1920): a 1080x270 band at y=1600.
 - **Counting:**
   - Tables `ad_campaigns` and `ad_placements` (unique per post or reel tag), and the view `ad_campaign_stats`. Remaining = target − placed.
   - Posts: each pages cycle calls the `ads-sync` Edge Function (`claim_posts`) for the newest unpublished Kalavad posts. Campaigns rotate fairly, ordered by done/target. Each post gets at most one ad. Calls are idempotent, run under an advisory lock, and stop at the target. A rejected post gives its slot back.

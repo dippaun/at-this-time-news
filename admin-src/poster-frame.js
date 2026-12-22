@@ -7,7 +7,7 @@
 import satori, { init } from 'satori/standalone';
 import { badge, background, FONT_FILES } from '../lib/mandi-layout.mjs';
 import { splitHeadline } from '../lib/headline.ts';   // same kicker/hook split as the server poster
-import { sanitizeHeadline, sanitizePosterText, truncatePosterText } from '../lib/gujarati-text.mjs';
+import { sanitizeHeadline, sanitizePosterText } from '../lib/gujarati-text.mjs';
 
 const BASE = new URL('.', import.meta.url).href;
 const LATIN = 'Noto Sans, Baloo Bhai 2';
@@ -164,13 +164,26 @@ function photoData(photo) {
   c.getContext('2d').drawImage(photo, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.9);
 }
-/** Slide 1 in Deep's AT THIS TIME MEDIA template. photo = loaded HTMLImageElement (CORS-clean); bandUrl = promotion band (null = no promotion). */
-export async function composeAtm({ photo, headline, location, publishedAt, bandUrl, handle }) {
+/** Slide 1 in Deep's AT THIS TIME MEDIA template. photo = loaded HTMLImageElement (CORS-clean); bandUrl = promotion band (null = no promotion).
+ *  photos = optional array of loaded images (or { photo, fx, fy, zoom }) for 2/3/4-image collages. */
+export async function composeAtm({ photo, photos, photoCount, slots, headline, location, publishedAt, bandUrl, handle }) {
   await boot();
   const [logo, cta, band] = await Promise.all([urlToData(BRAND + 'atm-logo.png'), urlToData(BRAND + 'cta-strip.png'), bandUrl ? urlToData(bandUrl) : null]);
   const [bw, bh] = band ? await imgSize(band) : [0, 0];
-  if (!photo) photo = await brandSlate(location);
-  const tree = atmPostTree({ photo: photoData(photo), headline: sanitizeHeadline(headline), location: sanitizePosterText(location) || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
+  const count = Math.max(1, Math.min(4, Number(photoCount) || (Array.isArray(photos) ? photos.length : 1) || 1));
+  const list = [];
+  for (let i = 0; i < count; i++) {
+    const raw = Array.isArray(photos) ? photos[i] : (i === 0 ? photo : null);
+    const im = raw && raw.photo ? raw.photo : raw;
+    const slot = (slots && slots[i]) || (raw && typeof raw === 'object' && raw.fx != null ? raw : {});
+    if (im && im.naturalWidth) list.push({ src: photoData(im), fx: slot.fx, fy: slot.fy, zoom: slot.zoom });
+    else list.push(null);
+  }
+  if (!list[0]) {
+    const slate = photo || await brandSlate(location);
+    list[0] = { src: photoData(slate), fx: 50, fy: 38, zoom: 1 };
+  }
+  const tree = atmPostTree({ photo: list[0]?.src, photos: list, photoCount: count, headline: sanitizeHeadline(headline), location: sanitizePosterText(location) || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
     band, bandH: band ? bandHeight(bw, bh) : 0, handle: handle || '@at_this_time_kalavad' });
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   c.getContext('2d').drawImage(await svgImg(tree, W, H), 0, 0, W, H);
@@ -180,23 +193,20 @@ export async function composeAtm({ photo, headline, location, publishedAt, bandU
 
 // ---------------------------------------------------------------- Dynamic slides (admin cards + editor): Slide 2 = detail card, same layout as lib/render-v3.tsx renderDetailV3
 import { atmDetailTree } from '../lib/atm-layout.mjs';
-const cleanPt = (x) => sanitizePosterText(String(x || '').replace(/^[\s•\-*✅▪️◾●]+/, '').replace(/#\S+/g, ''));
-/** The same key points the pipeline prints on the detail card (lib/render-v3.tsx detailPoints). */
-export function detailPoints(d) {
-  const sentences = (t) => String(t || '').split(/(?<=[.!?।])\s+|\n+/).map(cleanPt).filter((x) => x.length > 6);
-  const pts = (d.points || []).map(cleanPt).filter((x) => x.length > 6);
-  const key = (x) => x.replace(/[^\u0A80-\u0AFF\w]/g, '').slice(0, 24);
-  for (const x of [...sentences(d.summary), ...String(d.body || '').split(/\n+/).flatMap(sentences)]) { if (pts.length >= 4) break; if (!pts.some((p) => key(p) === key(x))) pts.push(x); }
-  return pts.slice(0, 5).map((x) => (x.length > 150 ? truncatePosterText(x, 150) : x));
-}
-export async function composeAtmDetail({ headline, summary, body, keywords, tag, location, publishedAt, bandUrl, handle }) {
+import { deriveDetailPoints, resolveSlide2 } from '../lib/slide2.mjs';
+/** The same key points the pipeline prints on the detail card (lib/slide2.mjs). */
+export function detailPoints(d) { return deriveDetailPoints(d); }
+export async function composeAtmDetail({ headline, summary, body, keywords, tag, location, publishedAt, bandUrl, handle, slide2, caption_parts, points, chips, kicker, footer }) {
   await boot();
   const [logo, cta, band] = await Promise.all([urlToData(BRAND + 'atm-logo.png'), urlToData(BRAND + 'cta-strip.png'), bandUrl ? urlToData(bandUrl) : null]);
   const [bw, bh] = band ? await imgSize(band) : [0, 0];
-  const pts = detailPoints({ summary, body });
-  const chips = [...new Set([tag, ...(keywords || [])].map((x) => String(x || '').replace(/^#/, '').trim()).filter((x) => x && x.length <= 18 && /[\u0A80-\u0AFF]/.test(x)))].slice(0, pts.length <= 3 ? 4 : 0);
-  const tree = atmDetailTree({ headline: sanitizeHeadline(headline), points: pts, chips, location: sanitizePosterText(location) || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
-    band, bandH: band ? bandHeight(bw, bh) : 0, handle: handle || '@at_this_time_kalavad' });
+  const resolved = resolveSlide2({ headline, summary, body, keywords, tag, keyword: tag, slide2, caption_parts, points });
+  const tree = atmDetailTree({
+    headline: sanitizeHeadline(resolved.headline || headline), points: points || resolved.points, chips: chips || resolved.chips,
+    kicker: kicker || resolved.kicker, footer: footer || resolved.footer,
+    location: sanitizePosterText(location) || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
+    band, bandH: band ? bandHeight(bw, bh) : 0, handle: handle || '@at_this_time_kalavad',
+  });
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   c.getContext('2d').drawImage(await svgImg(tree, W, H), 0, 0, W, H);
   return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', 0.9));

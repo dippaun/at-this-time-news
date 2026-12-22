@@ -15,9 +15,11 @@ import type { WorkspaceSettings } from './db';
 import type { FrameData } from './render';
 import { dateLine } from './render';
 import { splitHeadline } from './headline';
-import { sanitizeHeadline, sanitizePosterText, truncatePosterText } from './gujarati-text';
+import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
 // @ts-ignore plain ESM module shared with the admin live preview (admin-src/poster-frame.js)
 import { atmPostTree, atmDetailTree, atmDate, bandHeight } from './atm-layout.mjs';
+// @ts-ignore plain ESM shared with the admin live preview
+import { resolveSlide2 } from './slide2.mjs';
 
 // ---------------------------------------------------------------- AT THIS TIME MEDIA templates (Kalavad posts, Dec 2026)
 /** The Kalavad edition uses Deep's official AT THIS TIME MEDIA post templates; the main (Jasdan) portal keeps the crimson v3 poster. */
@@ -242,7 +244,7 @@ const pad = (g: Geo) => g.w - 2 * 52;
 async function planFor(g: Geo, d: any) { const t = headerText(d); return planHeader(t.kicker, t.hook, pad(g), g.hdrH); }
 const seedOf = (d: FrameData) => hash(`${d.headline}|${d.publishedAt}`);
 
-export const hasRealImage = (d: FrameData) => !!d.image;
+export const hasRealImage = (d: FrameData) => !!d.image || (Number(d.photoCount) || 0) > 1;
 
 /** Post geometry adapts to the header: the frame starts 50px below (room for the location tab) the header block (min header 270px) and fills the rest. */
 /** Ads footer band on a post: full-width PNG (1080x170, card 20..1060 x 0..150 + 20px transparent bottom margin) at y=1180. */
@@ -255,7 +257,7 @@ function adapt(g: Geo, plan: HeaderPlan, ad = false): Geo {
 }
 async function renderFull(g0: Geo, s: WorkspaceSettings, d: FrameData, opt: { swipe?: boolean; ad?: string | null } = {}) {
   const ad = !g0.reel && opt.ad ? opt.ad : null;
-  if (!g0.reel && useAtm(s)) return png(atmPostTree({ ...atmBase(s, d, ad), photo: d.image, headline: sanitizeHeadline(d.headline) }), 1080, 1350);
+  if (!g0.reel && useAtm(s)) return png(atmPostTree({ ...atmBase(s, d, ad), photo: d.image, photos: d.photos, photoCount: d.photoCount, headline: sanitizeHeadline(d.headline) }), 1080, 1350);
   const plan = await planFor(g0, d); const g = adapt(g0, plan, !!ad);
   return png(
     <div style={{ display: 'flex', position: 'relative', width: g.w, height: g.h, overflow: 'hidden', background: '#B8111A' }}>
@@ -289,25 +291,19 @@ export async function renderReelV3Layers(s: WorkspaceSettings, d: FrameData) {
   return { base, fx, mask, window: { x: g.fx + V3.BORDER, y: g.fy + V3.BORDER, w: iw, h: ih }, plan };
 }
 
-/** Points for the detail slide: AI caption points (flags.cap.points) else summary sentences. Never the news source. */
-export function detailPoints(d: FrameData & { points?: string[]; body?: string[] }): string[] {
-  const clean = (x: string) => sanitizePosterText(String(x || '').replace(/^[\s•\-*✅▪️◾●]+/, '').replace(/#\S+/g, ''));
-  const sentences = (t: string) => String(t || '').split(/(?<=[.!?।])\s+|\n+/).map(clean).filter((x) => x.length > 6);
-  const pts = (d.points || []).map(clean).filter((x) => x.length > 6);
-  const key = (x: string) => x.replace(/[^\u0A80-\u0AFF\w]/g, '').slice(0, 24);
-  for (const x of [...sentences(d.summary), ...(d.body || []).flatMap(sentences)]) { if (pts.length >= 4) break; if (!pts.some((p) => key(p) === key(x))) pts.push(x); }
-  return pts.slice(0, 5).map((x) => (x.length > 150 ? truncatePosterText(x, 150) : x));
+/** Points for the detail slide: custom Slide 2 edits, else AI caption points (flags.cap.points), else summary sentences. Never the news source. */
+export function detailPoints(d: FrameData & { points?: string[]; body?: string[]; slide2?: unknown }): string[] {
+  return resolveSlide2(d).points;
 }
 /** Slide 2 of the 2-slide Instagram post: the detailed content card (Gujarati headline + key points) in the v3 crimson branding. */
-export async function renderDetailV3(s: WorkspaceSettings, d: FrameData & { points?: string[]; body?: string[] }, opt: { ad?: string | null } = {}) {
-  const g = POST_GEO, head = sanitizeHeadline(d.headline), pts = detailPoints(d);
+export async function renderDetailV3(s: WorkspaceSettings, d: FrameData & { points?: string[]; body?: string[]; slide2?: unknown }, opt: { ad?: string | null } = {}) {
+  const g = POST_GEO, copy = resolveSlide2(d), head = sanitizeHeadline(copy.headline), pts = copy.points;
   if (useAtm(s)) {
-    const chipsA = [...new Set([d.tag, ...(d.keywords || [])].map((x) => String(x || '').replace(/^#/, '').trim()).filter((x) => x && x.length <= 18 && /[\u0A80-\u0AFF]/.test(x)))].slice(0, pts.length <= 3 ? 4 : 0);
-    return png(atmDetailTree({ ...atmBase(s, d, opt.ad), headline: head, points: pts, chips: chipsA }), 1080, 1350);
+    return png(atmDetailTree({ ...atmBase(s, d, opt.ad), headline: head, points: pts, chips: copy.chips, kicker: copy.kicker, footer: copy.footer }), 1080, 1350);
   }
   const hs = head.length <= 38 ? 66 : head.length <= 64 ? 58 : head.length <= 95 ? 50 : 44;
   const total = pts.join('').length;
-  const chips = [...new Set([d.tag, ...(d.keywords || [])].map((x) => String(x || '').replace(/^#/, '').trim()).filter((x) => x && x.length <= 18 && /[\u0A80-\u0AFF]/.test(x)))].slice(0, pts.length <= 3 ? 4 : 0);
+  const chips = copy.chips;
   const ps = total > 620 ? 30 : total > 460 ? 33 : total > 300 ? 36 : total > 180 ? 40 : pts.length <= 2 ? 46 : 44;
   return png(
     <div style={{ display: 'flex', position: 'relative', width: g.w, height: g.h, overflow: 'hidden', background: '#B8111A' }}>

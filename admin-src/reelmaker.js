@@ -1,6 +1,6 @@
 // "Make reel from selected posts" + full Reels tab management with post-level parity.
 export function reelMaker(ctx) {
-  const { sb, $, $$, esc, toast, ic, can, L, fmt, ago, callAI, callAturBridge } = ctx;
+  const { sb, $, $$, esc, toast, ic, can, L, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch } = ctx;
   const MAX = 8;
   const DEFAULT_AD = 7;
   const tx = {
@@ -219,9 +219,9 @@ export function reelMaker(ctx) {
       </li>`).join('')}</ol></div>`;
   }
 
-  function deepHtml(ed) {
+  function deepHtml(ed, tag) {
     if (!ed) return '';
-    return `<div class="atur-studio" data-atur-box>
+    return `<div class="atur-studio" data-atur-box data-reel-tag="${esc(tag || '')}">
       <div class="atur-hdr"><span>⚡ Deep Live Studio</span><em class="atur-st" data-atur-st></em></div>
       <input type="text" class="atur-note" data-atur-note placeholder="${L() === 'gu' ? 'નોંધ (દા.ત. નવી સ્ક્રિપ્ટ / જાહેરાત)…' : 'Optional note…'}" aria-label="Deep note">
       <div class="atur-btns">
@@ -241,7 +241,7 @@ export function reelMaker(ctx) {
       <label><span class="lt" style="display:flex;justify-content:space-between;align-items:center"><span>${esc(t('caption'))}</span>${ed ? `<span class="row"><button type="button" class="btn sm" data-rai>✨ ${esc(t('aiCap'))}</button></span>` : ''}</span><textarea rows="5" class="gu" data-fcap ${ed ? '' : 'readonly'}>${esc(cap)}</textarea></label>
       <label><span class="lt" style="display:flex;justify-content:space-between;align-items:center"><span>${esc(t('script'))}</span>${ed ? `<button type="button" class="btn sm" data-rais>✨ ${esc(t('aiScr'))}</button>` : ''}</span><textarea rows="6" class="gu" data-fscr placeholder="${esc(t('customScriptPh'))}" ${ed ? '' : 'readonly'}>${esc(scr)}</textarea></label>
       ${promoHtml(row, ed)}
-      ${deepHtml(ed)}
+      ${deepHtml(ed, row.tag || row.id || '')}
       ${ed ? `<div class="row reel-savebar">
         <button type="button" class="btn sm primary" data-rsave>${esc(t('save'))}</button>
         <button type="button" class="btn sm" data-rrerender>${ic('reels')} ${esc(t('rerender'))}</button>
@@ -326,9 +326,9 @@ export function reelMaker(ctx) {
         if (res?.script && $('[data-fscr]', card)) $('[data-fscr]', card).value = res.script;
       }
       if (callAturBridge) {
-        await callAturBridge({
+        const j = await callAturBridge({
           action: action === 'reel_caption' ? 'update_copy' : action,
-          reel_tag: row.tag || null,
+          reel_tag: row.tag || String(row.id || ''),
           reel_request_id: row.id || null,
           post_id: (row._posts || [])[0]?.id || null,
           story_id: storyIdsOf(row)[0] || null,
@@ -337,6 +337,8 @@ export function reelMaker(ctx) {
           ad_campaign_id: promoFields(ed.promo).ad_campaign_id,
           note: note || undefined,
         });
+        if (j?.request_id && aturWatch) aturWatch.seen.set(j.request_id, { id: j.request_id, action, reel_tag: row.tag || String(row.id || ''), status: 'queued' });
+        startAturWatch?.();
       }
       if (action === 'make_audio_video' || action === 'custom') {
         try { await queueRegen(row, card, row._posts || []); } catch { /* Deep request is already logged */ }
