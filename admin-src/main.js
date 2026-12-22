@@ -9,6 +9,7 @@ import { radarModule } from './radar.js';
 import { socialModule } from './social.js';
 import { validationModule, isNC, tabFilter } from './validation.js';
 import { packSlide2, resolveSlide2, SLIDE2_FOOTER, SLIDE2_KICKER } from '../lib/slide2.mjs';
+import { fetchLastScan, paintScrapePill, scrapePillHTML } from './scrape-countdown.js';
 
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_hRulDCaEc1J9Xwly0dbDxg_Ji_aM8ZB'; // public by design
@@ -124,7 +125,7 @@ function countUp(el) {
 }
 
 // ---------- state ----------
-const S = { session: null, me: null, route: 'dashboard', drafts: { status: 'draft', kalavad: true, q: '' }, list: [], sel: null, cache: {}, timers: [] };
+const S = { session: null, me: null, route: 'dashboard', drafts: { status: 'draft', kalavad: true, q: '' }, list: [], sel: null, cache: {}, timers: [], lastScan: null };
 const can = { edit: () => ['admin', 'editor'].includes(S.me?.role), admin: () => S.me?.role === 'admin' };
 // "Share mandi rates" panel: its own lazy bundle (satori + fonts are ~2 MB, loaded only on the Mandi page)
 const MS_URL = new URL('mandi-share.js?v=ms3', import.meta.url).href;
@@ -201,6 +202,7 @@ function mountShell() {
     <main><header class="top"><button class="iconbtn" id="burger" aria-label="menu">${ic('menu')}</button>
         <div class="ttl"><div class="crumb">KALAVAD · કાલાવડ</div><h1 id="title"></h1></div>
         <div class="top-r"><div class="tc"><small>IST</small><span id="clock">${tick()}</span></div>
+          ${scrapePillHTML(lang)}
           <button class="cmdk" id="cmdk" aria-label="command palette">${ic('search')}<span>${esc(t('cmdHint'))}</span><span class="kbd">Ctrl K</span></button>
           ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Deep તાજા સમાચાર લાવો</span></button>` : ''}<a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
       <div id="atur-fetch-host"></div>
@@ -228,7 +230,10 @@ function mountShell() {
       if (sp) sp.textContent = orig; btn.disabled = false;
     }
   });
-  S.timers.push(setInterval(() => { const c = $('#clock'); if (c) c.textContent = tick(); }, 1000));
+  S.timers.push(setInterval(() => { const c = $('#clock'); if (c) c.textContent = tick(); paintScrapePill(document, lang, S.lastScan); }, 1000));
+  paintScrapePill(document, lang, S.lastScan);
+  void refreshLastScan();
+  S.timers.push(setInterval(refreshLastScan, 60000));
   S.timers.push(setInterval(refreshBadges, 60000));
   refreshBadges(); loadTicker(); renderView(); lv().mount();
   S.timers.push(setInterval(() => { if (['dashboard', 'watcher'].includes(S.route) && !$('#modal')?.innerHTML) refetchView(); }, 60000));   // read-only tabs also refresh themselves every 60s
@@ -238,6 +243,10 @@ const openDrawer = () => { $('#side')?.classList.add('open'); $('#scrim')?.class
 const closeDrawer = () => { $('#side')?.classList.remove('open'); $('#scrim')?.classList.remove('on'); };
 function updateNavState() { $$('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === S.route)); const h = $('#title'); if (h) h.textContent = t(S.route); }
 const kHead = (q) => q.eq('active', true);
+async function refreshLastScan() {
+  try { S.lastScan = await fetchLastScan(sb); } catch (e) { console.warn('last scan', e); }
+  paintScrapePill(document, lang, S.lastScan);
+}
 async function refreshBadges() {
   const { count } = await sb.from('posts').select('id, stories!inner(kalavad)', { count: 'exact', head: true }).eq('status', 'draft').eq('active', true).eq('stories.kalavad', true);
   S.cache.draftCount = count ?? 0; ['nav-count', 'tab-count'].forEach((id) => { const n = $('#' + id); if (n) n.textContent = count || ''; });
