@@ -383,6 +383,9 @@ async function main() {
       slug,
       headline: post.headline,
       summary: post.summary || post.story_excerpt || '',
+      slide2: post.slide2 || undefined,
+      points: post.caption_parts?.points,
+      chips: post.keywords,
       location: loc,
       publishedAt: pubAt,
       photoBytes: resolved?.bytes || null,
@@ -412,6 +415,9 @@ async function main() {
       slug,
       headline: newHeadline,
       summary: newSummary,
+      slide2: post.slide2 || undefined,
+      points: post.caption_parts?.points,
+      chips: post.keywords,
       location: loc,
       publishedAt: pubAt,
       photoBytes: resolved?.bytes || null,
@@ -455,7 +461,7 @@ async function main() {
       const resolved = await resolvePhotoForPost(post, '', '');
       const dateLabel = atmDate(pubAt);
       const s1 = await renderPosterTemplate({ headline, location: loc, date: dateLabel, photo: resolved?.bytes || null, handle: '@at_this_time_kalavad' });
-      const s2 = await renderPosterDetail({ headline, summary: detail, location: loc, date: dateLabel, handle: '@at_this_time_kalavad' });
+      const s2 = await renderPosterDetail({ headline, summary: detail, slide2: post.slide2 || undefined, points: post.caption_parts?.points, chips: post.keywords, location: loc, date: dateLabel, handle: '@at_this_time_kalavad' });
 
       const s1Path = path.join(tmpDir, 's1.png');
       const s2Path = path.join(tmpDir, 's2.png');
