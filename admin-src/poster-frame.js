@@ -164,13 +164,14 @@ function photoData(photo) {
   c.getContext('2d').drawImage(photo, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.9);
 }
-/** Slide 1 in Deep's AT THIS TIME MEDIA template. photo = loaded HTMLImageElement (CORS-clean); bandUrl = promotion band (null = no promotion). */
-export async function composeAtm({ photo, headline, location, publishedAt, bandUrl, handle }) {
+/** Slide 1 in Deep's AT THIS TIME MEDIA template. photo / photos = loaded HTMLImageElement(s) (CORS-clean); bandUrl = promotion band (null = no promotion). */
+export async function composeAtm({ photo, photos, headline, location, publishedAt, bandUrl, handle }) {
   await boot();
   const [logo, cta, band] = await Promise.all([urlToData(BRAND + 'atm-logo.png'), urlToData(BRAND + 'cta-strip.png'), bandUrl ? urlToData(bandUrl) : null]);
   const [bw, bh] = band ? await imgSize(band) : [0, 0];
-  if (!photo) photo = await brandSlate(location);
-  const tree = atmPostTree({ photo: photoData(photo), headline: sanitizeHeadline(headline), location: sanitizePosterText(location) || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
+  const loaded = (photos && photos.length ? photos : [photo]).filter(Boolean);
+  if (!loaded.length) loaded.push(await brandSlate(location));
+  const tree = atmPostTree({ photo: photoData(loaded[0]), photos: loaded.map(photoData), headline: sanitizeHeadline(headline), location: sanitizePosterText(location) || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
     band, bandH: band ? bandHeight(bw, bh) : 0, handle: handle || '@at_this_time_kalavad' });
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   c.getContext('2d').drawImage(await svgImg(tree, W, H), 0, 0, W, H);

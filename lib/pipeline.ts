@@ -80,10 +80,14 @@ export function ratesForPost(p: any): RateSet | null {
 export async function frameDataForPost(p: any): Promise<FrameData & { points?: string[]; body?: string[] }> {
   const fl = JSON.parse(p.flags || '{}');
   const kh = fl.kh === p.headline && fl.hook ? { kicker: fl.kicker || '', hook: fl.hook } : {}; // AI kicker/hook only while the headline is unedited
+  let media: any = {}; try { media = JSON.parse(p.media || '{}'); } catch { media = {}; }
+  const extra = Array.isArray(media.images) ? media.images.filter(Boolean) : [];
+  const photos = extra.length > 1 ? await Promise.all(extra.slice(0, 3).map((u: string) => loadImageDataUri(u))) : undefined;
   return {
     ...kh,
     headline: sanitizeHeadline(p.headline), summary: noEmoji(p.summary), keywords: JSON.parse(p.keywords || '[]').map(noEmoji),
     category: p.category || 'Gujarat', focus: p.focus, publishedAt: p.published_at, image: p.image_src === 'card' ? null : await loadImageDataUri(p.image_url),
+    photos,
     lang: p.lang, rajkot: RAJKOT_RE.test(`${p.title} ${p.headline}`), reporter: p.reporter || '',
     rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : yardRates(p),
     tag: (p.tag && loadKeywords().find((x) => x.key === p.tag)?.gu) || '',
@@ -105,7 +109,7 @@ export function settingsForPost(p: any, s: WorkspaceSettings): WorkspaceSettings
   if (p.place && !k) return { ...s, location: p.place, cityTag: `#${String(p.place).replace(/\s+/g, '')}` };
   return k?.gu ? { ...s, location: k.gu, cityTag: `#${k.label.replace(/\s+/g, '')}` } : s;
 }
-export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.image_src, i.publisher, i.published_at, i.title, i.link, i.tag, i.via, i.place FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
+export const postWithItem = (id: number) => db().prepare('SELECT p.*, i.image_url, i.image_src, i.publisher, i.published_at, i.title, i.link, i.tag, i.via, i.place, i.media, i.body FROM posts p JOIN items i ON i.id=p.item_id WHERE p.id=?').get(id) as any;
 
 export async function renderPost(postId: number, designOverride?: string | null, brand: FrameBrand = 'kalavad'): Promise<string> {
   const p = postWithItem(postId);

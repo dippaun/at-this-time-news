@@ -242,7 +242,7 @@ const pad = (g: Geo) => g.w - 2 * 52;
 async function planFor(g: Geo, d: any) { const t = headerText(d); return planHeader(t.kicker, t.hook, pad(g), g.hdrH); }
 const seedOf = (d: FrameData) => hash(`${d.headline}|${d.publishedAt}`);
 
-export const hasRealImage = (d: FrameData) => !!d.image;
+export const hasRealImage = (d: FrameData) => !!d.image || !!(d.photos || []).some(Boolean);
 
 /** Post geometry adapts to the header: the frame starts 50px below (room for the location tab) the header block (min header 270px) and fills the rest. */
 /** Ads footer band on a post: full-width PNG (1080x170, card 20..1060 x 0..150 + 20px transparent bottom margin) at y=1180. */
@@ -255,7 +255,7 @@ function adapt(g: Geo, plan: HeaderPlan, ad = false): Geo {
 }
 async function renderFull(g0: Geo, s: WorkspaceSettings, d: FrameData, opt: { swipe?: boolean; ad?: string | null } = {}) {
   const ad = !g0.reel && opt.ad ? opt.ad : null;
-  if (!g0.reel && useAtm(s)) return png(atmPostTree({ ...atmBase(s, d, ad), photo: d.image, headline: sanitizeHeadline(d.headline) }), 1080, 1350);
+  if (!g0.reel && useAtm(s)) return png(atmPostTree({ ...atmBase(s, d, ad), photo: d.image, photos: (d.photos || []).filter(Boolean), headline: sanitizeHeadline(d.headline) }), 1080, 1350);
   const plan = await planFor(g0, d); const g = adapt(g0, plan, !!ad);
   return png(
     <div style={{ display: 'flex', position: 'relative', width: g.w, height: g.h, overflow: 'hidden', background: '#B8111A' }}>
