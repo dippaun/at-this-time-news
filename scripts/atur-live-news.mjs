@@ -20,6 +20,7 @@ import {
   sanitizePublicGujarati,
 } from './atur-bridge-client.mjs';
 import { sanitizeHeadline } from '../lib/gujarati-text.mjs';
+import { MAX_NEWS_AGE_HOURS, MAX_NEWS_AGE_MS, isFreshNews, skipReason } from '../lib/news-age.mjs';
 
 process.env.POSTER_MODE = 'template';
 
@@ -31,10 +32,9 @@ const argVal = (flag, def = null) => {
 const LIMIT = Math.max(1, Math.min(20, Number(argVal('--limit', '6')) || 6));
 const DRY_RUN = args.includes('--dry-run');
 const REQUEST_ID = argVal('--request-id', null);
-const DAYS_ARG = argVal('--days', null);
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
-const MAX_AGE_MS = 48 * 3600 * 1000;
+const MAX_AGE_MS = 24 * 60 * 60 * 1000; // MAX_NEWS_AGE_HOURS
 
 // STRICTLY Kalavad taluka feeds (Kalavad town + taluka villages). Wider Jamnagar / Rajkot / Saurashtra / Gujarat feeds are NOT used.
 const gnews = (q, days) => 'https://news.google.com/rss/search?q=' + encodeURIComponent(q + ' when:' + days + 'd') + '&hl=gu&gl=IN&ceid=IN:gu';
@@ -217,23 +217,19 @@ async function main() {
   const seenLinks = new Set(existingStories.map((s) => String(s.link || '').trim()));
   const seenTitles = existingStories.map((s) => String(s.title || ''));
 
-  // 2. Fetch all feeds in parallel
-  const windows = DAYS_ARG ? [Number(DAYS_ARG)] : [2, 7, 14, 30];
-  let rawAll = [];
-  let usedDays = windows[0];
-  for (const d of windows) {
-    usedDays = d;
-    const allBatches = await Promise.all(feedsFor(d).map(fetchFeed));
-    rawAll = allBatches.flat();
-    const fresh = rawAll.filter((it) => now - it.publishedMs <= d * 86400 * 1000 && kalavadTalukaMatch(it.title, it.excerpt).ok);
-    if (fresh.length >= LIMIT || d === windows[windows.length - 1]) break;
-  }
+  // 2. Fetch all feeds in parallel. Google News when:1d; strict 24h cutoff on published_at.
+  const usedDays = 1;
+  const allBatches = await Promise.all(feedsFor(usedDays).map(fetchFeed));
+  const rawAll = allBatches.flat();
 
-  // 3. Filter genuine, fresh (<=48h), Gujarati, non-junk, non-duplicate
+  // 3. Filter genuine, fresh (<=24h), Gujarati, non-junk, non-duplicate
   const filtered = [];
+  let skippedAge = 0;
   for (const it of rawAll) {
-    const age = now - it.publishedMs;
-    if (age < -2 * 3600 * 1000 || age > usedDays * 86400 * 1000) continue;
+    if (!isFreshNews(it.publishedMs, now)) {
+      skippedAge++;
+      continue;
+    }
     if (!kalavadTalukaMatch(it.title, it.excerpt).ok) continue;
     if (!GU_RE.test(it.title) || it.title.length < 18) continue;
     if (JUNK_RE.test(it.title)) continue;
@@ -241,6 +237,7 @@ async function main() {
     if (seenTitles.some((t) => similarTitle(t, it.title))) continue;
     filtered.push(it);
   }
+  if (skippedAge) console.log(`atur-live-news: skipped ${skippedAge} article(s) outside the ${MAX_NEWS_AGE_HOURS}h / ${MAX_AGE_MS}ms window (stale, future-dated, or invalid published_at)`);
 
   // 4. Sort STRICTLY newest-first by real published_at (tie-break by local priority)
   filtered.sort((a, b) => (b.publishedMs - a.publishedMs) || (b.priority - a.priority));
@@ -258,6 +255,7 @@ async function main() {
   const inserted = [];
   for (let i = 0; i < picked.length; i++) {
     const it = picked[i];
+    if (!isFreshNews(it.publishedMs)) { console.log(`atur-live-news: skip insert "${it.title.slice(0, 60)}" (${skipReason(it.publishedMs)})`); continue; }
     const km = kalavadTalukaMatch(it.title, it.excerpt);
     const place = km.place || 'કાલાવડ';
     const { focus, category } = detectCategory(`${it.title} ${it.excerpt}`, it.feedFocus);

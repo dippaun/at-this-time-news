@@ -5,6 +5,7 @@ import { classify } from './classify';
 import { loadKeywords } from './keywords';
 import { scanKeyword } from './watch-sources';
 import { kalavadHeuristic, judge, villagesIn } from './kalavad';
+import { MAX_NEWS_AGE_HOURS, isFreshNews } from './news-age';
 import { readArticle } from './article';
 import { ensureMedia, LOCAL_PREFIX } from './media';
 import path from 'path';
@@ -21,11 +22,12 @@ export async function runWatch(wsId: number) {
   const summary: Record<string, any> = {};
   for (const k of loadKeywords()) {
     const { mentions, report } = await scanKeyword(k);
-    let added = 0, skipped = 0, weak = 0;
+    let added = 0, skipped = 0, weak = 0, stale = 0;
     const seen = new Set<string>();
     d.transaction(() => {
       for (const m of mentions.sort((a, b) => b.published - a.published)) {
         if (seen.has(m.link)) continue; seen.add(m.link);
+        if (!isFreshNews(m.published)) { stale++; continue; }
         if (SENSITIVE.test(`${m.title} ${m.description}`)) { skipped++; continue; }
         const th = sha(normTitle(m.title));
         if (titleSeen.get(wsId, th)) continue;
@@ -40,8 +42,8 @@ export async function runWatch(wsId: number) {
       }
     })();
     const total = d.prepare("SELECT COUNT(*) c FROM items WHERE ws_id=? AND tag=?").get(wsId, k.key) as any;
-    summary[k.key] = { added, skippedSensitive: skipped, skippedWeak: weak, totalTagged: total.c, sources: report };
-    log(wsId, added ? 'success' : 'info', `Watch "${k.label}": ${added} new mentions, ${weak} weak dropped (${report.map((r) => `${r.source} ${r.ok ? r.found : 'ERR ' + r.error}`).join(', ')})`);
+    summary[k.key] = { added, skippedSensitive: skipped, skippedWeak: weak, skippedStale: stale, totalTagged: total.c, sources: report };
+    log(wsId, added ? 'success' : 'info', `Watch "${k.label}": ${added} new mentions, ${weak} weak dropped, ${stale} older than ${MAX_NEWS_AGE_HOURS}h skipped (${report.map((r) => `${r.source} ${r.ok ? r.found : 'ERR ' + r.error}`).join(', ')})`);
   }
   return summary;
 }

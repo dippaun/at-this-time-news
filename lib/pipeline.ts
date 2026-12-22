@@ -22,6 +22,7 @@ import { remotePull, remotePush, remoteRunLog } from './remote';
 import { syncAds, adBandDataUri, AD_BAND } from './ads';
 import { richCaption, backfillRichCaptions } from './caption';
 import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
+import { MAX_NEWS_AGE_HOURS, MAX_NEWS_AGE_MS, isFreshNews, skipReason } from './news-age';
 /** v2 templates show the ad band through the sponsor strip slot (same 1080x170 band as v3). */
 const withAd = (st: WorkspaceSettings, ad: string | null): WorkspaceSettings => (ad ? { ...st, sponsorUrl: ad, sponsorH: AD_BAND.post.h } : st);
 
@@ -171,6 +172,11 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   const ws = getWorkspace(wsId)!;
   const it = d.prepare('SELECT * FROM items WHERE id=?').get(itemId) as any;
   if (!it) throw new Error('item not found');
+  const existingPost = d.prepare('SELECT id FROM posts WHERE item_id=?').get(itemId) as any;
+  if (!existingPost && isKalavadItem(it) && !isFreshNews(it.published_at)) {
+    d.prepare('UPDATE items SET processed=3 WHERE id=?').run(itemId);
+    throw new Error(`Kalavad story skipped: ${skipReason(it.published_at)}`);
+  }
   // Enrich: og:image + og:description from the publisher page when the feed lacks them
   if (it.link.includes('news.google.com')) {
     let real = await resolveGoogleNews(it.link);
@@ -274,12 +280,18 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
       .all(wsId, Date.now() - 48 * 3600e3, Date.now() - 6 * 3600e3, n) as any[];
     const picks: any[] = [];
     const ids = () => picks.map((p) => p.id);
-    // Keyword-watch mentions (e.g. Kalavad) are drafted first, newest first.
-    picks.push(...d.prepare("SELECT id, title FROM items WHERE ws_id=? AND processed=0 AND tag<>'' AND kprimary=1 AND published_at > ? ORDER BY published_at DESC LIMIT ?").all(wsId, Date.now() - 45 * 86400e3, Number(process.env.WATCH_MAX_PER_RUN || 6)) as any[]);
-    picks.push(...pick("AND focus='agri'", Math.ceil(limit * 0.5), ids()));
-    picks.push(...pick("AND focus='industry'", Math.round(limit * 0.3), ids()));
-    picks.push(...pick("AND focus NOT IN ('agri','industry')", limit - picks.length, ids()));
-    picks.push(...pick('', limit - picks.length, ids()));
+    // Keyword-watch mentions (e.g. Kalavad) are drafted first, newest first. Strict 24h window.
+    const kalavadCutoff = Date.now() - MAX_NEWS_AGE_MS;
+    const staleKalavad = d.prepare("SELECT COUNT(*) c FROM items WHERE ws_id=? AND processed=0 AND tag<>'' AND (published_at IS NULL OR published_at < ? OR published_at > ?)").get(wsId, kalavadCutoff, Date.now() + 5 * 60e3) as any;
+    if (staleKalavad?.c) {
+      d.prepare("UPDATE items SET processed=3 WHERE ws_id=? AND processed=0 AND tag<>'' AND (published_at IS NULL OR published_at < ? OR published_at > ?)").run(wsId, kalavadCutoff, Date.now() + 5 * 60e3);
+      log(wsId, 'info', `Skipped ${staleKalavad.c} Kalavad candidate(s) outside the ${MAX_NEWS_AGE_HOURS}h window`);
+    }
+    picks.push(...d.prepare("SELECT id, title FROM items WHERE ws_id=? AND processed=0 AND tag<>'' AND kprimary=1 AND published_at >= ? AND published_at <= ? ORDER BY published_at DESC LIMIT ?").all(wsId, kalavadCutoff, Date.now() + 5 * 60e3, Number(process.env.WATCH_MAX_PER_RUN || 6)) as any[]);
+    picks.push(...pick("AND tag='' AND focus='agri'", Math.ceil(limit * 0.5), ids()));
+    picks.push(...pick("AND tag='' AND focus='industry'", Math.round(limit * 0.3), ids()));
+    picks.push(...pick("AND tag='' AND focus NOT IN ('agri','industry')", limit - picks.length, ids()));
+    picks.push(...pick("AND tag=''", limit - picks.length, ids()));
     // Near-duplicate guard: the same story often arrives from several outlets.
     const seen: Set<string>[] = (d.prepare('SELECT i.title, p.headline FROM posts p JOIN items i ON i.id=p.item_id WHERE p.ws_id=? AND p.created_at > ?')
       .all(wsId, Date.now() - 48 * 3600e3) as any[]).flatMap((r) => [stems(r.title), stems(r.headline)]);

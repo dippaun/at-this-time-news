@@ -10,14 +10,14 @@ export const ACTORS = {
   fbPosts: 'apify~facebook-posts-scraper',        // page URLs -> latest posts
   xPosts: 'apidojo~tweet-scraper',                // @handles -> latest tweets
 };
-let windowHours = 48;
+let windowHours = 24;
 /** Set the look-back window from the last Apify scan (hours). */
 export function setWindow(hours) { windowHours = Math.max(3, Math.min(LIMITS.maxWindowHours, Math.ceil(Number(hours) || LIMITS.maxWindowHours))); return windowHours; }
 const newerThan = () => windowHours + ' hours';
 export const LIMITS = {
   perProfile: 6,          // newest posts per tracked account
   perTag: 5,              // newest posts per tracked keyword (Instagram hashtag)
-  maxWindowHours: 48,     // look-back window: since the last Apify scan (+1 h overlap), at least 3 h, at most 48 h, so each post is paid for ~once
+  maxWindowHours: 24,     // look-back window: since the last Apify scan (+1 h overlap), at least 3 h, at most 24 h (MAX_NEWS_AGE_HOURS)
   runChargeUsd: 0.12,     // hard cap per actor run
   tagsBelow: 0.8,         // hashtag runs only while the month's usage is under 80% of the plan limit
   allBelow: 0.92,         // above 92% every Apify run is skipped (free public fetchers only)

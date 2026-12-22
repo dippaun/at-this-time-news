@@ -9,12 +9,12 @@ import path from 'path';
 import { mentions, isNoise, type Keyword } from './keywords';
 import { kalavadQueries } from './kalavad';
 import { kvGet, kvSet } from './db';
+import { MAX_NEWS_AGE_HOURS, isFreshNews } from './news-age';
 
 export type Mention = { via: string; title: string; link: string; description: string; publisher: string; image: string; published: number };
 export type SourceReport = { source: string; ok: boolean; found: number; error?: string };
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
-const MAX_AGE_MS = Number(process.env.WATCH_MAX_AGE_DAYS || 45) * 86400e3;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', textNodeName: '#text', processEntities: true, htmlEntities: true });
 const txt = (v: any): string => (v == null ? '' : typeof v === 'object' ? String(Array.isArray(v) ? txt(v[0]) : v['#text'] ?? '') : String(v));
@@ -53,7 +53,7 @@ async function googleNews(aliases: string[]): Promise<Mention[]> {
   const out: Mention[] = [];
   const combos = aliases.flatMap((a) => GN.map((g) => [a, ...g] as [string, string, string, string]));
   for (const [a, hl, gl, l] of fullPass() ? combos : rotate(combos, 3)) {
-    try { out.push(...(await rss(`https://news.google.com/rss/search?q=${encodeURIComponent(`${a} when:45d`)}&hl=${hl}&gl=${gl}&ceid=${gl}:${l}`, 'google-news'))); } catch { /* next */ }
+    try { out.push(...(await rss(`https://news.google.com/rss/search?q=${encodeURIComponent(`${a} when:1d`)}&hl=${hl}&gl=${gl}&ceid=${gl}:${l}`, 'google-news'))); } catch { /* next */ }
     await sleep(700);
   }
   return out;
@@ -68,7 +68,7 @@ async function gdelt(aliases: string[]): Promise<Mention[]> {
   for (const a of aliases.slice(0, 3)) {
     for (let attempt = 0; attempt < 3; attempt++) {
       await sleep(attempt ? 8000 : 6000); // GDELT: one request every 5 s
-      const r = await get(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${a}"`)}&mode=artlist&format=json&maxrecords=25&sort=datedesc&timespan=1month`);
+      const r = await get(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`"${a}"`)}&mode=artlist&format=json&maxrecords=25&sort=datedesc&timespan=1d`);
       const body = await r.text();
       if (r.status === 429 || !body.trim().startsWith('{')) { if (attempt === 2) throw new Error(r.status === 429 ? 'HTTP 429 (rate limited)' : 'non-JSON'); continue; }
       for (const x of (JSON.parse(body).articles || [])) {
@@ -131,7 +131,7 @@ async function mastodon(aliases: string[]): Promise<Mention[]> {
 async function reddit(aliases: string[]): Promise<Mention[]> {
   const out: Mention[] = [];
   for (const a of aliases.slice(0, 2)) {
-    const r = await get(`https://www.reddit.com/search.json?q=${encodeURIComponent(a)}&sort=new&t=month&limit=25`, 20000, { 'user-agent': 'web:gujarat-news-studio:v1 (keyword watcher)' });
+    const r = await get(`https://www.reddit.com/search.json?q=${encodeURIComponent(a)}&sort=new&t=day&limit=25`, 20000, { 'user-agent': 'web:gujarat-news-studio:v1 (keyword watcher)' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     for (const c of (await r.json()).data?.children || []) {
       const d = c.data; out.push({ via: 'reddit', title: strip(d.title), link: `https://www.reddit.com${d.permalink}`, description: strip(d.selftext || '').slice(0, 800), publisher: `r/${d.subreddit}`,
@@ -152,7 +152,7 @@ async function googleNewsSites(aliases: string[]): Promise<Mention[]> {
   const combos = sites.flatMap((site) => [['gu-IN', 'IN', 'gu', aliases.find((x) => !/^[A-Za-z ]+$/.test(x)) || aliases[0]], ['en-IN', 'IN', 'en', aliases.find((x) => /^[A-Za-z ]+$/.test(x)) || aliases[0]]].map((c) => ({ site, c })));
   for (const { site, c: [hl, gl, l, a] } of fullPass() ? combos : rotate(combos, 2)) {
     try {
-      const list = await rss(`https://news.google.com/rss/search?q=${encodeURIComponent(`site:${site} ${a} when:45d`)}&hl=${hl}&gl=${gl}&ceid=${gl}:${l}`, 'google-news');
+      const list = await rss(`https://news.google.com/rss/search?q=${encodeURIComponent(`site:${site} ${a} when:1d`)}&hl=${hl}&gl=${gl}&ceid=${gl}:${l}`, 'google-news');
       out.push(...list.map((m) => ({ ...m, via: site.startsWith('facebook') ? 'facebook' : site.startsWith('instagram') ? 'instagram' : 'google-news' })));
     } catch { /* next */ }
     await sleep(700);
@@ -234,8 +234,17 @@ export async function scanKeyword(k: Keyword, only?: string[]): Promise<{ mentio
   await Promise.all(SOURCES.filter(([n]) => (only ? only.includes(n) : slowNow || !SLOW.has(n))).map(async ([name, fn]) => {
     try {
       const list = await fn(q);
-      const keep = list.filter((m) => m.title && m.link && m.published && Date.now() - m.published < MAX_AGE_MS && m.published < Date.now() + 86400e3
-        && mentions(`${m.title} ${m.description}`, k) && !isNoise(`${m.title} ${m.description} ${m.link}`, k));
+      const now = Date.now();
+      let skippedAge = 0;
+      const keep = list.filter((m) => {
+        if (!m.title || !m.link) return false;
+        if (!isFreshNews(m.published, now)) {
+          skippedAge++;
+          return false;
+        }
+        return mentions(`${m.title} ${m.description}`, k) && !isNoise(`${m.title} ${m.description} ${m.link}`, k);
+      });
+      if (skippedAge) console.log(`Watch ${k.key}/${name}: skipped ${skippedAge} item(s) outside the ${MAX_NEWS_AGE_HOURS}h window (stale, future-dated, or invalid published_at)`);
       report.push({ source: name, ok: true, found: keep.length }); all.push(...keep);
     } catch (e: any) { report.push({ source: name, ok: false, found: 0, error: String(e?.message || e).slice(0, 80) }); }
   }));

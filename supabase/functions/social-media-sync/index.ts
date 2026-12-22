@@ -8,6 +8,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import * as F from './fetchers.js';
 import * as A from './apify.js';
 import * as K from './kalavad-filter.js';
+import { MAX_NEWS_AGE_HOURS, isFreshNews, skipReason } from '../_shared/news-age.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -137,7 +138,7 @@ async function fetchAll(only: number | null): Promise<Result[]> {
   const bud = await A.budget(token);
   // look-back window = time since the last scan that used Apify (+1 h overlap): each post is fetched (and paid for) about once
   const [last] = await sql`select extract(epoch from now() - max(started_at))::float as s from public.social_scan_runs where status in ('ok', 'partial') and (report->'apify'->>'used')::boolean`;
-  const win = A.setWindow(last?.s ? last.s / 3600 + 1 : 48);
+  const win = A.setWindow(last?.s ? last.s / 3600 + 1 : MAX_NEWS_AGE_HOURS);
   const by = (p: string) => accts.filter((a: any) => a.platform === p).map((a: any) => String(a.handle).toLowerCase());
   const safe = async (f: () => Promise<Map<string, any>>, what: string) => { try { return await f(); } catch (e) { apifyNotes.push(what + ': ' + String((e as Error).message || e).slice(0, 140)); return new Map(); } };
   const apifyNotes: string[] = [bud.note + '; window ' + win + ' h'];
@@ -166,16 +167,16 @@ let lastApify: any = null;
 async function runScan(results: Result[], trigger: string, by: string | null) {
   const words: string[] = (await sql`select word from public.social_keywords where active`).map((r: any) => r.word);
   const [run] = await sql`insert into public.social_scan_runs (trigger, requested_by) values (${trigger}, ${by}) returning id`;
-  const now = Date.now(); const fresh: any[] = []; let found = 0;
+  const now = Date.now(); const fresh: any[] = []; let found = 0; let skippedAge = 0;
   const report: any = { sources: [], apify: lastApify, not_tracked: lastApify?.used ? { x_keyword_search: 'off (budget)', facebook_keyword_search: 'off (budget)' } : { instagram_keyword_search: 'needs Apify', x: 'needs Apify', facebook: 'needs Apify' } };
   for (const r of results) {
     let kept = 0;
     for (const it of r.items || []) {
       if (!it?.external_id || !/^https:\/\//.test(it.permalink || '')) continue;
+      if (!isFreshNews(it.posted_at, now)) { skippedAge++; continue; }
       const matched = F.matchWords(it.caption + ' ' + (it.author || ''), words);
-      if (r.kind === 'keyword') { // search results: only real matches from the last 14 days
+      if (r.kind === 'keyword') { // search results: only real matches from the last 24 hours
         if (!matched.length) continue;
-        if (it.posted_at && now - Date.parse(it.posted_at) > 14 * 86400e3) continue;
       }
       kept++; found++;
       const [row] = await sql`insert into public.social_items (platform, account_id, handle, author, external_id, permalink, caption, media_type, media_url, thumb_url, posted_at, matched_keywords, found_via, news_score, run_id)
@@ -220,6 +221,9 @@ async function runScan(results: Result[], trigger: string, by: string | null) {
   const newItems = fresh.filter((x) => x.isNew).length;
   const bad = report.sources.filter((s: any) => s.status !== 'ok' && s.status !== 'needs_login').length;
   const status = bad === 0 ? 'ok' : bad < report.sources.length ? 'partial' : 'error';
+  if (skippedAge) console.log(`social-media-sync: skipped ${skippedAge} post(s) outside the ${MAX_NEWS_AGE_HOURS}h window`);
+  report.skipped_age = skippedAge;
+  report.max_news_age_hours = MAX_NEWS_AGE_HOURS;
   report.ai_scored = ai.scores.size;
   report.ai_error = ai.error || null;
   report.kalavad_candidates = toScore.length;
@@ -297,6 +301,7 @@ async function makeDraft(kind: string, id: number, uid: string, email: string) {
   if (kind === 'social') {
     [src] = await sql`select * from public.social_items where id = ${id}`; if (!src) throw new Error('item not found');
     if (src.post_id) return { post_id: Number(src.post_id), existed: true };
+    if (!isFreshNews(src.posted_at)) throw new Error('social post is outside the ' + MAX_NEWS_AGE_HOURS + 'h window: ' + skipReason(src.posted_at));
     text = src.caption; link = src.permalink; at = src.posted_at ? new Date(src.posted_at).toISOString() : null;
     const villages = await loadVillages();
     const geo = K.kalavadTaluka(src.caption, villages);
@@ -305,6 +310,8 @@ async function makeDraft(kind: string, id: number, uid: string, email: string) {
   } else {
     [src] = await sql`select * from public.local_leads where id = ${id}`; if (!src) throw new Error('lead not found');
     if (src.post_id) return { post_id: Number(src.post_id), existed: true };
+    const newsLead = ['news', 'video', 'alert', 'official'].includes(String(src.type || ''));
+    if (newsLead && !isFreshNews(src.published_at)) throw new Error('lead is outside the ' + MAX_NEWS_AGE_HOURS + 'h window: ' + skipReason(src.published_at));
     via = 'local-radar'; text = [src.title, src.summary].filter(Boolean).join('\n'); place = src.village || ''; link = src.source_url || src.maps_url || '';
     const t0 = src.published_at || src.detected_at; at = t0 ? new Date(t0).toISOString() : null;
   }

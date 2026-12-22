@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { db, log } from './db';
 import { classify } from './classify';
 import type { Focus } from './sources';
+import { MAX_NEWS_AGE_HOURS, isFreshNews, publishedMs } from './news-age';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36 GujaratNewsStudio/0.1';
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', textNodeName: '#text', cdataPropName: false as any, processEntities: true, htmlEntities: true });
@@ -42,7 +43,7 @@ function pickImage(it: any): string {
   return m ? m[1] : '';
 }
 
-type Parsed = { title: string; link: string; description: string; publisher: string; image: string; published: number };
+type Parsed = { title: string; link: string; description: string; publisher: string; image: string; published: number; rawPublished: number | null };
 
 function parseFeed(xml: string): Parsed[] {
   const j = parser.parse(xml);
@@ -56,8 +57,9 @@ function parseFeed(xml: string): Parsed[] {
     let description = stripHtml(txt(it.description) || txt(it.summary) || txt(it['content:encoded']));
     // Google News descriptions repeat the title + publisher; drop them
     if (link.includes('news.google.com')) description = '';
-    const pub = Date.parse(txt(it.pubDate) || txt(it.published) || txt(it.updated) || txt(it['dc:date'])) || Date.now();
-    return { title, link: String(link).trim(), description: description.slice(0, 1200), publisher, image: pickImage(it), published: pub };
+    const rawPub = publishedMs(txt(it.pubDate) || txt(it.published) || txt(it.updated) || txt(it['dc:date']));
+    const pub = rawPub || Date.now();
+    return { title, link: String(link).trim(), description: description.slice(0, 1200), publisher, image: pickImage(it), published: pub, rawPublished: rawPub };
   }).filter((x) => x.title && x.link);
 }
 
@@ -93,7 +95,17 @@ export async function fetchSources(wsId: number) {
       log(wsId, 'warn', `Source failed: ${s.name} (${res.reason?.message || res.reason})`);
       return;
     }
-    const list = res.value.list.filter((x) => x.published > cutoff).slice(0, 40);
+    const KALAVAD_CANDIDATE = /કાલાવડ|kalavad|kalawad/i;
+    let skippedKalavad = 0;
+    const list = res.value.list.filter((x) => {
+      const kalavad = KALAVAD_CANDIDATE.test(`${x.title} ${x.description}`);
+      if (kalavad) {
+        if (!isFreshNews(x.rawPublished)) { skippedKalavad++; return false; }
+        return true;
+      }
+      return x.published > cutoff;
+    }).slice(0, 40);
+    if (skippedKalavad) log(wsId, 'info', `Source ${s.name}: skipped ${skippedKalavad} Kalavad candidate(s) outside the ${MAX_NEWS_AGE_HOURS}h window`);
     fetched += list.length;
     let n = 0;
     const tx = d.transaction(() => {
