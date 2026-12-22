@@ -50,9 +50,9 @@ Deno.serve(async (req) => {
       let posts;
       try {
         posts = await sql`select p.id, p.status, p.headline, p.summary, p.caption, p.hashtags, p.media_override, p.poster_layout, p.slide2, p.validation, p.admin_version,
-            p.video_url, p.video_kind, p.video_poster, p.location, p.story_id, p.keyword,
+            p.video_url, p.video_kind, p.video_poster, p.location, p.story_id, p.keyword, p.frame_url, p.slides, p.summarizer, p.template,
             s.title as story_title, s.excerpt as story_excerpt, s.body as story_body, s.image_url as story_image, s.published_at as story_published_at,
-            s.place as story_place, s.link as story_link, s.kalavad as story_kalavad, s.video_url as story_video_url, s.video_kind as story_video_kind
+            s.place as story_place, s.link as story_link, s.kalavad as story_kalavad, s.video_url as story_video_url, s.video_kind as story_video_kind, s.via as story_via
           from public.posts p left join public.stories s on s.id = p.story_id
           where p.admin_version > p.admin_synced_version order by p.id limit 200`;
       } catch {
@@ -150,7 +150,10 @@ Deno.serve(async (req) => {
           insert into public.reels (tag, url, poster, title, story_ids, created_at, synced_at)
           select tag, url, poster, title, coalesce(story_ids,'[]'), created_at, now() from jsonb_to_recordset(${tx.json(reels)}::jsonb)
             as x(tag text, url text, poster text, title text, story_ids jsonb, created_at timestamptz)
-          on conflict (tag) do update set url = excluded.url, poster = excluded.poster, title = excluded.title, story_ids = excluded.story_ids, synced_at = now()`;
+          on conflict (tag) do update set url = excluded.url, poster = excluded.poster,
+            title = case when public.reels.edited_at is not null then public.reels.title else excluded.title end,
+            story_ids = case when public.reels.edited_at is not null then public.reels.story_ids else excluded.story_ids end,
+            synced_at = now()`;
         if (mandi.length) {
           await tx`
             insert into public.mandi_rates (yard, date, commodity, min_price, max_price, modal_price, unit, arrival, source, synced_at)

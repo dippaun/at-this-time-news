@@ -8,6 +8,7 @@ import { liveModule } from './live.js';
 import { radarModule } from './radar.js';
 import { socialModule } from './social.js';
 import { validationModule, isNC, tabFilter } from './validation.js';
+import { createPostModule } from './create-post.js';
 import { packSlide2, resolveSlide2, SLIDE2_FOOTER, SLIDE2_KICKER } from '../lib/slide2.mjs';
 
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
@@ -21,7 +22,7 @@ const T = {
   gu: {
     brandSub: 'કાલાવડ કંટ્રોલ રૂમ', signIn: 'સાઇન ઇન', email: 'ઈમેલ', password: 'પાસવર્ડ', signOut: 'સાઇન આઉટ', loginSig: 'કાલાવડ <em>ન્યૂઝરૂમ</em>', standby: 'STANDBY · સિગ્નલની રાહ',
     loginLead: 'ડ્રાફ્ટ મંજૂર કરો, કૅપ્શન સુધારો, રીલ્સ અને મંડી ભાવ — એક જ કંટ્રોલ રૂમમાં.', loginNote: 'ફક્ત એડમિન દ્વારા બનાવેલા એકાઉન્ટ જ સાઇન ઇન કરી શકે.',
-    dashboard: 'ડેશબોર્ડ', drafts: 'ડ્રાફ્ટ કતાર', reels: 'રીલ્સ', ads: 'જાહેરાત', keywords: 'ગામ અને કીવર્ડ', mandi: 'મંડી ભાવ', users: 'યુઝર્સ', settings: 'સેટિંગ્સ', activity: 'પ્રવૃત્તિ', watcher: 'વૉચર હેલ્થ', radar: 'Google Location Traffic', social: 'સોશિયલ મીડિયા', livePv: 'લાઇવ પ્રિવ્યૂ',
+    dashboard: 'ડેશબોર્ડ', drafts: 'ડ્રાફ્ટ કતાર', create: 'નવી પોસ્ટ બનાવો', reels: 'રીલ્સ', ads: 'જાહેરાત', keywords: 'ગામ અને કીવર્ડ', mandi: 'મંડી ભાવ', users: 'યુઝર્સ', settings: 'સેટિંગ્સ', activity: 'પ્રવૃત્તિ', watcher: 'વૉચર હેલ્થ', radar: 'Google Location Traffic', social: 'સોશિયલ મીડિયા', livePv: 'લાઇવ પ્રિવ્યૂ',
     gNews: 'ન્યૂઝરૂમ', gData: 'ડેટા', gAdmin: 'એડમિન', menu: 'મેનુ', home: 'હોમ',
     nocontent: 'ન્યૂઝ કન્ટેન્ટ નથી (No basic news content but detected)', draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', rejected: 'નામંજૂર', published: 'પ્રકાશિત', all: 'બધા',
     approve: 'મંજૂર · પોસ્ટ માટે તૈયાર', reject: 'નામંજૂર', toDraft: 'ડ્રાફ્ટમાં પાછું', save: 'સેવ', edit: 'એડિટ', markPublished: 'પ્રકાશિત માર્ક',
@@ -53,7 +54,7 @@ const T = {
   en: {
     brandSub: 'Kalavad Control Room', signIn: 'Sign in', email: 'Email', password: 'Password', signOut: 'Sign out', loginSig: 'Kalavad <em>Newsroom</em>', standby: 'STANDBY · AWAITING SIGNAL',
     loginLead: 'Approve drafts, polish captions, run reels and mandi rates — from one control room.', loginNote: 'Only accounts created by an admin can sign in.',
-    dashboard: 'Dashboard', drafts: 'Draft queue', reels: 'Reels', ads: 'Ads', keywords: 'Villages & keywords', mandi: 'Mandi rates', users: 'Users', settings: 'Settings', activity: 'Activity', watcher: 'Watcher health', radar: 'Google Location Traffic', social: 'Social Media', livePv: 'Live preview',
+    dashboard: 'Dashboard', drafts: 'Draft queue', create: 'Create Post', reels: 'Reels', ads: 'Ads', keywords: 'Villages & keywords', mandi: 'Mandi rates', users: 'Users', settings: 'Settings', activity: 'Activity', watcher: 'Watcher health', radar: 'Google Location Traffic', social: 'Social Media', livePv: 'Live preview',
     gNews: 'Newsroom', gData: 'Data', gAdmin: 'Admin', menu: 'Menu', home: 'Home',
     nocontent: 'No news content (detected)', draft: 'Draft', approved: 'Ready', rejected: 'Rejected', published: 'Published', all: 'All',
     approve: 'Approve · ready to post', reject: 'Reject', toDraft: 'Back to draft', save: 'Save', edit: 'Edit', markPublished: 'Mark published',
@@ -97,6 +98,7 @@ const istMidnight = () => { const p = Object.fromEntries(new Intl.DateTimeFormat
 const tick = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date());
 const P = {
   dashboard: '<path d="M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z"/>', drafts: '<path d="M4 4h16v12H5.17L4 17.17zM8 8h8M8 12h5"/>',
+  create: '<path d="M12 5v14M5 12h14"/>', image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 16-5-5-4 4-2-2-5 5"/>',
   reels: '<path d="M4 4h16v16H4zM4 9h16M9 4l3 5M15 4l3 5M10 13v5l4-2.5z"/>', keywords: '<path d="M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
   mandi: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
@@ -129,13 +131,14 @@ const can = { edit: () => ['admin', 'editor'].includes(S.me?.role), admin: () =>
 // "Share mandi rates" panel: its own lazy bundle (satori + fonts are ~2 MB, loaded only on the Mandi page)
 const MS_URL = new URL('mandi-share.js?v=ms3', import.meta.url).href;
 async function mandiShare(el, o) { if (!el) return; try { const m = await import(/* @vite-ignore */ MS_URL); m.mountMandiShare(el, { sb, esc, toast, can, lang: () => lang, brand: { handle: '@at_this_time_kalavad' }, ...o }); } catch (e) { console.error('mandi share', e); el.innerHTML = ''; } }
-let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, callAI }));   // select posts -> reel request
+let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch }));   // select posts -> reel request
 let VAL = null; const val = () => (VAL ||= validationModule({ sb, esc, ic, toast, L: () => lang }));   // news validation analyzer (no-content tab)
 let AD = null; let PROMO = null; const promo = () => (PROMO ||= promoModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Include promotion (per-post ad)
 let SM = null; const social = () => (SM ||= socialModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Social Media tab (tracked accounts + keywords)
 let RD = null; const radar = () => (RD ||= radarModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Google Location Traffic (local radar leads)
 const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
 let LV = null; const lv = () => (LV ||= liveModule({ sb, $, $$, esc, ic, L: () => lang, timers: S.timers, onRefetch: () => refetchView() }));   // live-data bar: Refetch, last updated, no-news / scraper-down popup
+let CP = null; const cp = () => (CP ||= createPostModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, loadPhotoSafe }));   // Create Post tab
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
 
 // ---------- auth ----------
@@ -178,7 +181,7 @@ function loginView() {
 
 // ---------- shell ----------
 const NAV = [
-  { k: 'dashboard', g: 'gNews' }, { k: 'drafts', g: 'gNews' }, { k: 'reels', g: 'gNews' }, { k: 'ads', g: 'gNews' }, { k: 'watcher', g: 'gNews' }, { k: 'radar', g: 'gNews' }, { k: 'social', g: 'gNews' },
+  { k: 'dashboard', g: 'gNews' }, { k: 'drafts', g: 'gNews' }, { k: 'create', g: 'gNews', need: 'edit' }, { k: 'reels', g: 'gNews' }, { k: 'ads', g: 'gNews' }, { k: 'watcher', g: 'gNews' }, { k: 'radar', g: 'gNews' }, { k: 'social', g: 'gNews' },
   { k: 'mandi', g: 'gData' }, { k: 'keywords', g: 'gData' },
   { k: 'activity', g: 'gAdmin', need: 'edit' }, { k: 'users', g: 'gAdmin', need: 'admin' }, { k: 'settings', g: 'gAdmin' },
 ];
@@ -207,7 +210,7 @@ function mountShell() {
       ${lv().barHTML()}
       <div class="ticker" id="ticker"><div class="onair"><i></i>ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
       <section id="view" class="view"></section></main></div>
-  <nav class="tabbar">${[['dashboard', 'home'], ['drafts', 'drafts'], ['reels', 'reels'], ['ads', 'ads'], ['mandi', 'mandi']].map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ic(k)}<span>${esc(t(l === 'drafts' ? 'draft' : l === 'home' ? 'home' : k))}</span>${k === 'drafts' ? '<em id="tab-count"></em>' : ''}</a>`).join('')}<button id="tabmenu">${ic('menu')}<span>${esc(t('menu'))}</span></button></nav>`;
+  <nav class="tabbar">${[['dashboard', 'home'], ...(can.edit() ? [['create', 'create']] : []), ['drafts', 'drafts'], ['reels', 'reels'], ['ads', 'ads'], ...(can.edit() ? [] : [['mandi', 'mandi']])].map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ic(k)}<span>${esc(t(l === 'drafts' ? 'draft' : l === 'home' ? 'home' : k))}</span>${k === 'drafts' ? '<em id="tab-count"></em>' : ''}</a>`).join('')}<button id="tabmenu">${ic('menu')}<span>${esc(t('menu'))}</span></button></nav>`;
   bindLang(); updateNavState();
   $('#out').addEventListener('click', async () => { await sb.auth.signOut(); S.session = null; S.me = null; mountShell(); });
   $('#burger').addEventListener('click', openDrawer); $('#tabmenu').addEventListener('click', openDrawer); $('#scrim').addEventListener('click', closeDrawer); $('#cmdk').addEventListener('click', openPalette);
@@ -407,7 +410,7 @@ async function recoverSlide(img) {
   img.src = PENDING_FRAME; img.dataset.recovered = 'pending';   // never fall back to the raw photo
 }
 /** The new photo inside the post's own poster frame (client-side, see poster-frame.js). Returns a blob: URL, or null (caller keeps the placeholder). */
-const PF_URL = new URL('poster-frame.js?v=pf8', import.meta.url).href
+const PF_URL = new URL('poster-frame.js?v=pf10', import.meta.url).href
 const KALAVAD_BRAND = { brandName: 'AT THIS TIME', brandTag: 'KALAVAD', handle: '@at_this_time_kalavad' };
 const GU_DAYS = ['રવિવાર', 'સોમવાર', 'મંગળવાર', 'બુધવાર', 'ગુરુવાર', 'શુક્રવાર', 'શનિવાર'];
 /** The poster's date line (lib/render.tsx dateLine): dd/mm/yyyy + Gujarati weekday, IST, of the story's publish time. */
@@ -531,6 +534,7 @@ const srcHealth = (s) => (!s.enabled ? 'o' : !String(s.last_status || '').toLowe
 const VIEWS = {
   async radar(v) { return radar().render(v); },
   async social(v) { return social().render(v); },
+  async create(v) { return cp().render(v); },
   async dashboard(v, live) {
     const c = (q) => q.then((r) => r.count ?? 0);
     const head = () => sb.from('posts').select('id, stories!inner(kalavad)', { count: 'exact', head: true }).eq('active', true).eq('stories.kalavad', true);
@@ -607,66 +611,10 @@ const VIEWS = {
   },
 
   async reels(v, live) {
-    const { data } = await sb.from('reels').select('*').order('created_at', { ascending: false }); if (!live()) return;
-    const ed = can.edit(); const R = rm(); const rows = data || [];
-    v.innerHTML = `<div id="rq"></div><div class="reels">${rows.map((r) => {
-      const cap = r.caption || R.defaultCaption(r.title || r.tag);
-      return `<div class="panel reel ${r.hidden ? 'dim' : ''}" data-reelcard="${esc(r.tag)}"><div class="rv" data-url="${esc(r.url)}" data-poster="${esc(r.poster || '')}" style="background-image:url('${esc(r.poster || '')}')"><span class="tag">REEL 9:16</span><div class="play"><span><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span></div></div>
-        <div class="reel-b"><b class="gu reel-t">${esc(r.title || r.tag)}</b><small class="muted mono">${fmt(r.created_at)} · ${(r.story_ids || []).length} stories</small>
-        <div class="row rq-actions">
-          ${ed ? `<button type="button" class="btn sm" data-gedit="${esc(r.tag)}">✎ ${lang === 'gu' ? 'ફેરફાર' : 'Edit'}</button>` : ''}
-          <button type="button" class="btn sm" data-gcopy="${esc(r.tag)}">${lang === 'gu' ? 'કૅપ્શન કૉપિ' : 'Copy'}</button>
-          <button type="button" class="btn sm" data-gshare="${esc(r.tag)}">${lang === 'gu' ? 'શેર' : 'Share'}</button>
-          <a class="btn sm" href="${esc(r.url)}" download="${esc(r.tag)}.mp4" target="_blank" rel="noopener">${ic('ext')} MP4</a>
-          <button type="button" class="btn sm" data-gig="${esc(r.tag)}">IG</button>
-          ${ed ? `<button type="button" class="btn sm" data-hide="${esc(r.tag)}" data-v="${r.hidden ? '0' : '1'}">${esc(r.hidden ? t('show') : t('hide'))}</button>` : ''}
-        </div>
-        ${ed ? `<div class="rq-edit" data-geditbox="${esc(r.tag)}" hidden>
-          <label><span class="lt">${lang === 'gu' ? 'શીર્ષક' : 'Title'}</span><input type="text" class="gu" data-gtitle maxlength="100" value="${esc(r.title || '')}"></label>
-          <label><span class="lt" style="display:flex;justify-content:space-between;align-items:center"><span>${lang === 'gu' ? 'Instagram કૅપ્શન' : 'Instagram caption'}</span><button type="button" class="btn sm" data-gai="${esc(r.tag)}">✨ AI</button></span><textarea rows="4" class="gu" data-gcap>${esc(cap)}</textarea></label>
-          <label><span class="lt">${lang === 'gu' ? 'એન્કર સ્ક્રિપ્ટ' : 'Anchor script'}</span><textarea rows="4" class="gu" data-gscr>${esc(r.script || '')}</textarea></label>
-          <div class="row" style="justify-content:flex-end"><button type="button" class="btn sm primary" data-gsave="${esc(r.tag)}">${esc(t('save'))}</button></div>
-        </div>` : ''}
-        </div></div>`;
-    }).join('') || `<div class="empty big">${esc(t('noData'))}</div>`}</div>`;
-    $$('.rv', v).forEach((el) => el.addEventListener('click', () => {
-      $$('.rv video', v).forEach((x) => { x.pause(); x.remove(); }); $$('.rv .play', v).forEach((p) => (p.style.display = ''));
-      const vid = document.createElement('video'); vid.src = el.dataset.url; if (el.dataset.poster) vid.poster = el.dataset.poster;
-      vid.controls = true; vid.autoplay = true; vid.playsInline = true; vid.preload = 'metadata';
-      vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
-      el.appendChild(vid); $('.play', el).style.display = 'none'; vid.play().catch(() => {});
-    }));
-    const byTag = Object.fromEntries(rows.map((r) => [r.tag, r]));
-    const capOf = (tag) => { const bx = $(`[data-geditbox="${CSS.escape(tag)}"]`, v); const ta = bx && $('[data-gcap]', bx); return ta ? ta.value.trim() : (byTag[tag]?.caption || R.defaultCaption(byTag[tag]?.title || tag)); };
-    $$('[data-gedit]', v).forEach((b) => (b.onclick = () => { const bx = $(`[data-geditbox="${CSS.escape(b.dataset.gedit)}"]`, v); if (bx) bx.hidden = !bx.hidden; }));
-    $$('[data-gcopy]', v).forEach((b) => (b.onclick = async () => { await R.copyText(capOf(b.dataset.gcopy)); toast('✓ ' + (lang === 'gu' ? 'કૅપ્શન કૉપિ થયું' : 'Caption copied')); }));
-    $$('[data-gshare]', v).forEach((b) => (b.onclick = () => { const r = byTag[b.dataset.gshare]; if (r) R.shareReel({ title: r.title || r.tag, caption: capOf(r.tag), url: r.url }); }));
-    $$('[data-gig]', v).forEach((b) => (b.onclick = async () => { await R.copyText(capOf(b.dataset.gig)); toast(lang === 'gu' ? 'ડેમો: કૅપ્શન કૉપિ થયું છે. Instagram ઓટો-પબ્લિશિંગ હજુ જોડાયેલું નથી — MP4 ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Demo: caption copied. Direct Instagram publishing is not connected yet — download the MP4 and post it.', 'info'); }));
-    let gv = 0;
-    $$('[data-gai]', v).forEach((b) => (b.onclick = async () => {
-      const tag = b.dataset.gai, bx = $(`[data-geditbox="${CSS.escape(tag)}"]`, v); if (!bx) return;
-      b.disabled = true;
-      try {
-        const res = await callAI({ mode: 'reel_caption', title: $('[data-gtitle]', bx).value.trim(), script: $('[data-gscr]', bx).value.trim(), variant: gv++ });
-        if (res?.caption) { $('[data-gcap]', bx).value = res.caption; toast('✓ AI'); }
-        else toast(res?.message || res?.error || 'AI error', 'err');
-      } catch (e) { toast(e?.message || 'AI error', 'err'); }
-      b.disabled = false;
-    }));
-    $$('[data-gsave]', v).forEach((b) => (b.onclick = async () => {
-      const tag = b.dataset.gsave, bx = $(`[data-geditbox="${CSS.escape(tag)}"]`, v); if (!bx) return;
-      b.disabled = true;
-      const upd = { title: $('[data-gtitle]', bx).value.trim(), caption: $('[data-gcap]', bx).value.trim(), script: $('[data-gscr]', bx).value.trim() };
-      const { error } = await sb.from('reels').update(upd).eq('tag', tag);
-      b.disabled = false;
-      if (error) return toast(error.message, 'err');
-      await sb.from('reel_requests').update(upd).eq('tag', tag);
-      const card = $(`[data-reelcard="${CSS.escape(tag)}"]`, v);
-      if (card) $('.reel-t', card).textContent = upd.title || tag;
-      toast('✓ ' + t('save'));
-    }));
-    R.panel($('#rq', v), live);
-    $$('[data-hide]', v).forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('reels').update({ hidden: b.dataset.v === '1' }).eq('tag', b.dataset.hide); if (error) return toast(error.message, 'err'); renderView(); }));
+    const R = rm();
+    v.innerHTML = `<div id="rq"></div><div id="reel-gallery"></div>`;
+    await R.panel($('#rq', v), live); if (!live()) return;
+    await R.gallery($('#reel-gallery', v), live);
   },
 
   ads: (v, live) => ads().view(v, live),
@@ -921,7 +869,7 @@ function paintAturBanner(host, req) {
   if (req) host.insertAdjacentHTML('afterbegin', aturBannerHtml(req));
 }
 async function fetchAturActive() {
-  const { data, error } = await sb.from('atur_requests').select('id, action, post_id, status, result_note, created_at, updated_at').in('status', ['queued', 'running']).order('created_at', { ascending: false }).limit(40);
+  const { data, error } = await sb.from('atur_requests').select('id, action, post_id, reel_tag, status, result_note, created_at, updated_at').in('status', ['queued', 'running']).order('created_at', { ascending: false }).limit(40);
   if (error) { console.warn('atur_requests', error.message); return []; }
   return data || [];
 }
@@ -936,9 +884,12 @@ async function hydrateAtur(scope) {
   const rows = await fetchAturActive();
   const byPost = new Map();
   for (const r of rows) { if (r.post_id) byPost.set(String(r.post_id), r); }
+  const byReel = new Map();
+  for (const r of rows) { if (r.reel_tag) byReel.set(String(r.reel_tag), r); }
   $$('[data-atur-box]', scope || document).forEach((box) => {
     const id = box.closest('.pcard')?.dataset.id || box.dataset.post;
-    const req = id ? byPost.get(String(id)) : null;
+    const reel = box.dataset.reelTag || box.closest('[data-reelcard]')?.dataset.reelcard;
+    const req = (reel && byReel.get(String(reel))) || (id ? byPost.get(String(id)) : null);
     paintAturBanner(box, req);
     $$('[data-atur]', box).forEach((b) => { b.disabled = !!req; });
   });
@@ -960,10 +911,15 @@ async function tickAtur() {
   for (const id of ids) {
     if (liveIds.has(id)) continue;
     const prev = aturWatch.seen.get(id); if (!prev) continue;
-    const { data } = await sb.from('atur_requests').select('id, action, post_id, status, result_note').eq('id', id).maybeSingle();
+    const { data } = await sb.from('atur_requests').select('id, action, post_id, reel_tag, status, result_note').eq('id', id).maybeSingle();
     const row = data || { ...prev, status: 'done' };
     aturWatch.seen.delete(id);
-    if (row.post_id) {
+    if (row.reel_tag) {
+      const box = $(`[data-reelcard="${CSS.escape(row.reel_tag)}"] [data-atur-box]`) || $(`[data-atur-box][data-reel-tag="${CSS.escape(row.reel_tag)}"]`);
+      paintAturBanner(box, row);
+      $$('[data-atur]', box || document.createElement('div')).forEach((b) => { b.disabled = false; });
+      if (row.status === 'done') { toast('✓ ' + t('deepDone'), 'ok'); renderView({ silent: true }); }
+    } else if (row.post_id) {
       const box = $(`.pcard[data-id="${row.post_id}"] [data-atur-box]`) || $(`#modal [data-atur-box][data-post="${row.post_id}"]`);
       paintAturBanner(box, row);
       $$('[data-atur]', box || document.createElement('div')).forEach((b) => { b.disabled = false; });

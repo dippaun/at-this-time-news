@@ -4,7 +4,7 @@
 
 - Static client app (`admin-src/` → built into `public/admin/app.js`, `cd admin-src && npm ci && npm run build`).
 - Supabase project `at-this-time-kalavad` (ref `ieuvqiuzqyqfiiayafqo`, ap-south-1, free tier). Browser uses only the publishable key; every permission is enforced by Postgres RLS (`supabase/migrations/`).
-- Roles live in `public.profiles.role` (not user-editable): **viewer** reads everything; **editor** approves/rejects drafts, edits headline/summary/caption/hashtags, queues frame/text regeneration, hides reels; **admin** also manages users, villages/keywords, sources and settings and can mark posts published.
+- Roles live in `public.profiles.role` (not user-editable): **viewer** reads everything; **editor** approves/rejects drafts, edits headline/summary/caption/hashtags, queues frame/text regeneration, hides reels, and creates their own posts from **નવી પોસ્ટ બનાવો**; **admin** also manages users, villages/keywords, sources and settings and can mark posts published.
 - Public sign-up is blocked by a trigger on `auth.users`; only admins create users (Users page → `admin-users` Edge Function).
 - Post editor **Post layout**: switch Slide 1 between 1 / 2 / 3 / 4 photos. Each slot can be uploaded, remade with Deep (`media-ai`), swapped, and cropped (focus + zoom). Stored in `posts.poster_layout`; the admin live preview and the pipeline ATM renderer both paint the collage.
 
@@ -25,7 +25,7 @@ Instagram publishing remains a demo stub: “Ready to post” = approved.
 2. That inserts a row in `public.reel_requests` (RLS: editors/admins insert `post_ids, title`; members read; the requester or an admin can cancel while queued; max 8 posts, max 3 open requests per user; audited).
 3. The **reel-requests** watcher workflow (`.github/workflows/reel-requests.yml`, one light job that polls every 20 s and re-queues itself; kill switch: repo variable `REEL_WATCH=off`) claims it through the `reel-requests` Edge Function (same shared secret as pipeline-sync) and dispatches `anchor-reel.yml` with `request_id`, the story ids in the chosen order and a `kalavad-reel-req<id>-<ts>` tag.
 4. `anchor-reel.yml` hydrates the selected stories from `reel-requests` `get_bundle` into the local SQLite snapshot (so live-fetched Supabase-only ids such as `5000000xxx` resolve), then renders exactly those stories (`BULLETIN_EXACT=1`: no backfill/reordering). Missing photos fall back to the post frame / Slide 1 / a branded card. Reports `rendering` → `ready` (MP4 + poster release URLs, duration) or `failed`, and publishes the GitHub Release. Ready reels are also inserted into `public.reels`. Redeploy the `reel-requests` Edge Function after changing `get_bundle`.
-5. **Reels** page: live status card per request (queued → starting → rendering → ready, polls every 8 s), inline player, Download MP4 and the run log link. Typical time: 1 min to start + 15–30 min to render.
+5. **Reels** page: live status card per request (queued → starting → rendering → ready, polls every 8 s), inline player, Download MP4 and the run log link. Typical time: 1 min to start + 15–30 min to render. Each reel (request and finished gallery row) has the same management controls as a post: reorder stories, edit caption and Gujarati voiceover script, pick the ad campaign (default Atur જીરુ), Deep recreate buttons, Draft / Ready / Published / Archive / Delete, and a stubbed **Upload to Instagram** action. Edits persist on `public.reels` / `public.reel_requests`.
 
 ## Ads (જાહેરાત)
 - **Menu:** sidebar, mobile tab bar and Ctrl+K → `#/ads`. Admins and editors create, edit, pause and delete; viewers can only read.
@@ -40,6 +40,12 @@ Instagram publishing remains a demo stub: “Ready to post” = approved.
 - **Change image:** applies only to future placements; existing posts and reels keep the version they got (`creative_rev`).
 - **Delete:** removes the campaign and its records. Unpublished drafts drop the band on the next cycle.
 - **Kill switch:** `ADS_DISABLED=1` in the pages env.
+
+## Create Post (નવી પોસ્ટ બનાવો)
+- **Menu:** sidebar, mobile tab bar and Ctrl+K → `#/create` (editors and admins).
+- Pick **1 Image**, **2 Images** or **3 Images**, upload each slot to Storage `post-media`, then write headline, optional village/location, Slide 2 body, caption and the promo band (default **Atur જીરુ**, id 7).
+- Live Slide 1 uses the chosen 1/2/3 photo layout, headline, swipe cue and bottom promo band. Slide 2 (`વિગતવાર સમાચાર`) stays the usual detail card and updates from the body as you type.
+- **Save as Draft** or **Publish As-Is** stores the copy as written (`admin_create_custom_post` / `admin_save_custom_post`, ids ≥ 5e9). Download Slide 1 & 2, and the Instagram button stays the same demo stub as other posts. Approved custom posts are imported onto the Kalavad portal on the next cycle.
 
 ## Live data, Refetch and the scraper cadence
 
