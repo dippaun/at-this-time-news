@@ -520,7 +520,7 @@ Deno.serve(async (req) => {
     const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`;
     const key = (kv?.k as string | undefined) || Deno.env.get('GEMINI_API_KEY') || '';
     const head = clean((p?.headline || p?.title || b.headline || b.title || ''));
-    const facts = clean(`${p?.summary || b.summary || ''} ${String(((p?.body && p.body.length > (p.excerpt || '').length ? p.body : p.excerpt) || b.body || ''))}`);
+    const facts = clean(`${p?.summary || b.summary || ''} ${String(((p?.body && p.body.length > (p?.excerpt || '').length ? p.body : p?.excerpt) || b.body || ''))}`);
     if (!head) return json({ error: 'bad request' }, 400);
     const t0 = Date.now();
     const aiP = key ? await aiPrompt(key, head, facts, variant) : null;
