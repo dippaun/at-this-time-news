@@ -4,6 +4,7 @@
 // Only public PLACE and NEWS data. No people are tracked. Nothing is published from here. No secret is logged or returned.
 import postgres from 'npm:postgres@3.4.5';
 import { sanitizeHeadline, sanitizePosterText } from '../_shared/gujarati-text.ts';
+import { MAX_NEWS_AGE_HOURS, isFreshNews, skipReason } from '../_shared/news-age.ts';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 2, prepare: false, idle_timeout: 20 });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
@@ -112,9 +113,11 @@ Deno.serve(async (req) => {
           }
         }
       }
+      let skippedNews = 0, skippedAlerts = 0, skippedOfficial = 0;
       for (const n of news) {
         const title = sanitizeHeadline(s(n.title, 300)).trim(); const url = s(n.url, 1000);
         if (!title || !url) continue;
+        if (!isFreshNews(n.published_at)) { skippedNews++; console.log(`local-radar: skip news "${title.slice(0, 60)}" (${skipReason(n.published_at)})`); continue; }
         const pub = n.published_at ? new Date(n.published_at) : null;
         const ageH = pub ? (Date.now() - pub.getTime()) / 36e5 : 999;
         const isVideo = n.kind === 'video';
@@ -126,6 +129,7 @@ Deno.serve(async (req) => {
       }
       for (const a of alerts) {
         const title = sanitizeHeadline(s(a.title, 300)).trim(); if (!title) continue;
+        if (!isFreshNews(a.published_at)) { skippedAlerts++; console.log(`local-radar: skip alert "${title.slice(0, 60)}" (${skipReason(a.published_at)})`); continue; }
         leads.push({ type: 'alert', title, summary: s(plain(a.summary), 800), place_name: null, village: 'Kalavad', category: s(a.category, 60) || 'alert', lat: num(a.lat), lng: num(a.lng), maps_url: null,
           source_url: s(a.url, 1000) || null, source_name: s(a.source_name, 120) || null, place_id: null, published_at: a.published_at || null,
           dedupe_key: 'alert:' + (await sha256(s(a.id || title + (a.published_at || ''), 400))).slice(0, 40), score: 60 + (a.severe ? 20 : 0), meta: { severity: a.severity || null, expires: a.expires || null } });
@@ -134,6 +138,7 @@ Deno.serve(async (req) => {
       for (const o of official) {
         const title = sanitizeHeadline(s(o.title, 300)).trim(); const url = s(o.url, 1000);
         if (!title || !url) continue;
+        if (!isFreshNews(o.published_at)) { skippedOfficial++; console.log(`local-radar: skip official "${title.slice(0, 60)}" (${skipReason(o.published_at)})`); continue; }
         const pub = o.published_at ? new Date(o.published_at) : null;
         const ageD = pub && !isNaN(pub.getTime()) ? (Date.now() - pub.getTime()) / 864e5 : 999;
         const inTitle = !!o.in_title;
@@ -141,9 +146,10 @@ Deno.serve(async (req) => {
           lat: num(o.lat), lng: num(o.lng), maps_url: o.lat ? 'https://www.google.com/maps/search/?api=1&query=' + o.lat + ',' + o.lng : null,
           source_url: url, source_name: s(o.source_name, 120) || null, place_id: null, published_at: pub && !isNaN(pub.getTime()) ? pub.toISOString() : null,
           dedupe_key: 'official:' + (await sha256(url)).slice(0, 40),
-          score: Math.min(100, 55 + (inTitle ? 20 : 0) + (ageD <= 3 ? 15 : ageD <= 14 ? 8 : 0) + (o.village && o.village !== 'Kalavad' ? 5 : 0)),
-          meta: { official: true, in_title: inTitle, auto_draft: inTitle && ageD <= 14, matched: s(o.matched, 80) } });
+          score: Math.min(100, 55 + (inTitle ? 20 : 0) + (ageD <= 1 ? 15 : 0) + (o.village && o.village !== 'Kalavad' ? 5 : 0)),
+          meta: { official: true, in_title: inTitle, auto_draft: inTitle && ageD <= 1, matched: s(o.matched, 80) } });
       }
+      if (skippedNews || skippedAlerts || skippedOfficial) console.log(`local-radar: skipped ${skippedNews} news, ${skippedAlerts} alerts, ${skippedOfficial} official item(s) outside the ${MAX_NEWS_AGE_HOURS}h window`);
       // bulk statements (one round trip each) - a row-by-row loop over ~800 places exceeds the Edge Function compute limit
       const uniq = [...new Map(places.map((p) => [s(p.place_id, 200), p])).values()];
       const prow = uniq.map((p) => ({ place_id: s(p.place_id, 200), area: s(p.area, 60), name: s(p.name, 200), primary_type: s(p.primary_type, 60) || null, types: arr(p.types).slice(0, 15),

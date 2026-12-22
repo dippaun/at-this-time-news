@@ -5,6 +5,7 @@
 // Sends everything to the local-radar Edge Function, which diffs place snapshots and writes leads for the admin tab "Google Location Traffic".
 // Env: GOOGLE_MAPS_API_KEY (optional - Google source is skipped without it), KALAVAD_SYNC_SECRET. Neither is ever printed.
 import fs from 'fs';
+import { MAX_NEWS_AGE_HOURS, isFreshNews } from '../lib/news-age.mjs';
 
 const FN = process.env.LOCAL_RADAR_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/local-radar';
 const KEY = process.env.GOOGLE_MAPS_API_KEY || '';
@@ -61,7 +62,7 @@ async function details(placeId) {
 const strip = (h) => { let t = String(h || ''); for (let i = 0; i < 3 && /&(lt|amp|gt|quot|#)/.test(t); i++) t = t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); return t.replace(/<[^>]*>?/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();}
 const tag = (x, t) => { const m = x.match(new RegExp('<' + t + '[^>]*>([\\s\\S]*?)</' + t + '>')); return m ? m[1].replace(/^<!\[CDATA\[|\]\]>$/g, '') : ''; };
 async function gnews(q, hl) {
-  const u = 'https://news.google.com/rss/search?q=' + encodeURIComponent(q + ' when:7d') + (hl === 'gu' ? '&hl=gu&gl=IN&ceid=IN:gu' : '&hl=en-IN&gl=IN&ceid=IN:en');
+  const u = 'https://news.google.com/rss/search?q=' + encodeURIComponent(q + ' when:1d') + (hl === 'gu' ? '&hl=gu&gl=IN&ceid=IN:gu' : '&hl=en-IN&gl=IN&ceid=IN:en');
   calls.rss++;
   try {
     const r = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; KalavadRadar/1.0)' }, signal: AbortSignal.timeout(20000) });
@@ -76,7 +77,7 @@ const mentions = (text0, a) => { const text = noRoad(text0); const t = text.toLo
 async function newsScan() {
   const villages = areas.filter((a) => a.kind === 'village');
   const out = []; const seen = new Set();
-  const add = (items, query, hl, pick) => { for (const it of items) { if (!it.title || seen.has(it.url)) continue; const a = pick(it); if (!a) continue; seen.add(it.url); out.push({ ...it, village: a.en, lat: a.lat, lng: a.lng, query, lang: hl }); } };
+  const add = (items, query, hl, pick) => { for (const it of items) { if (!it.title || seen.has(it.url)) continue; if (!isFreshNews(it.published_at)) continue; const a = pick(it); if (!a) continue; seen.add(it.url); out.push({ ...it, village: a.en, lat: a.lat, lng: a.lng, query, lang: hl }); } };
   // town
   for (const [q, hl] of [['"કાલાવડ"', 'gu'], ['"Kalavad" OR "Kalawad"', 'en']]) {
     add(await gnews(q, hl), q, hl, (it) => villages.find((v) => mentions(it.title + ' ' + it.summary, v)) || (mentions(it.title + ' ' + it.summary, town) || /kalawad/i.test(noRoad(it.title)) ? town : null)); await sleep(800);
@@ -100,8 +101,10 @@ async function alertScan() {
     if (!r.ok) { console.log('SACHET alerts: HTTP ' + r.status + ' - skipped'); return []; }
     const x = await r.text();
     const items = [...x.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => ({ title: strip(tag(m[1], 'title')), summary: strip(tag(m[1], 'description')), url: strip(tag(m[1], 'link')), published_at: tag(m[1], 'pubDate'), id: strip(tag(m[1], 'guid')) }));
-    return items.filter((a) => /jamnagar|જામનગર|kalavad|kalawad/i.test(a.title + ' ' + a.summary))
-      .map((a) => ({ ...a, source_name: 'NDMA SACHET', category: 'alert', lat: town.lat, lng: town.lng, severe: /red|orange|severe|extreme/i.test(a.title + ' ' + a.summary) }));
+    const matched = items.filter((a) => /jamnagar|જામનગર|kalavad|kalawad/i.test(a.title + ' ' + a.summary));
+    const fresh = matched.filter((a) => isFreshNews(a.published_at));
+    if (matched.length !== fresh.length) console.log('SACHET alerts: skipped ' + (matched.length - fresh.length) + ' item(s) outside the ' + MAX_NEWS_AGE_HOURS + 'h window');
+    return fresh.map((a) => ({ ...a, source_name: 'NDMA SACHET', category: 'alert', lat: town.lat, lng: town.lng, severe: /red|orange|severe|extreme/i.test(a.title + ' ' + a.summary) }));
   } catch (e) { console.log('SACHET alerts: ' + String(e.message).slice(0, 80) + ' - skipped'); return []; }
 }
 

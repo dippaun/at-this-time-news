@@ -11,6 +11,7 @@ import { DATA_DIR, db, log, saveSettings, getWorkspace } from './db';
 import { DESIGN_V } from './site';
 import { applyMediaOverride, repairMediaOverrides } from './media-override';
 import { sha, normTitle } from './fetcher';
+import { isFreshNews, skipReason } from './news-age';
 import { classify } from './classify';
 import { ensureMedia, LOCAL_PREFIX } from './media';
 import { isAiRefUrl, isOwnPostMedia } from './kalavad-photo';
@@ -89,6 +90,8 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
       const l = j.lead || {};
       try {
         if (!l.title || !(l.source_url || l.maps_url)) throw new Error('lead has no title or source');
+        const newsLead = ['news', 'video', 'alert', 'official'].includes(String(l.type || ''));
+        if (newsLead && !isFreshNews(l.published_at)) throw new Error(`lead skipped: ${skipReason(l.published_at)}`);
         const link = String(l.source_url || l.maps_url);
         let item = d.prepare('SELECT id FROM items WHERE ws_id=? AND link_hash=?').get(wsId, sha(link)) as any;
         if (!item) {
@@ -114,6 +117,7 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
         const cap = String(sm.caption || '').replace(/[#@][\w\u0A80-\u0AFF_.]+/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[ \t]+/g, ' ').trim();
         const title = (cap.split(/\n/).map((x: string) => x.trim()).find((x: string) => x.length >= 12) || cap).slice(0, 180);
         if (!title || !sm.permalink) throw new Error('social item has no text');
+        if (!isFreshNews(sm.posted_at)) throw new Error(`social item skipped: ${skipReason(sm.posted_at)}`);
         const link = String(sm.permalink);
         const videoUrl = String(sm.video_url || '');
         let item = d.prepare('SELECT id FROM items WHERE ws_id=? AND link_hash=?').get(wsId, sha(link)) as any;

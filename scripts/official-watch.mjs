@@ -10,6 +10,7 @@
 // High-confidence items (place name in the title, released within 14 days) are auto-queued by the local-radar function into the normal draft pipeline (draft only).
 // Env: KALAVAD_SYNC_SECRET (never printed).
 import fs from 'fs';
+import { MAX_NEWS_AGE_HOURS, isFreshNews } from '../lib/news-age.mjs';
 
 const FN = process.env.LOCAL_RADAR_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/local-radar';
 const SECRET = process.env.KALAVAD_SYNC_SECRET || '';
@@ -120,7 +121,9 @@ async function main() {
   }
   await policeSite();
   const seen = new Set();
-  const uniq = official.filter((o) => !seen.has(o.url) && seen.add(o.url));
+  const uniqAll = official.filter((o) => !seen.has(o.url) && seen.add(o.url));
+  const uniq = uniqAll.filter((o) => isFreshNews(o.published_at));
+  if (uniqAll.length !== uniq.length) console.log('official-watch: skipped ' + (uniqAll.length - uniq.length) + ' item(s) outside the ' + MAX_NEWS_AGE_HOURS + 'h window');
   console.log('official items matching Kalavad: ' + uniq.length + ' · sources ' + JSON.stringify(status));
   for (const o of uniq.slice(0, 8)) console.log('  - ' + (o.published_at || '').slice(0, 10) + ' | ' + o.village + ' | ' + (o.in_title ? 'title' : 'body') + ' | ' + o.title.slice(0, 110));
   if (DRY) { if (process.env.RADAR_OUT) fs.writeFileSync(process.env.RADAR_OUT, JSON.stringify(uniq)); return; }
