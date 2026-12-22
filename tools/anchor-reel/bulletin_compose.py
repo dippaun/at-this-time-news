@@ -7,6 +7,7 @@ usage: bulletin_compose.py job.json
 import json, sys, os, math, subprocess, time, wave, re
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from gujarati_text import sanitize_headline, sanitize_poster_text
 J = json.load(open(sys.argv[1], encoding='utf8'))
 HERE = os.path.dirname(os.path.abspath(__file__)); FONTS = os.path.join(HERE, '..', '..', 'public', 'fonts')
 W, H, FPS = 1080, 1920, 30
@@ -20,6 +21,13 @@ BUMP = J.get('bumper_sec', 3.6); OFF = BUMP
 V3 = J.get('style', 'v2') == 'v3'   # v3 = 'crimson poster' (see DESIGN-V3.md): shard-red bg, yellow kicker + white hook header per story, anchor + photo inside a rounded white frame
 TL = J['timeline']                       # [{name,start,dur,sentences:[{t,d,text}]}] in voice time
 stories = J['stories']; NS = len(stories)
+for _s in stories:
+    _s['headline'] = sanitize_headline(_s.get('headline'))
+    if _s.get('kicker'): _s['kicker'] = sanitize_headline(_s.get('kicker'))
+    if _s.get('hook'): _s['hook'] = sanitize_headline(_s.get('hook'))
+    if _s.get('location'): _s['location'] = sanitize_poster_text(_s.get('location'))
+    if _s.get('tag'): _s['tag'] = sanitize_poster_text(_s.get('tag'))
+J['ticker'] = [sanitize_headline(t) for t in (J.get('ticker') or [])]
 total = OFF + TL[-1]['start'] + TL[-1]['dur'] + 1.2
 N = int(total * FPS)
 if J.get('max_sec'): N = min(N, int(J['max_sec'] * FPS))

@@ -19,13 +19,14 @@ import { loadKeywords } from './keywords';
 import { brandForFrame, type FrameBrand } from './brand';
 import { remotePull, remotePush, remoteRunLog } from './remote';
 import { syncAds, adBandDataUri, AD_BAND } from './ads';
+import { richCaption, backfillRichCaptions } from './caption';
+import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
 /** v2 templates show the ad band through the sponsor strip slot (same 1080x170 band as v3). */
 const withAd = (st: WorkspaceSettings, ad: string | null): WorkspaceSettings => (ad ? { ...st, sponsorUrl: ad, sponsorH: AD_BAND.post.h } : st);
-import { richCaption, backfillRichCaptions } from './caption';
 
 const g = globalThis as any;
 g.__gnsRunning = g.__gnsRunning || new Set<number>();
-const noEmoji = (s: string) => (s || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').trim();
+const noEmoji = (s: string) => sanitizePosterText(s || '');
 
 /** Bump when the frame design changes: busts server-side and static (Pages) frame caches. */
 export const DESIGN = DEFAULT_DESIGN;
@@ -79,7 +80,7 @@ export async function frameDataForPost(p: any): Promise<FrameData & { points?: s
   const kh = fl.kh === p.headline && fl.hook ? { kicker: fl.kicker || '', hook: fl.hook } : {}; // AI kicker/hook only while the headline is unedited
   return {
     ...kh,
-    headline: noEmoji(p.headline), summary: noEmoji(p.summary), keywords: JSON.parse(p.keywords || '[]').map(noEmoji),
+    headline: sanitizeHeadline(p.headline), summary: noEmoji(p.summary), keywords: JSON.parse(p.keywords || '[]').map(noEmoji),
     category: p.category || 'Gujarat', focus: p.focus, publishedAt: p.published_at, image: p.image_src === 'card' ? null : await loadImageDataUri(p.image_url),
     lang: p.lang, rajkot: RAJKOT_RE.test(`${p.title} ${p.headline}`), reporter: p.reporter || '',
     rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : yardRates(p),
@@ -208,12 +209,12 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   const tagsJson = JSON.stringify(rich ? rich.parts.hashtags : s.hashtags);
   if (existing) {
     d.prepare(`UPDATE posts SET headline=?, summary=?, caption=?, keywords=?, hashtags=?, category=?, focus=?, score=?, lang=?, summarizer=?, model=?, template=?, flags=?, rev=rev+1, updated_at=? WHERE id=?`)
-      .run(s.headline, s.summary, caption, JSON.stringify(s.keywords), tagsJson, s.category, it.focus, s.score, lang, s.summarizer, s.model || null, tpl, flagsOut, now, existing.id);
+      .run(sanitizeHeadline(s.headline), sanitizePosterText(s.summary), caption, JSON.stringify(s.keywords), tagsJson, s.category, it.focus, s.score, lang, s.summarizer, s.model || null, tpl, flagsOut, now, existing.id);
     postId = existing.id;
   } else {
     const r = d.prepare(`INSERT INTO posts (ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus, score, lang, template, status, summarizer, model, created_at, updated_at, flags, reporter)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(wsId, itemId, s.headline, s.summary, caption, JSON.stringify(s.keywords), tagsJson, s.category, it.focus, s.score, lang, tpl, status, s.summarizer, s.model || null, now, now, flags, ws.settings.reporterDefault || '');
+      .run(wsId, itemId, sanitizeHeadline(s.headline), sanitizePosterText(s.summary), caption, JSON.stringify(s.keywords), tagsJson, s.category, it.focus, s.score, lang, tpl, status, s.summarizer, s.model || null, now, now, flags, ws.settings.reporterDefault || '');
     postId = Number(r.lastInsertRowid);
   }
   d.prepare('UPDATE items SET processed=1 WHERE id=?').run(itemId);

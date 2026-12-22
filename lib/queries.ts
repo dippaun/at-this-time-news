@@ -1,6 +1,7 @@
 import { db } from './db';
 import { sectionOf } from './kalavad';
 import { loadKeywords, keywordByKey, mentions, isNoise, type Keyword } from './keywords';
+import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
 
 export type PostRow = {
   id: number; ws_id: number; item_id: number; headline: string; summary: string; caption: string; keywords: string; hashtags: string;
@@ -141,7 +142,7 @@ export function kalavadStories(wsId: number, limit = 200): KStory[] {
     let media = { images: [] as string[], videos: [] as string[] };
     try { const m = JSON.parse(r.media || '{}'); media = { images: m.images || [], videos: m.videos || [] }; } catch { /* none */ }
     const sec = sectionOf(`${r.title} ${r.summary}`);
-    return { ...r, media, section: sec.section, villages: sec.villages, kplace: r.kplace || '', img_src: r.image_src || '', yt: r.link.match(YT)?.[1] || (media.videos.map((v) => v.match(YT)?.[1]).find(Boolean) as string) || '' } as KStory;
+    return { ...r, title: sanitizeHeadline(r.title), summary: sanitizePosterText(r.summary), media, section: sec.section, villages: sec.villages, kplace: r.kplace || '', img_src: r.image_src || '', yt: r.link.match(YT)?.[1] || (media.videos.map((v) => v.match(YT)?.[1]).find(Boolean) as string) || '' } as KStory;
   });
 }
 

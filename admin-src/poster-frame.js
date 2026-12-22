@@ -7,6 +7,7 @@
 import satori, { init } from 'satori/standalone';
 import { badge, background, FONT_FILES } from '../lib/mandi-layout.mjs';
 import { splitHeadline } from '../lib/headline.ts';   // same kicker/hook split as the server poster
+import { sanitizeHeadline, sanitizePosterText, truncatePosterText } from '../lib/gujarati-text.mjs';
 
 const BASE = new URL('.', import.meta.url).href;
 const LATIN = 'Noto Sans, Baloo Bhai 2';
@@ -118,8 +119,7 @@ const svgImg = async (tree, w, h) => { const svg = await satori(tree, { width: w
 /** The whole 4:5 poster from the post's headline: crimson background, yellow kicker + white hook, white photo frame holding the photo, KALAVAD badge, handle, swipe pill. */
 export async function composePoster({ photo, headline, location, brand, seedKey }) {
   await boot();
-  // the subsetted admin fonts have no ellipsis glyph
-  const { kicker, hook } = splitHeadline(String(headline || '').replace(/…/g, '...'));
+  const { kicker, hook } = splitHeadline(sanitizeHeadline(headline));
   const plan = await planHeader(kicker, hook, W - 104, 366);
   const hdrTop = 30, hdrH = Math.min(366, Math.max(270, Math.ceil(plan.height))), fy = hdrTop + hdrH + 50, fh = H - 20 - fy, g = { fx: FX, fy, fw: W - 2 * FX, fh };
   const top = hdrTop + Math.max(0, (hdrH - plan.height) / 2), iw = g.fw - 2 * BORDER, ih = fh - 2 * BORDER;
@@ -170,7 +170,7 @@ export async function composeAtm({ photo, headline, location, publishedAt, bandU
   const [logo, cta, band] = await Promise.all([urlToData(BRAND + 'atm-logo.png'), urlToData(BRAND + 'cta-strip.png'), bandUrl ? urlToData(bandUrl) : null]);
   const [bw, bh] = band ? await imgSize(band) : [0, 0];
   if (!photo) photo = await brandSlate(location);
-  const tree = atmPostTree({ photo: photoData(photo), headline: String(headline || '').trim(), location: location || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
+  const tree = atmPostTree({ photo: photoData(photo), headline: sanitizeHeadline(headline), location: sanitizePosterText(location) || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
     band, bandH: band ? bandHeight(bw, bh) : 0, handle: handle || '@at_this_time_kalavad' });
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   c.getContext('2d').drawImage(await svgImg(tree, W, H), 0, 0, W, H);
@@ -180,14 +180,14 @@ export async function composeAtm({ photo, headline, location, publishedAt, bandU
 
 // ---------------------------------------------------------------- Dynamic slides (admin cards + editor): Slide 2 = detail card, same layout as lib/render-v3.tsx renderDetailV3
 import { atmDetailTree } from '../lib/atm-layout.mjs';
-const cleanPt = (x) => String(x || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').replace(/^[\s•\-–*✅▪️◾●]+/, '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim();
+const cleanPt = (x) => sanitizePosterText(String(x || '').replace(/^[\s•\-*✅▪️◾●]+/, '').replace(/#\S+/g, ''));
 /** The same key points the pipeline prints on the detail card (lib/render-v3.tsx detailPoints). */
 export function detailPoints(d) {
   const sentences = (t) => String(t || '').split(/(?<=[.!?।])\s+|\n+/).map(cleanPt).filter((x) => x.length > 6);
   const pts = (d.points || []).map(cleanPt).filter((x) => x.length > 6);
   const key = (x) => x.replace(/[^\u0A80-\u0AFF\w]/g, '').slice(0, 24);
   for (const x of [...sentences(d.summary), ...String(d.body || '').split(/\n+/).flatMap(sentences)]) { if (pts.length >= 4) break; if (!pts.some((p) => key(p) === key(x))) pts.push(x); }
-  return pts.slice(0, 5).map((x) => (x.length > 150 ? x.slice(0, 147).replace(/\s+\S*$/, '') + '…' : x));
+  return pts.slice(0, 5).map((x) => (x.length > 150 ? truncatePosterText(x, 150) : x));
 }
 export async function composeAtmDetail({ headline, summary, body, keywords, tag, location, publishedAt, bandUrl, handle }) {
   await boot();
@@ -195,7 +195,7 @@ export async function composeAtmDetail({ headline, summary, body, keywords, tag,
   const [bw, bh] = band ? await imgSize(band) : [0, 0];
   const pts = detailPoints({ summary, body });
   const chips = [...new Set([tag, ...(keywords || [])].map((x) => String(x || '').replace(/^#/, '').trim()).filter((x) => x && x.length <= 18 && /[\u0A80-\u0AFF]/.test(x)))].slice(0, pts.length <= 3 ? 4 : 0);
-  const tree = atmDetailTree({ headline: String(headline || '').trim(), points: pts, chips, location: location || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
+  const tree = atmDetailTree({ headline: sanitizeHeadline(headline), points: pts, chips, location: sanitizePosterText(location) || 'કાલાવડ', date: atmDate(publishedAt), logo, cta,
     band, bandH: band ? bandHeight(bw, bh) : 0, handle: handle || '@at_this_time_kalavad' });
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   c.getContext('2d').drawImage(await svgImg(tree, W, H), 0, 0, W, H);

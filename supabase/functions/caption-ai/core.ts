@@ -24,7 +24,12 @@ const GU_DIGITS = '૦૧૨૩૪૫૬૭૮૯';
 export const asciiDigits = (s: string) => String(s || '').replace(/[૦-૯]/g, (d) => String(GU_DIGITS.indexOf(d)));
 export const len = (s: string) => [...s].length;
 const OTHER_INDIC = /[\u0600-\u06FF\u0900-\u0A7F\u0B00-\u0DFF]/; // Devanagari, Gurmukhi, Odia, Tamil, Telugu, Kannada, Malayalam, Sinhala (not Gujarati U+0A80-0AFF)
-const oneLine = (s: string) => String(s || '').replace(/\s+/g, ' ').trim();
+const oneLine = (s: string) => String(s || '')
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFD\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
+  .replace(/[\u00A0\u2000-\u200A\u202F\u3000]/g, ' ')
+  .replace(/\u2026/g, '...').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
+  .replace(/[\u2013\u2014]/g, '-').replace(/[\u0964\u0965]/g, '.')
+  .replace(/\s+/g, ' ').trim();
 const stripMd = (s: string) => oneLine(String(s || '').replace(/[*_`#>]+/g, (m) => (m.includes('#') ? '#' : '')).replace(/^[-•\u2022\s]+/, ''));
 
 function numbersIn(s: string): string[] {

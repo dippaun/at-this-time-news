@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { execFileSync } from 'child_process';
 import { renderPosterTemplate, renderPosterDetail } from '../lib/poster-template.mjs';
 import { atmDate } from '../lib/atm-layout.mjs';
+import { sanitizeHeadline, sanitizePosterText } from '../lib/gujarati-text.mjs';
 
 export const ATUR_BRIDGE_URL =
   process.env.ATUR_BRIDGE_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/atur-bridge';
@@ -65,6 +66,9 @@ export async function renderAndUploadPosters({
   dryRun = false,
 }) {
   const dateLabel = atmDate(publishedAt || Date.now());
+  headline = sanitizeHeadline(headline);
+  summary = sanitizePosterText(summary);
+  location = sanitizePosterText(location) || 'કાલાવડ';
   const s1 = await renderPosterTemplate({
     headline,
     location,
@@ -127,7 +131,7 @@ export function stripPublisherSuffix(title) {
 }
 
 export function sanitizePublicGujarati(text) {
-  return String(text || '')
+  return sanitizePosterText(String(text || '')
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
@@ -137,7 +141,7 @@ export function sanitizePublicGujarati(text) {
     .replace(/@[A-Za-z0-9_.-]+/g, '')
     .replace(/\b(Divya Bhaskar|Sandesh|Gujarat Samachar|TV9 Gujarati|ABP Asmita|VTV Gujarati|Zee 24 Kalak|GSTV|News18 Gujarati|BBC News Gujarati|Akila|Nobat|Aajkaal|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|ટીવી9|એબીપી અસ્મિતા|ઝી 24 કલાક)\b/gi, '')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim());
 }
 
 /** Store a resolved photo (article / stock bytes) in the public, CORS-enabled 'post-media' bucket so the Kalavad Admin

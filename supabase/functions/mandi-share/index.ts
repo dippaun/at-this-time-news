@@ -4,6 +4,7 @@
 // Publishing to Instagram stays stubbed (status 'draft' -> approve in the queue as usual).
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import postgres from 'npm:postgres@3.4.5';
+import { sanitizeHeadline, sanitizePosterText } from '../_shared/gujarati-text.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -62,8 +63,8 @@ Deno.serve(async (req) => {
 
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     const [y, m, d] = date.split('-').map(Number);
-    const headline = (date === today ? 'આજના બજાર ભાવ – ' : 'બજાર ભાવ – ') + yard + ' યાર્ડ';
-    const summary = yard + ' યાર્ડના ' + d + ' ' + MONTHS[m - 1] + ' ' + y + ' ના ભાવ: ' + snap.slice(0, 4).map((s) => s.name + ' ₹' + Math.round(s.min) + '–₹' + Math.round(s.max)).join(', ') + '.';
+    const headline = sanitizeHeadline((date === today ? 'આજના બજાર ભાવ – ' : 'બજાર ભાવ – ') + yard + ' યાર્ડ');
+    const summary = sanitizePosterText(yard + ' યાર્ડના ' + d + ' ' + MONTHS[m - 1] + ' ' + y + ' ના ભાવ: ' + snap.slice(0, 4).map((s) => s.name + ' ₹' + Math.round(s.min) + '–₹' + Math.round(s.max)).join(', ') + '.');
     const img = (p: string) => admin.storage.from('post-media').getPublicUrl(p).data.publicUrl;
     const frame = kinds.includes('post') ? img(postPath) : img(storyPath);
     const reelFrame = kinds.includes('story') ? img(storyPath) : null;

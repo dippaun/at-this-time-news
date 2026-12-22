@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { kvGet, kvSet, log } from './db';
 import { acceptKickerHook, splitHeadline } from './headline';
+import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
 
 export type Provider = 'gemini' | 'claude' | 'extractive';
 export type Summary = {
@@ -99,16 +100,16 @@ Return ONLY a JSON object with keys:
 function toSummary(o: any, it: In, provider: Provider, model: string): Summary {
   const tags = (o.hashtags || []).map((h: string) => (String(h).startsWith('#') ? h : `#${h}`).replace(/\s+/g, '')).slice(0, 8);
   if (!o.headline || !o.summary) throw new Error('AI JSON missing headline/summary');
-  const kh = acceptKickerHook(o.kicker, o.hook, String(o.headline)) || splitHeadline(String(o.headline));
+  const kh = acceptKickerHook(o.kicker, o.hook, sanitizeHeadline(o.headline)) || splitHeadline(sanitizeHeadline(o.headline));
   return {
-    headline: String(o.headline).trim(),
-    kicker: kh.kicker, hook: kh.hook,
-    summary: String(o.summary).trim(),
+    headline: sanitizeHeadline(o.headline),
+    kicker: sanitizeHeadline(kh.kicker), hook: sanitizeHeadline(kh.hook),
+    summary: sanitizePosterText(o.summary),
     keywords: (o.keywords || []).map(String).slice(0, 8),
     hashtags: tags,
     category: CATEGORIES.includes(o.category) ? o.category : it.category,
     score: Math.max(1, Math.min(10, Math.round(Number(o.score) || 5))),
-    caption: String(o.caption || '').trim(),
+    caption: sanitizePosterText(o.caption || ''),
     person: !!o.person,
     yard: cleanYard(o.yard),
     imagePrompt: String(o.image_prompt || '').replace(/\s+/g, ' ').trim().slice(0, 300),
@@ -262,9 +263,9 @@ export function scrubSource(sm: Summary, publisher: string): Summary {
   const isSource = (t: string) => flat.some((n) => t.replace(/[#\s]/g, '').toLowerCase().includes(n));
   return {
     ...sm,
-    headline: clean(sm.headline), summary: clean(sm.summary), caption: clean(sm.caption),
-    ...(sm.kicker !== undefined || sm.hook !== undefined ? { kicker: clean(sm.kicker || ''), hook: clean(sm.hook || '') } : {}),
-    keywords: sm.keywords.filter((k) => !isSource(k)).map(clean).filter(Boolean),
+    headline: sanitizeHeadline(clean(sm.headline)), summary: sanitizePosterText(clean(sm.summary)), caption: sanitizePosterText(clean(sm.caption)),
+    ...(sm.kicker !== undefined || sm.hook !== undefined ? { kicker: sanitizeHeadline(clean(sm.kicker || '')), hook: sanitizeHeadline(clean(sm.hook || '')) } : {}),
+    keywords: sm.keywords.filter((k) => !isSource(k)).map(clean).map(sanitizePosterText).filter(Boolean),
     hashtags: sm.hashtags.filter((h) => !isSource(h)),
   };
 }

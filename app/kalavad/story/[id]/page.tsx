@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { buttonClass } from '@/components/ui/button';
 import { imgSrc, frameUrl } from '@/lib/site';
 import { postWithItem, slidesForPost } from '@/lib/pipeline';
+import { sanitizeHeadline, sanitizePosterText } from '@/lib/gujarati-text';
 
 export const dynamic = 'force-dynamic';
 type P = { params: Promise<{ id: string }> };
@@ -20,12 +21,13 @@ const YT = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{1
 
 export async function generateMetadata({ params }: P): Promise<Metadata> {
   const s = storyById(Number((await params).id));
-  return s ? { title: `${s.title} · કાલાવડ`, description: s.summary.slice(0, 160), openGraph: { images: s.image_url ? [imgSrc(s.image_url)!] : [] } } : {};
+  return s ? { title: `${sanitizeHeadline(s.title)} · કાલાવડ`, description: sanitizePosterText(s.summary).slice(0, 160), openGraph: { images: s.image_url ? [imgSrc(s.image_url)!] : [] } } : {};
 }
 
 export default async function KalavadStory({ params }: P) {
-  const s = storyById(Number((await params).id));
-  if (!s || s.tag !== 'kalavad') notFound();
+  const raw = storyById(Number((await params).id));
+  if (!raw || raw.tag !== 'kalavad') notFound();
+  const s = { ...raw, title: sanitizeHeadline(raw.title), summary: sanitizePosterText(raw.summary) };
   const m = storyMedia(s.id);
   const sec = sectionOf(`${s.title} ${s.summary}`);
   const slides = s.post_id ? slidesForPost(postWithItem(s.post_id)) : 1;

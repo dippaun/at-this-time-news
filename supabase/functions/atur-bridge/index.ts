@@ -4,6 +4,7 @@
 // Secrets are never logged or returned.
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import postgres from 'npm:postgres@3.4.5';
+import { sanitizeHeadline, sanitizePosterText } from '../_shared/gujarati-text.ts';
 
 const SUPA_URL = (Deno.env.get('SUPABASE_URL') || 'https://ieuvqiuzqyqfiiayafqo.supabase.co').replace(/\/+$/, '');
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -136,9 +137,9 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
           tag, place, kalavad, kscore, focus, category, via, public_url, synced_at, fetched_at
         ) values (
           ${storyId},
-          ${String(st.title).slice(0, 500)},
-          ${st.excerpt ? String(st.excerpt).slice(0, 1500) : null},
-          ${st.body ? String(st.body).slice(0, 8000) : null},
+          ${sanitizeHeadline(st.title).slice(0, 500)},
+          ${st.excerpt ? sanitizePosterText(st.excerpt).slice(0, 1500) : null},
+          ${st.body ? sanitizePosterText(st.body).slice(0, 8000) : null},
           ${st.link ? String(st.link).slice(0, 1000) : null},
           ${st.publisher ? String(st.publisher).slice(0, 200) : null},
           ${st.image_url ? String(st.image_url).slice(0, 1000) : null},
@@ -168,9 +169,9 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
         ) values (
           ${postId},
           ${storyId},
-          ${String(po.headline).slice(0, 400)},
-          ${po.summary ? String(po.summary).slice(0, 1500) : null},
-          ${po.caption ? String(po.caption).slice(0, 2200) : null},
+          ${sanitizeHeadline(po.headline).slice(0, 400)},
+          ${po.summary ? sanitizePosterText(po.summary).slice(0, 1500) : null},
+          ${po.caption ? sanitizePosterText(po.caption).slice(0, 2200) : null},
           ${tx.json(hashtags)},
           ${tx.json(keywords)},
           ${po.category ? String(po.category).slice(0, 60) : 'Local'},
@@ -206,9 +207,9 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
     const [existing] = await sql`select id, story_id, headline, summary, caption, frame_url, slides, rev from public.posts where id = ${postId} limit 1`;
     if (!existing) return json({ error: 'post not found' }, 404);
     const nowIso = new Date().toISOString();
-    const headline = body.headline != null ? String(body.headline).slice(0, 400) : existing.headline;
-    const summary = body.summary != null ? String(body.summary).slice(0, 1500) : existing.summary;
-    const caption = body.caption != null ? String(body.caption).slice(0, 2200) : existing.caption;
+    const headline = body.headline != null ? sanitizeHeadline(body.headline).slice(0, 400) : existing.headline;
+    const summary = body.summary != null ? sanitizePosterText(body.summary).slice(0, 1500) : existing.summary;
+    const caption = body.caption != null ? sanitizePosterText(body.caption).slice(0, 2200) : existing.caption;
     const frame_url = body.frame_url != null ? String(body.frame_url).slice(0, 1000) : existing.frame_url;
     const slides = Array.isArray(body.slides) ? body.slides : existing.slides;
     const nextRev = Number(existing.rev || 1) + 1;

@@ -1,9 +1,10 @@
 /** Kicker + hook split for the v3 (crimson) template.
  *  kicker = short yellow context line (about 60px), hook = the huge white payoff (about 110px). Pure functions, no deps.
  *  Used (a) to validate what the Gemini rewrite returns and (b) as the fallback when there is no AI rewrite. */
+import { sanitizeHeadline } from './gujarati-text';
 
 const FUNC = /^(છે|હતા|હતી|હતો|હતું|અને|માટે|સાથે|થી|ના|ની|નો|નું|માં|પર|એ|કે|તો|પણ|જ|પછી|બાદ|દ્વારા|થયા|થયો|થઈ|કરાયું|કરાઈ|કરાયો|કરાયા)$/;
-const clean = (s: string) => String(s || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').replace(/\s+/g, ' ').replace(/^[\s\-–—:|,.]+|[\s\-–—:|]+$/g, '').trim();
+const clean = (s: string) => sanitizeHeadline(s).replace(/^[\s\-:|,.]+|[\s\-:|]+$/g, '').trim();
 const len = (s: string) => [...s].length;
 
 export const KICKER_MAX = 60;  // characters (Gujarati code points incl. matras); longer kickers wrap to 2 lines
