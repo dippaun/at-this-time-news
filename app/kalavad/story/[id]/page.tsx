@@ -46,7 +46,6 @@ export default async function KalavadStory({ params }: P) {
           <div className="mb-4 flex flex-wrap items-center gap-2"><Badge className="gu border-transparent bg-brand-red text-white"><MapPin />{place}</Badge>{secLabel ? <Badge className="gu">{secLabel}</Badge> : null}{s.post_id ? <Badge tone="info" className="gu">AI સારાંશ</Badge> : null}{isVerified(s) ? <Verified /> : null}</div>
           <h1 className="gu text-balance text-3xl font-extrabold leading-[1.25] tracking-tight md:text-[44px]">{s.title}</h1>
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{s.publisher}</span><span className="opacity-40">•</span>
             <span className="inline-flex items-center gap-1"><Clock className="size-3.5" />{fmtTime(s.published_at)}</span><span className="opacity-40">•</span><span>{timeAgo(s.published_at)}</span>
             <div className="ml-auto"><ShareBar title={s.title} /></div>
           </div>
@@ -56,7 +55,7 @@ export default async function KalavadStory({ params }: P) {
           <div className="gu mt-8 space-y-5 text-[18px] leading-[1.85] text-foreground/90">{paras.map((p, i) => <p key={i} className={i === 0 ? 'text-[20px] font-medium text-foreground' : ''}>{p}</p>)}</div>
           {gallery.length ? <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">{gallery.map((u) => <SmartImage key={u} src={u} label="કાલાવડ" className="aspect-[4/3] w-full rounded-xl border" />)}</div> : null}
           <div className="mt-8 flex flex-col gap-4 rounded-3xl border bg-muted/40 p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div><div className="text-[12px] font-medium uppercase tracking-[0.12em] text-muted-foreground">મૂળ અહેવાલ · Original report</div><div className="font-semibold">{s.publisher}</div></div>
+            <div><div className="text-[12px] font-medium uppercase tracking-[0.12em] text-muted-foreground">મૂળ અહેવાલ · Original report</div></div>
             <a href={s.link} target="_blank" rel="noreferrer" className={buttonClass('secondary', 'md')}>સંપૂર્ણ સમાચાર વાંચો <ArrowUpRight /></a>
           </div>
         </article>

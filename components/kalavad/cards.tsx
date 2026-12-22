@@ -17,7 +17,6 @@ const placeOf = (s: KStory) => s.villages[0]?.gu || s.kplace || 'કાલાવ
 export function KMeta({ s, light }: { s: KStory; light?: boolean }) {
   return (
     <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]', light ? 'text-white/75' : 'text-muted-foreground')}>
-      <span className="font-medium">{s.publisher}</span><span className="opacity-50">•</span>
       <span className="inline-flex items-center gap-1"><Clock className="size-3" />{timeAgo(s.published_at)}</span>
     </div>
   );
