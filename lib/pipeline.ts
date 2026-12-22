@@ -77,7 +77,7 @@ export function ratesForPost(p: any): RateSet | null {
   return (y && latestRates(p.ws_id, y)) || latestRates(p.ws_id);
 }
 
-export async function frameDataForPost(p: any): Promise<FrameData & { points?: string[]; body?: string[] }> {
+export async function frameDataForPost(p: any): Promise<FrameData & { points?: string[]; body?: string[]; slide2?: unknown }> {
   const fl = JSON.parse(p.flags || '{}');
   const kh = fl.kh === p.headline && fl.hook ? { kicker: fl.kicker || '', hook: fl.hook } : {}; // AI kicker/hook only while the headline is unedited
   let media: any = {}; try { media = JSON.parse(p.media || '{}'); } catch { media = {}; }
@@ -94,6 +94,7 @@ export async function frameDataForPost(p: any): Promise<FrameData & { points?: s
     breaking: Date.now() - Number(p.published_at || 0) < 3 * 3600e3 && Number(p.score) >= 8,
     points: Array.isArray(fl.cap?.points) ? fl.cap.points.map((x: any) => noEmoji(String(x))) : [],
     body: Array.isArray(fl.cap?.body) ? fl.cap.body.map((x: any) => noEmoji(String(x))) : [],
+    slide2: fl.slide2 || null,
   };
 }
 /** Official rates for an agri post only when it is about a yard we really have rates for (carousel slide 3). */
@@ -230,7 +231,7 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   // A regeneration (e.g. the admin's "regenerate text") rewrites flags: keep the advertiser footer (flags.ad) of a placed post, otherwise the
   // re-rendered poster loses its promotion footer until the next ads sync (and stays without it if that sync does not run).
   let flagsOut = flags;
-  if (existing?.flags) { try { const prev = JSON.parse(existing.flags || '{}'); if (prev.ad || prev.adOff) flagsOut = JSON.stringify({ ...JSON.parse(flags), ...(prev.ad ? { ad: prev.ad } : {}), ...(prev.adOff ? { adOff: true } : {}) }); } catch { /* keep new flags */ } }
+  if (existing?.flags) { try { const prev = JSON.parse(existing.flags || '{}'); if (prev.ad || prev.adOff || prev.slide2) flagsOut = JSON.stringify({ ...JSON.parse(flags), ...(prev.ad ? { ad: prev.ad } : {}), ...(prev.adOff ? { adOff: true } : {}), ...(prev.slide2 ? { slide2: prev.slide2 } : {}) }); } catch { /* keep new flags */ } }
   const caption = rich ? rich.caption : brandCaption(ws.settings, s.headline, tpl, it, s.score, tpl === 'mandi' && s.yard ? `${s.yard} બજાર ભાવ` : '');
   const tagsJson = JSON.stringify(rich ? rich.parts.hashtags : s.hashtags);
   if (existing) {
