@@ -4,6 +4,7 @@ import { Resvg } from '@resvg/resvg-js';
 import fs from 'fs';
 import path from 'path';
 import type { WorkspaceSettings, RateSet } from './db';
+import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
 
 /**
  * AT THIS TIME MEDIA brand system ((Kalavad edition: AT THIS TIME | KALAVAD, @at_this_time_kalavad)).
@@ -52,7 +53,8 @@ export type FrameData = {
 export type DigestStory = { headline: string; summary: string; image: string | null; category: string };
 
 const SANS = 'Noto Sans Gujarati, Noto Sans';
-const SERIF = 'Noto Serif Gujarati, Noto Serif, Noto Sans Gujarati';
+const SERIF = 'Noto Serif Gujarati, Noto Serif, Noto Sans Gujarati, Noto Sans';
+const cleanFrame = (d: FrameData): FrameData => ({ ...d, headline: sanitizeHeadline(d.headline), summary: sanitizePosterText(d.summary), kicker: d.kicker ? sanitizeHeadline(d.kicker) : d.kicker, hook: d.hook ? sanitizeHeadline(d.hook) : d.hook, tag: d.tag ? sanitizePosterText(d.tag) : d.tag });
 const GU_DAYS = ['રવિવાર', 'સોમવાર', 'મંગળવાર', 'બુધવાર', 'ગુરુવાર', 'શુક્રવાર', 'શનિવાર'];
 export function istParts(ts: number) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', weekday: 'short' }).formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
@@ -467,23 +469,26 @@ function ImageCard({ s, d }: { s: WorkspaceSettings; d: FrameData }) {
   );
 }
 export async function renderImageCard(s: WorkspaceSettings, d: FrameData): Promise<Buffer> {
-  return toPng(<ImageCard s={s} d={d} />, 1280, 880);
+  return toPng(<ImageCard s={s} d={cleanFrame(d)} />, 1280, 880);
 }
 
 export async function renderFrame(tpl: string, s: WorkspaceSettings, d: FrameData): Promise<Buffer> {
+  d = cleanFrame(d);
   const el = tpl === 'mandi' && d.rates ? <RatesCard s={s} d={d} /> : tpl === 'story' ? <SummaryCard s={s} d={d} n={1} total={1} withPhoto /> : <Cover s={s} d={d} />;
   return toPng(el, W, H);
 }
 /** Carousel slide n (1 = cover with swipe hint, 2 = summary, 3 = APMC rates or key points + follow). */
 export async function renderSlide(n: number, s: WorkspaceSettings, d: FrameData): Promise<Buffer> {
+  d = cleanFrame(d);
   const total = slideCount(d);
   const el = n <= 1 ? <Cover s={s} d={d} hint={total > 1 ? 'સ્વાઇપ' : ''} /> : n === 2 ? <SummaryCard s={s} d={d} n={2} total={total} />
     : d.rates && d.rates.rows.length ? <RatesCard s={s} d={d} n={3} total={total} /> : <PointsCard s={s} d={d} n={3} total={total} />;
   return toPng(el, W, H);
 }
 export async function renderReelFrame(s: WorkspaceSettings, d: FrameData, transparentBand = false): Promise<Buffer> {
-  return toPng(<Cover s={s} d={d} h={RH} reel transparent={transparentBand} />, W, RH);
+  return toPng(<Cover s={s} d={cleanFrame(d)} h={RH} reel transparent={transparentBand} />, W, RH);
 }
 export async function renderEpaper(s: WorkspaceSettings, stories: DigestStory[], ts: number): Promise<Buffer> {
+  stories = stories.map((x) => ({ ...x, headline: sanitizeHeadline(x.headline), summary: sanitizePosterText(x.summary) }));
   return toPng(<Epaper s={s} stories={stories} ts={ts} />, W, H);
 }

@@ -4,7 +4,12 @@ voice audio, sentence timings, headline, ticker, location, out path.
 """
 import json,sys,os,subprocess,math,cv2,numpy as np
 from PIL import Image,ImageDraw,ImageFont,ImageFilter
+from gujarati_text import sanitize_headline, sanitize_poster_text
 J=json.load(open(sys.argv[1],encoding='utf8'))
+J['headline']=sanitize_headline(J.get('headline'))
+J['location']=sanitize_poster_text(J.get('location') or 'કાલાવડ')
+J['ticker']=[sanitize_headline(t) for t in (J.get('ticker') or [])]
+if J.get('chip'): J['chip']=sanitize_poster_text(J.get('chip'))
 W,H,FPS=1080,1920,30
 FONT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','public','fonts','BalooBhai2-')   # has Gujarati digits (Hind Vadodara renders them as tofu boxes)
 LAT=FONT.replace('BalooBhai2-','NotoSans-Black.ttf')

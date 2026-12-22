@@ -7,12 +7,15 @@
  *        b) Claude Haiku (claude-haiku-4-5-20251001) when ANTHROPIC_API_KEY is set,
  *        c) FREE Google Translate endpoint (no key): translate.googleapis.com translate_a/t (dict-chrome-ex),
  *           then clients5.google.com, then translate_a/single (client=gtx).
- *   2. Clean the English into visual stock queries: strip Gujarat / local place names (Kalavad, Jamnagar, Rajkot, ...),
+ *   2. Clean the English into visual stock queries: strip specific local place names (Kalavad, Jamnagar, Rajkot, ...),
  *      news filler (new, trending, song, today, ...) and stop words, keep concrete visual nouns, and expand a few
- *      common topics (bridal makeup -> "Indian bridal makeup", rain -> "rain farm field", mela -> "fair stalls").
- *   The resulting queries never contain a bare city name, so stock search cannot return a random city aerial / map photo.
+ *      common topics (bridal makeup -> "Indian bridal makeup", rain -> "rain farm field", heat -> "Indian weather heat sun").
+ *      EVERY query is then anchored to rural Gujarat / India. Generic "temperature" / "thermometer" is rewritten so
+ *      stock search cannot return a US Fahrenheit photo. Bare city names stay out, so search cannot return a random aerial.
  * Never calls any image model. Never logs keys.
  */
+
+import { indiaAnchorQueries } from './india-photo';
 
 export type TranslateVia = 'gemini' | 'claude' | 'google-translate' | 'passthrough' | 'none';
 export type VisualQueryResult = { english: string; via: TranslateVia; queries: string[]; geo: boolean };
@@ -29,7 +32,9 @@ async function getJson(url: string, ms: number, init: RequestInit = {}): Promise
 
 const KEYWORD_ASK = (text: string) =>
   'Translate this Gujarati news headline to English, then give 3-5 concrete English visual subject keywords for a stock photo that matches the story (objects, people types, events, scenes). '
-  + 'No city / place names, no names of people, no news filler words. Return JSON {"english": string, "keywords": string[]}.\n\n' + text;
+  + 'ALWAYS include Indian / rural Gujarat context such as "rural India", "Gujarat village", "Indian farmer", "India agriculture". '
+  + 'NEVER use generic "temperature" or "thermometer" (those return US Fahrenheit stock photos); for heat or weather use "Indian weather heat sun" or "Gujarat village summer". '
+  + 'No specific city / village names, no names of people, no news filler words. Return JSON {"english": string, "keywords": string[]}.\n\n' + text;
 
 function parseKw(t: string): { english: string; keywords: string[] } | null {
   try {
@@ -84,9 +89,9 @@ export async function googleTranslateGuEn(text: string): Promise<string | null> 
 }
 
 // ---------- cleaning ----------
-const PLACES = new Set(('kalavad kalavd kalawad jamnagar rajkot gujarat gujarati saurashtra jasdan taluka taluko district village villages panthak '
+const PLACES = new Set(('kalavad kalavd kalawad jamnagar rajkot jasdan taluka taluko district panthak '
   + 'ahmedabad surat vadodara bhavnagar junagadh morbi gondal dwarka kutch bhuj porbandar amreli botad gir somnath gandhinagar mehsana patan banaskantha sabarkantha '
-  + 'navsari valsad bharuch nadiad anand kheda dahod panchmahal mahisagar aravalli tapi dang india state city town').split(' '));
+  + 'navsari valsad bharuch nadiad anand kheda dahod panchmahal mahisagar aravalli tapi dang state city town').split(' '));
 const FILLER = new Set(('a an the of in on at by for with and or to from is are was were be been being this that these those its their his her it as into over under after before '
   + 'new news trending breaking today yesterday tomorrow update updates video videos viral song songs report reports amid says say said will would shall can may might '
   + 'begins begin began start starts started launch launched held about more than up out not no so also just now again still very big major '
@@ -96,15 +101,18 @@ const FILLER = new Set(('a an the of in on at by for with and or to from is are 
 
 const TOPIC_EXPANSIONS: [RegExp, string[]][] = [
   [/\bbridal\b.*\bmake ?up\b|\bmake ?up\b.*\bbridal\b|\bbride\b|\bbridal\b/i, ['Indian bridal makeup', 'bridal makeup bride', 'Indian bride']],
-  [/\bmake ?up\b/i, ['makeup artist']],
-  [/\bwedding\b|\bmarriage\b/i, ['Indian wedding']],
-  [/\brain\b|\bshowers?\b|\bmonsoon\b/i, ['rain farm field', 'rain clouds village', 'monsoon rain']],
-  [/\bmela\b|\bfair\b|\bexhibition\b/i, ['fair stalls handicraft', 'handicraft fair India', 'craft stalls market']],
+  [/\bmake ?up\b/i, ['Indian makeup artist']],
+  [/\bwedding\b|\bmarriage\b/i, ['Indian wedding Gujarat']],
+  [/\b(temperature|thermometer|heatwave|heat wave|scorching)\b/i, ['Indian weather heat sun', 'Gujarat village summer heat', 'rural India hot sun dry field']],
+  [/\b(hot|heat|garmi)\b/i, ['Indian weather heat sun', 'Gujarat village summer heat']],
+  [/\b(cold|winter|chilly|thand)\b/i, ['Gujarat village winter morning fog', 'rural India winter field']],
+  [/\brain\b|\bshowers?\b|\bmonsoon\b/i, ['rain farm field Gujarat', 'rain clouds Indian village', 'monsoon rain rural India']],
+  [/\bmela\b|\bfair\b|\bexhibition\b/i, ['fair stalls handicraft India', 'handicraft fair India', 'craft stalls market Gujarat']],
   [/\bswadeshi\b/i, ['handicraft stalls India']],
   [/\bgarba\b/i, ['garba dance Gujarat']],
 ];
 
-export const GEO_TOPIC = /\b(weather|rain|showers?|monsoon|flood|flooding|cyclone|storm|aerial|city|lake|dam|river|coast|beach|map)\b/i;
+export const GEO_TOPIC = /\b(flood|flooding|cyclone|aerial|city|lake|dam|river|coast|beach|map)\b/i;
 
 /** English text -> ordered stock-search queries without place names or news filler. */
 export function visualQueriesFromEnglish(english: string): { queries: string[]; geo: boolean } {
@@ -113,12 +121,12 @@ export function visualQueriesFromEnglish(english: string): { queries: string[]; 
   const uniq = [...new Set(words.filter((w) => w.length > 2 && !PLACES.has(w) && !FILLER.has(w)))];
   const cleaned = uniq.join(' ');
   const expansions = TOPIC_EXPANSIONS.filter(([re]) => re.test(cleaned)).flatMap(([, qs]) => qs);
-  const queries = [...new Set([
+  const queries = indiaAnchorQueries([...new Set([
     ...expansions,
     cleaned,
     uniq.slice(0, 3).join(' '),
     uniq.slice(0, 2).join(' '),
-  ].map((q) => q.trim()).filter((q) => q.length > 2))];
+  ].map((q) => q.trim()).filter((q) => q.length > 2))]);
   return { queries, geo: GEO_TOPIC.test(cleaned + ' ' + expansions.join(' ')) };
 }
 

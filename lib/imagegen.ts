@@ -19,13 +19,11 @@ import { throttleGemini, GEMINI_DEFAULT, resetBackoffsOnKeyChange } from './summ
 import { legacyGeminiImages } from './poster-mode';
 import { stockPhoto, stockPhotoQueries, fluxPhoto } from './poster-photo';
 import { englishVisualQueries, visualQueriesFromEnglish } from './photo-translate';
+import { indiaAiPrompt } from './india-photo';
 
 const g = globalThis as any;
 // Gemini Paid Tier 1: gemini-3.1-flash-image (fast + crisp) first, gemini-3-pro-image fallback.
 const GEMINI_IMAGE_MODELS = (process.env.GEMINI_IMAGE_MODELS || 'gemini-3.1-flash-image,gemini-3-pro-image').split(',').map((s) => s.trim()).filter(Boolean);
-const STYLE_SHORT = 'Real documentary news photograph, Canon EOS R5 35mm, natural daylight, authentic Saurashtra Gujarat village, muted true-to-life colours, film grain, candid. People only from behind or far away. No text, no signs, no logos. Not illustration, not 3D render, not CGI.';
-const STYLE = 'Real photograph, not an illustration: documentary photojournalism shot on a Canon EOS R5 with a 35mm lens, natural daylight, authentic Gujarat Saurashtra village / small-town setting, true-to-life muted colours, realistic textures, slight film grain, candid composition. Ordinary Indian villagers only seen from behind or far away, faces not visible. Absolutely no text, letters, signage, number plates, logos or watermarks. Not a cartoon, not a painting, not 3D render, not CGI, not stock-photo glossy, no fantasy lighting.';
-
 const FALLBACK_SCENES: Record<string, string> = {
   agri: 'Wide shot of a farm field in Saurashtra, Gujarat with crops and a farmer seen from behind',
   industry: 'Interior of a busy factory floor in a Gujarat industrial estate with machines and workers seen from a distance',
@@ -101,7 +99,7 @@ async function geminiImage(prompt: string): Promise<Buffer | null> {
       await throttleGemini();
       const r = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, 60000, {
         method: 'POST', headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${prompt}. ${STYLE} Landscape 16:10.` }] }], generationConfig: { responseModalities: ['IMAGE'] } }),
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${indiaAiPrompt(prompt)} Landscape 16:10.` }] }], generationConfig: { responseModalities: ['IMAGE'] } }),
       });
       if (!r.ok) { kvSet('gemini_image_last_error', `${model}: HTTP ${r.status}`); continue; }
       const j: any = await r.json();
@@ -115,7 +113,7 @@ async function geminiImage(prompt: string): Promise<Buffer | null> {
 }
 
 async function pollinations(prompt: string, seed: number): Promise<Buffer | null> {
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(`${prompt.slice(0, 260)}. ${STYLE_SHORT}`)}?width=1152&height=1024&nologo=true&model=flux&seed=${seed}`;
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(indiaAiPrompt(prompt, true).slice(0, 700))}?width=1152&height=1024&nologo=true&model=flux&seed=${seed}`;
   for (let attempt = 0; attempt < 3; attempt++) {
     await gap(attempt ? 12000 : 5000, 'poll');
     try {
@@ -146,7 +144,7 @@ export async function generateImage(itemId: number, prompt: string, title = '', 
   if (!legacyGeminiImages()) {
     // POSTER_MODE=template (default): free royalty-free photo for the prompt's keywords, then optional low-cost FLUX (only if configured).
     // Deep's rule: translate the Gujarati story to English first, then search stock with cleaned visual keywords
-    // (place names like Kalavad / Jamnagar / Rajkot and news filler stripped) so a city aerial never stands in for the story.
+    // ALWAYS anchored to rural Gujarat / India. Western / Fahrenheit stock is rejected; Flux fallback is an Indian photo.
     const story = `${title || ''} ${opts.text || ''}`.trim();
     const tq = /[\u0A80-\u0AFF]/.test(story) ? await englishVisualQueries(title || opts.text || '', opts.text && title ? opts.text : '').catch(() => null) : null;
     const pq = visualQueriesFromEnglish(prompt);
@@ -199,7 +197,7 @@ export async function batchPrompts(items: { id: number; title: string; focus: st
     const list = items.map((x) => `${x.id}: ${x.title}${x.text ? ` — ${x.text.replace(/\s+/g, ' ').slice(0, 380)}` : ''}`).join('\n');
     const r = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_DEFAULT)}:generateContent`, 30000, {
       method: 'POST', headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `For each Gujarat news headline below (id: headline), write ONE English sentence (max 30 words) describing a realistic, news-appropriate photograph that shows the SPECIFIC subject of THAT story (the exact crop, product, vehicle, building, place or event named), never a generic street or field scene, in Gujarat, India. No text, signs, logos or identifiable faces (people only from behind or far away). Return a JSON array of {"id": number, "prompt": string}.\n\n${list}` }] }],
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `For each Gujarat news headline below (id: headline), write ONE English sentence (max 30 words) describing a photorealistic news photograph of the SPECIFIC subject of THAT story (the exact crop, product, vehicle, building, place or event named), set in authentic rural Gujarat / Saurashtra, India: Indian village streets, Indian farmers or villagers, Gujarat farmland, Indian vehicles, Indian government offices schools hospitals or temples, Saurashtra dryland cotton or groundnut fields, Indian monsoon summer or winter sunlight. Never a generic street or field scene. Forbidden: Western US or European architecture, American suburbs, Western police cars or ambulances, US road signs, English billboards, Fahrenheit, thermometers, or any temperature display. No text, signs, logos, watermarks or identifiable faces (people only from behind or far away). Return a JSON array of {"id": number, "prompt": string}.\n\n${list}` }] }],
         generationConfig: { responseMimeType: 'application/json', temperature: 0.4, maxOutputTokens: 2500 } }),
     });
     if (!r.ok) return out;

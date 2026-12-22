@@ -26,9 +26,9 @@ const T = {
     approve: 'મંજૂર · પોસ્ટ માટે તૈયાર', reject: 'નામંજૂર', toDraft: 'ડ્રાફ્ટમાં પાછું', save: 'સેવ', edit: 'એડિટ', markPublished: 'પ્રકાશિત માર્ક',
     aiTitle: 'AI લખો', aiGen: '✨ વિગતવાર પોસ્ટ બનાવો', aiTyping: 'AI લખી રહ્યું છે…', aiSkip: 'ક્લિક કરો: તરત પૂરું',
     mTitle: 'ફોટો / વીડિયો', mUpload: 'ફોટો/વીડિયો બદલો', mRemake: 'AI થી ફોટો ફરી બનાવો', mOrig: 'મૂળ ફોટો પાછો', mUse: 'આ ફોટો વાપરો', mKeep: 'જૂનો રાખો', mAgain: 'બીજો બનાવો',
-    mStep1: 'સમાચારની વિગતો વાંચી રહ્યું છે…', mStep2: 'સમાચાર મુજબ દ્રશ્ય નક્કી કરી રહ્યું છે…', mStep3: 'વાસ્તવિક ફોટો બનાવી રહ્યું છે…', mStep4: 'લગભગ તૈયાર…',
+    mStep1: 'સમાચારની વિગતો વાંચી રહ્યું છે…', mStep2: 'ગ્રામીણ ગુજરાતનું દ્રશ્ય નક્કી કરી રહ્યું છે…', mStep3: 'વાસ્તવિક ભારતીય ફોટો બનાવી રહ્યું છે…', mStep4: 'લગભગ તૈયાર…',
     mPending: 'નવો ફોટો લાગુ થઈ રહ્યો છે · ફ્રેમ ~5–10 મિનિટમાં', mApplied: 'તમારો પસંદ કરેલો ફોટો આ પોસ્ટ પર છે', mBad: 'ફોટો ઓછામાં ઓછો 400×240 હોવો જોઈએ (બહુ લાંબી પટ્ટી નહીં)', mBig: 'ફાઇલ ખૂબ મોટી (મહત્તમ 50MB)', mType: 'માત્ર JPG/PNG/WebP ફોટો અથવા MP4/MOV/WebM વીડિયો',
-    mUploading: 'અપલોડ થઈ રહ્યું છે…', mReverted: 'મૂળ ફોટો પાછો લાવ્યો', mSaved: 'સેવ થયું · પાઇપલાઇન ફ્રેમ અને રીલ ફરી બનાવશે', mPreview: 'AI ફોટો પ્રિવ્યૂ', mHint: 'પોસ્ટ સ્લાઇડ 1, રીલ અને ભવિષ્યની રીલમાં વપરાશે', slidesLegend: '① ફોટો પોસ્ટર · ② વિગતવાર સમાચાર', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
+    mUploading: 'અપલોડ થઈ રહ્યું છે…', mReverted: 'મૂળ ફોટો પાછો લાવ્યો', mSaved: 'સેવ થયું · પાઇપલાઇન ફ્રેમ અને રીલ ફરી બનાવશે', mPreview: 'AI ફોટો પ્રિવ્યૂ', mHint: 'પોસ્ટ સ્લાઇડ 1, રીલ અને ભવિષ્યની રીલમાં વપરાશે. ફોટા ગ્રામીણ ગુજરાત / ભારતના રહે.', slidesLegend: '① ફોટો પોસ્ટર · ② વિગતવાર સમાચાર', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
     regenFrame: 'ફ્રેમ ફરી બનાવો', regenText: 'લખાણ ફરી બનાવો', igDemo: 'Instagram પર પોસ્ટ (ડેમો)', headline: 'હેડલાઇન', summary: 'સારાંશ', caption: 'કૅપ્શન', hashtags: 'હેશટૅગ',
     kalavadOnly: 'ફક્ત કાલાવડ', search: 'શોધો…', viewOnly: 'ફક્ત જોવાની પરવાનગી', pendingSync: 'આગામી સાયકલમાં પોર્ટલ પર (≤ 10 મિનિટ)', synced: 'પોર્ટલ સાથે સિંક',
     draftsWaiting: 'મંજૂરીની રાહમાં', approvedToday: 'આજે મંજૂર', reelsKpi: 'રીલ્સ', lastSync: 'છેલ્લો સિંક', latestRates: 'મંડી ભાવ', recent: 'તાજેતરની પ્રવૃત્તિ', onDeck: 'હવે પછી', published2: 'પ્રકાશિત', rejected2: 'નામંજૂર', stories: 'સમાચાર', srcOk: 'સ્રોત ઠીક',
@@ -50,9 +50,9 @@ const T = {
     approve: 'Approve · ready to post', reject: 'Reject', toDraft: 'Back to draft', save: 'Save', edit: 'Edit', markPublished: 'Mark published',
     aiTitle: 'AI write', aiGen: '✨ Make detailed post', aiTyping: 'AI is typing…', aiSkip: 'click to finish instantly',
     mTitle: 'Photo / video', mUpload: 'Replace photo/video', mRemake: 'Remake photo with AI', mOrig: 'Restore original', mUse: 'Use this photo', mKeep: 'Keep current', mAgain: 'Try another',
-    mStep1: 'Reading the story facts…', mStep2: 'Planning a story-specific scene…', mStep3: 'Rendering a realistic photo…', mStep4: 'Almost there…',
+    mStep1: 'Reading the story facts…', mStep2: 'Planning a rural Gujarat scene…', mStep3: 'Rendering a realistic Indian photo…', mStep4: 'Almost there…',
     mPending: 'Applying new media · frame updates in ~5–10 min', mApplied: 'Your chosen media is on this post', mBad: 'Image must be at least 400×240 (not a thin strip)', mBig: 'File too large (max 50 MB)', mType: 'Only JPG/PNG/WebP photos or MP4/MOV/WebM videos',
-    mUploading: 'Uploading…', mReverted: 'Original photo restored', mSaved: 'Saved · the pipeline re-renders the frames and reel', mPreview: 'AI photo preview', mHint: 'Used for post slide 1, the reel frame and future reels', slidesLegend: '① photo poster · ② detailed story', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
+    mUploading: 'Uploading…', mReverted: 'Original photo restored', mSaved: 'Saved · the pipeline re-renders the frames and reel', mPreview: 'AI photo preview', mHint: 'Used for post slide 1, the reel frame and future reels. Photos stay rural Gujarat / India.', slidesLegend: '① photo poster · ② detailed story', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
     regenFrame: 'Regenerate frame', regenText: 'Regenerate text', igDemo: 'Post to Instagram (demo)', headline: 'Headline', summary: 'Summary', caption: 'Caption', hashtags: 'Hashtags',
     kalavadOnly: 'Kalavad only', search: 'Search…', viewOnly: 'View-only access', pendingSync: 'Goes to the portal on the next cycle (≤ 10 min)', synced: 'In sync with portal',
     draftsWaiting: 'Drafts waiting', approvedToday: 'Approved today', reelsKpi: 'Reels', lastSync: 'Last sync', latestRates: 'Mandi rates', recent: 'Recent activity', onDeck: 'On deck', published2: 'Published', rejected2: 'Rejected', stories: 'Stories', srcOk: 'Sources healthy',
@@ -185,7 +185,7 @@ function mountShell() {
         <div class="ttl"><div class="crumb">KALAVAD · કાલાવડ</div><h1 id="title"></h1></div>
         <div class="top-r"><div class="tc"><small>IST</small><span id="clock">${tick()}</span></div>
           <button class="cmdk" id="cmdk" aria-label="command palette">${ic('search')}<span>${esc(t('cmdHint'))}</span><span class="kbd">Ctrl K</span></button>
-          ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Atur તાજા સમાચાર લાવો</span></button>` : ''}<a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
+          ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Deep તાજા સમાચાર લાવો</span></button>` : ''}<a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
       ${lv().barHTML()}
       <div class="ticker" id="ticker"><div class="onair"><i></i>ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
       <section id="view" class="view"></section></main></div>
@@ -196,12 +196,12 @@ function mountShell() {
   $('#atur-fetch')?.addEventListener('click', async () => {
     const btn = $('#atur-fetch'); if (!btn || btn.disabled) return;
     btn.disabled = true; const sp = $('span', btn); const orig = sp ? sp.textContent : '';
-    if (sp) sp.textContent = 'Atur ને મોકલી રહ્યા છીએ…';
+    if (sp) sp.textContent = 'Deep ને મોકલી રહ્યા છીએ…';
     try {
       await callAturBridge({ action: 'fetch_news' });
-      toast('Sent to Atur — pulling latest genuine news live into Kalavad Admin', 'ok');
+      toast('Sent to Deep — pulling latest genuine news live into Kalavad Admin', 'ok');
     } catch (e) {
-      toast('Atur error: ' + (e?.message || e), 'err');
+      toast('Deep error: ' + (e?.message || e), 'err');
     } finally {
       if (sp) sp.textContent = orig; btn.disabled = false;
     }
@@ -710,13 +710,13 @@ function postCard(p) {
     <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>${val().box(p, '', can.edit())}
       <div class="meta">${rm().box(p)}${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div>
       ${can.edit() ? `<div class="atur-studio" data-atur-box>
-        <div class="atur-hdr"><span>⚡ Atur Live Studio</span><em class="atur-st" data-atur-st></em></div>
-        <input type="text" class="atur-note" data-atur-note placeholder="${lang === 'gu' ? 'નોંધ (દા.ત. tractor photo / 30s reel)…' : 'Optional note (e.g. tractor photo / 30s reel)…'}" aria-label="Atur note">
+        <div class="atur-hdr"><span>⚡ Deep Live Studio</span><em class="atur-st" data-atur-st></em></div>
+        <input type="text" class="atur-note" data-atur-note placeholder="${lang === 'gu' ? 'નોંધ (દા.ત. tractor photo / 30s reel)…' : 'Optional note (e.g. tractor photo / 30s reel)…'}" aria-label="Deep note">
         <div class="atur-btns">
-          <button type="button" class="btn xs" data-atur="update_photo">Atur ફોટો</button>
-          <button type="button" class="btn xs" data-atur="update_copy">Atur લખાણ</button>
-          <button type="button" class="btn xs" data-atur="make_audio_video">Atur ઓડિયો + રીલ</button>
-          <button type="button" class="btn xs" data-atur="custom">Atur અપડેટ</button>
+          <button type="button" class="btn xs" data-atur="update_photo">Deep ફોટો</button>
+          <button type="button" class="btn xs" data-atur="update_copy">Deep લખાણ</button>
+          <button type="button" class="btn xs" data-atur="make_audio_video">Deep ઓડિયો + રીલ</button>
+          <button type="button" class="btn xs" data-atur="custom">Deep અપડેટ</button>
         </div>
       </div>` : ''}</div>
     ${ed && !isNC(p) ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
@@ -747,10 +747,10 @@ function bindCard(card) {
         await callAturBridge({ action, post_id: id, story_id: storyId, note: note || undefined });
         if (noteEl) noteEl.value = '';
         if (stEl) { stEl.textContent = 'Queued ✓'; stEl.className = 'atur-st ok'; }
-        toast('Sent to Atur — updating live in Kalavad Admin', 'ok');
+        toast('Sent to Deep — updating live in Kalavad Admin', 'ok');
       } catch (err) {
         if (stEl) { stEl.textContent = 'Failed'; stEl.className = 'atur-st err'; }
-        toast('Atur error: ' + (err?.message || err), 'err');
+        toast('Deep error: ' + (err?.message || err), 'err');
       } finally {
         allBtns.forEach((b) => (b.disabled = false));
       }

@@ -41,7 +41,8 @@ def sh(cmd, **kw):
     return r.stdout + r.stderr
 
 def norm(s):
-    return re.sub(r'\s+', ' ', re.sub(r'[\u00ad\u200b-\u200d\ufeff]', '', html.unescape(s or ''))).strip()
+    from gujarati_text import sanitize_poster_text
+    return sanitize_poster_text(html.unescape(s or ''))
 
 def date_gu(d=None):
     d = d or datetime.datetime.now(IST); return f'{d.day} {MON[d.month - 1]} {d.year} · {DAY[d.weekday()]}'
@@ -132,9 +133,24 @@ def pick_kalavad(c, n=5, min_n=4, days=45):
     return list(reversed(chosen[:n])), []   # oldest first = bulletin order
 
 def media_file(u):
-    """Local cached copy of /api/media/<file> (DATA_DIR/media), else downloaded from the Pages site; '' if missing."""
-    if not (u or '').startswith('/api/media/'): return ''
+    """Local cached copy of /api/media/<file> (DATA_DIR/media), else downloaded from the Pages site; '' if missing.
+    Also accepts https:// story / poster / slide URLs and already-local files."""
+    u = u or ''
+    if os.path.isfile(u): return u
     d = os.path.join(os.environ.get('DATA_DIR', os.path.join(ROOT, 'data')), 'media'); os.makedirs(d, exist_ok=True)
+    if u.startswith('https://') or u.startswith('http://'):
+        ext = os.path.splitext(u.split('?')[0])[1].lower()
+        if ext not in ('.jpg', '.jpeg', '.png', '.webp', '.gif'): ext = '.jpg'
+        f = os.path.join(d, 'hy-' + hashlib.sha1(u.encode()).hexdigest() + ext)
+        if not os.path.exists(f) or os.path.getsize(f) < 800:
+            try:
+                req = urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/124 Safari/537.36'})
+                data = urllib.request.urlopen(req, timeout=25).read()
+                if len(data) < 800: return ''
+                open(f, 'wb').write(data)
+            except Exception: return ''
+        return f
+    if not u.startswith('/api/media/'): return ''
     f = os.path.join(d, os.path.basename(u))
     if not os.path.exists(f):
         try: urllib.request.urlretrieve(PAGES + '/media/' + os.path.basename(u), f)
@@ -153,10 +169,12 @@ def shared_media():
         _SHARED = {u for u, n in cnt.items() if n >= 3}
     return _SHARED
 
-def photo_ok(f):
+def photo_ok(f, branded=False):
     try:
         from PIL import Image
         w, h = Image.open(f).size
+        if branded:
+            return min(w, h) >= 200
         if not (min(w, h) >= 250 and max(w, h) / min(w, h) <= 2.2): return False   # no thin banners / thumbnails
         import wmcheck
         return not wmcheck.watermarked(f)   # never a watermarked / logo / overlay photo
@@ -196,12 +214,18 @@ def dup_photo(f, have):
         return any(np.abs(a - np.asarray(Image.open(g).convert('L').resize((16, 16)), dtype=float)).mean() < 8 for g in have)
     except Exception: return False
 
+def _media_obj(r):
+    try: return json.loads(r['media'] or '{}') if 'media' in r.keys() and r['media'] else {}
+    except Exception: return {}
+
 def story_photos(r):
     """The story's REAL photos: the article gallery (items.media) plus the cover, never AI-generated covers (gen-*)."""
+    media = _media_obj(r)
     urls = []
-    try: urls += json.loads(r['media'] or '{}').get('images', []) if 'media' in r.keys() and r['media'] else []
-    except Exception: pass
-    urls = [r['image_url']] + urls if r['image_url'] else urls
+    urls += media.get('images') or []
+    urls += media.get('remote_images') or []
+    if r['image_url']: urls = [r['image_url']] + urls
+    if 'image_orig' in r.keys() and r['image_orig']: urls.append(r['image_orig'])
     seen, out = set(), []
     for u in urls:
         if not u or '/gen-' in u or u in seen or u in shared_media(): continue
@@ -210,6 +234,49 @@ def story_photos(r):
         f = media_file(u)
         if f and photo_ok(f): out.append(u)
     return out
+
+def branded_photos(r, work):
+    """Fallback stills when the story photo is missing: post frame_url, Slide 1, then a generated branded card."""
+    media = _media_obj(r)
+    cands = [media.get('frame_url'), *(media.get('slides') or []), media.get('reel_frame_url')]
+    out = []
+    for u in cands:
+        if not u: continue
+        f = media_file(u) if not os.path.isfile(str(u)) else u
+        if f and photo_ok(f, branded=True) and not dup_photo(f, out):
+            out.append(f)
+        if len(out) >= 2: break
+    if out: return out
+    return [branded_frame(r, work)]
+
+def branded_frame(r, work):
+    """Last-resort 1080x1350 branded still so a selected post never crashes the reel for a missing photo."""
+    from PIL import Image, ImageDraw, ImageFont
+    os.makedirs(work, exist_ok=True)
+    path = os.path.join(work, f"branded-{r['id']}.jpg")
+    if os.path.exists(path) and os.path.getsize(path) > 800: return path
+    im = Image.new('RGB', (1080, 1350), (18, 18, 22))
+    dr = ImageDraw.Draw(im)
+    dr.rectangle((0, 0, 1080, 18), fill=(227, 30, 36))
+    dr.rectangle((0, 1332, 1080, 1350), fill=(227, 30, 36))
+    font_path = os.path.join(ROOT, 'public', 'fonts', 'NotoSansGujarati-Bold.ttf')
+    try: font = ImageFont.truetype(font_path, 54)
+    except Exception: font = ImageFont.load_default()
+    try: small = ImageFont.truetype(os.path.join(ROOT, 'public', 'fonts', 'NotoSansGujarati-Regular.ttf'), 32)
+    except Exception: small = font
+    head = norm((r['headline'] if 'headline' in r.keys() else '') or r['title'] or 'કાલાવડ સમાચાર')
+    words, lines, cur = head.split(), [], ''
+    for w in words:
+        trial = (cur + ' ' + w).strip()
+        if len(trial) > 22 and cur: lines.append(cur); cur = w
+        else: cur = trial
+    if cur: lines.append(cur)
+    y = 420
+    dr.text((80, 120), 'AT THIS TIME KALAVAD', fill=(227, 30, 36), font=small)
+    for line in lines[:8]:
+        dr.text((80, y), line, fill=(255, 255, 255), font=font); y += 74
+    im.save(path, quality=90)
+    return path
 
 def by_ids(c, ids):
     rows = []
@@ -244,28 +311,35 @@ def place_for(r, kal):
         if m: return m.group(1)
     return 'ગુજરાત'
 
+def gemini_models():
+    return list(dict.fromkeys([m for m in [
+        os.environ.get('GEMINI_MODEL'), 'gemini-3.5-flash-lite', 'gemini-3.5-flash',
+        'gemini-flash-lite-latest', 'gemini-flash-latest',
+    ] if m]))
+
 def gemini_lines(r, body, kal):
     key = os.environ.get('GEMINI_API_KEY')
-    if not key: return None
     prompt = script_prompt(r, body)
-    models = [m for m in [os.environ.get('GEMINI_MODEL'), 'gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'] if m]
-    rounds = list(dict.fromkeys(models))
     cache = os.path.join(os.environ.get('DATA_DIR', '.'), 'script-cache', f"{r['id']}-v2.json")
     if os.path.exists(cache):
         try: return json.load(open(cache))
         except Exception: pass
-    for k, model in enumerate(rounds * 3):   # three rounds: the free tier often answers 503/429 for a few seconds
-        if k and k % len(rounds) == 0: time.sleep(10 * (k // len(rounds)))
-        req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
-                                     data=json.dumps({'contents': [{'parts': [{'text': prompt}]}], 'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.2}}).encode(),
-                                     headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
-        try:
-            o = json.loads(json.load(urllib.request.urlopen(req, timeout=120))['candidates'][0]['content']['parts'][0]['text'])
-            try: os.makedirs(os.path.dirname(cache), exist_ok=True); json.dump(o, open(cache, 'w'), ensure_ascii=False)
-            except Exception: pass
-            return o
-        except Exception as e:
-            print('Gemini script', model, 'failed for', r['id'], str(e)[:100])
+    if key:
+        rounds = gemini_models()
+        for k, model in enumerate(rounds * 3):   # three rounds: the free tier often answers 503/429 for a few seconds
+            if k and k % len(rounds) == 0: time.sleep(10 * (k // len(rounds)))
+            req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                                         data=json.dumps({'contents': [{'parts': [{'text': prompt}]}], 'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.2}}).encode(),
+                                         headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+            try:
+                raw = json.load(urllib.request.urlopen(req, timeout=120))
+                text = raw['candidates'][0]['content']['parts'][0]['text']
+                o = json.loads(text[text.index('{'):text.rindex('}') + 1] if '{' in text else text)
+                try: os.makedirs(os.path.dirname(cache), exist_ok=True); json.dump(o, open(cache, 'w'), ensure_ascii=False)
+                except Exception: pass
+                return o
+            except Exception as e:
+                print('Gemini script', model, 'failed for', r['id'], str(e)[:100])
     return claude_lines(prompt, r['id'])
 
 def script_prompt(r, body):
@@ -289,18 +363,33 @@ HEADLINE: {r['title']}
 ARTICLE:
 {body[:4500] or (r['description'] or '')}"""
 
+def claude_models():
+    return list(dict.fromkeys([m for m in [
+        os.environ.get('ANTHROPIC_MODEL'), 'claude-sonnet-4-6', 'claude-sonnet-5-5', 'claude-haiku-4-5-20251001',
+    ] if m]))
+
+def _claude_text(payload):
+    parts = payload.get('content') or []
+    texts = [p.get('text') or '' for p in parts if isinstance(p, dict) and p.get('type', 'text') == 'text']
+    return '\n'.join(t for t in texts if t).strip()
+
 def claude_lines(prompt, rid):
     key = os.environ.get('ANTHROPIC_API_KEY')
     if not key: return None
-    req = urllib.request.Request('https://api.anthropic.com/v1/messages', data=json.dumps({
-        'model': os.environ.get('ANTHROPIC_MODEL', 'claude-haiku-4-5-20251001'), 'max_tokens': 1500, 'temperature': 0.2,
-        'messages': [{'role': 'user', 'content': prompt + '\nReply with the JSON object only.'}]}).encode(),
-        headers={'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01'})
-    try:
-        t = json.load(urllib.request.urlopen(req, timeout=90))['content'][0]['text']
-        return json.loads(t[t.index('{'):t.rindex('}') + 1])
-    except Exception as e:
-        print('Claude script failed for', rid, str(e)[:100]); return None
+    for model in claude_models():
+        body = {'model': model, 'max_tokens': 1500,
+                'messages': [{'role': 'user', 'content': prompt + '\nReply with the JSON object only.'}]}
+        # Sonnet 5.5 rejects sampling params (temperature/top_p/top_k) with HTTP 400.
+        if not str(model).startswith('claude-sonnet-5'):
+            body['temperature'] = 0.2
+        req = urllib.request.Request('https://api.anthropic.com/v1/messages', data=json.dumps(body).encode(),
+            headers={'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01'})
+        try:
+            t = _claude_text(json.load(urllib.request.urlopen(req, timeout=90)))
+            return json.loads(t[t.index('{'):t.rindex('}') + 1])
+        except Exception as e:
+            print('Claude script', model, 'failed for', rid, str(e)[:100])
+    return None
 
 GU_D = str.maketrans('૦૧૨૩૪૫૬૭૮૯', '0123456789')
 def nums(t): return re.findall(r'\d+(?:[.,]\d+)*', (t or '').translate(GU_D))
@@ -340,6 +429,12 @@ def story_segment(r, kal, work):
         if len(src) < 2: src += [x for x in split_sentences(norm(r['description'])) if 30 < len(x) < 200 and not re.search(r'(\.\.\.|…)', x)]
         src = [x for x in src if not re.search(IDIOMS, x) and not re.search(PRIVATE, x)]
         lines = good = [{'say': spoken_clean(x), 'quote': x, 'match': True} for x in src[:3]]; o = {}
+    if not good:  # live-fetched posts often have only a headline + short summary
+        head = norm(r['headline'] if 'headline' in r.keys() else '') or norm(r['title'])
+        summ = norm(r['summary'] if 'summary' in r.keys() else '') or norm(r['description'] or '')
+        fallback = [x for x in (head, summ) if x]
+        lines = good = [{'say': spoken_clean(x[:180]), 'quote': x[:180], 'match': True} for x in fallback]
+        o = o or {}
     locality = extract_locality(r, body, norm(o.get('locality')) or norm(o.get('place')))
     place = norm(o.get('place')) or locality or place_for(r, kal)
     if 'કાલાવડ' in place and not kal: place = 'જામનગર'  # Kalavad pill only for Kalavad-primary stories
@@ -349,14 +444,24 @@ def story_segment(r, kal, work):
     # On screen: the post's own (reviewed) headline first, so the reel matches what the editor selected; Gemini's only as fallback.
     head = norm(r['headline']) or norm(o.get('headline')) or norm(r['title'])
     if re.search(SOURCES, head, re.I) or re.search(r'(\.\.\.|…)$', head): head = norm(o.get('headline')) or norm(r['title'])
-    head = re.sub(r'\s*(\.\.\.|…)$', '', head)
+    from gujarati_text import sanitize_headline
+    head = sanitize_headline(head)
     photos = []
     urls = story_photos(r)
     if not urls: urls = remote_photos(r)   # CI: older /api/media files are pruned from Pages -> the article's own photos
     for j, u in enumerate(urls or [r['image_url']]):
-        f = media_file(u) if u.startswith('/api/media/') else u
-        if f and photo_ok(f): dst = os.path.join(work, f"photo-{r['id']}-{j}.jpg"); shutil.copy(f, dst); photos.append(dst)
-    if not photos: raise RuntimeError(f"story {r['id']}: no photo")
+        if not u: continue
+        f = media_file(u) if not os.path.isfile(str(u)) else u
+        if f and photo_ok(f):
+            dst = os.path.join(work, f"photo-{r['id']}-{j}.jpg"); shutil.copy(f, dst); photos.append(dst)
+    if not photos:
+        for j, f in enumerate(branded_photos(r, work)):
+            if f and os.path.exists(f):
+                dst = os.path.join(work, f"photo-{r['id']}-fb{j}.jpg"); shutil.copy(f, dst); photos.append(dst)
+        if photos: print('story', r['id'], 'using branded / frame fallback photo')
+    if not photos:
+        photos = [branded_frame(r, work)]
+        print('story', r['id'], 'using generated branded frame')
     photo = photos[0]
     kicker, hook = norm(o.get('kicker')), norm(o.get('hook'))
     hw, got = head.split(), (kicker + ' ' + hook).split(); j = 0; ok = bool(hook) and len(hook) <= 42
@@ -843,9 +948,14 @@ def run_exact(c, ids, out, anchor=None, stills=(), work=None):
     stories, skipped = [], []
     for r in rows:
         try: s = story_segment(r, kalavad_primary(r), work)
-        except Exception as e: print('skip', r['id'], str(e)[:100]); skipped.append(r['id']); continue
+        except Exception as e:
+            print('story', r['id'], 'segment error:', str(e)[:120]); skipped.append(r['id']); continue
         if s['lines']: stories.append(s)
-        else: print('skip', r['id'], '(could not write a fact-checked script)'); skipped.append(r['id'])
+        else:
+            head = norm(r['headline'] or r['title']); summ = norm(r['summary'] or r['description'] or '')
+            s['lines'] = [[spoken_clean(x), x] for x in (head, summ) if x]
+            if s['lines']: stories.append(s)
+            else: print('skip', r['id'], '(could not write a fact-checked script)'); skipped.append(r['id'])
     if not stories: raise SystemExit(f'none of the selected stories could be scripted ({",".join(map(str, skipped))})')
     if skipped: print('skipped (no photo / no checkable text):', skipped)
     custom_txt = os.environ.get('CUSTOM_SCRIPT', '').strip()

@@ -100,8 +100,7 @@ export function reelMaker(ctx) {
       $('#rsubmit', m).onclick = async (e) => {
         e.target.disabled = true;
         const cs = ($('#rscript', m).value || '').trim();
-        const payload = { post_ids: list.map((s) => s.id), title: ($('#rtitle', m).value || '').trim(), mandi_endcard: !!$('#rmend', m).checked };
-        if (cs) payload.custom_script = cs;
+        const payload = { post_ids: list.map((s) => s.id), title: ($('#rtitle', m).value || '').trim() || t('titlePh'), mandi_endcard: !!$('#rmend', m).checked, custom_script: cs || null };
         const { error } = await sb.from('reel_requests').insert(payload);
         if (error) { e.target.disabled = false; return toast(error.message, 'err'); }
         sel.clear(); bar(); close(); toast(t('sent'));

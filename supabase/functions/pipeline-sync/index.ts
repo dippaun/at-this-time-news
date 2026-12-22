@@ -2,6 +2,7 @@
 // Auth: header `x-sync-secret`, compared (constant time) against a SHA-256 stored in private.sync_secret.
 // The plain secret lives only in the GitHub repo secret KALAVAD_SYNC_SECRET. Nothing secret is logged or returned.
 import postgres from 'npm:postgres@3.4.5';
+import { sanitizeHeadline, sanitizePosterText } from '../_shared/gujarati-text.ts';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 2, prepare: false, idle_timeout: 20 });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
@@ -89,7 +90,9 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'push') {
-      const stories = arr(body.stories), posts = arr(body.posts), reels = arr(body.reels), mandi = arr(body.mandi), sources = arr(body.sources);
+      const stories = arr(body.stories).map((x: any) => ({ ...x, title: sanitizeHeadline(x.title), excerpt: sanitizePosterText(x.excerpt), body: sanitizePosterText(x.body) }));
+      const posts = arr(body.posts).map((x: any) => ({ ...x, headline: sanitizeHeadline(x.headline), summary: sanitizePosterText(x.summary), caption: sanitizePosterText(x.caption) }));
+      const reels = arr(body.reels), mandi = arr(body.mandi), sources = arr(body.sources);
       await sql.begin(async (tx: any) => {
         if (stories.length) await tx`
           insert into public.stories (id, title, excerpt, body, link, publisher, image_url, published_at, tag, place, kalavad, kscore, focus, category, via, public_url, synced_at)

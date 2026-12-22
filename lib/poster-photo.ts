@@ -13,6 +13,7 @@ import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { englishVisualQueries, visualQueriesFromEnglish } from './photo-translate';
+import { indiaAiPrompt, indiaAnchorQueries, indiaAnchorQuery, rankStockMeta, westernStockReject } from './india-photo';
 
 export type PhotoVia = 'article' | 'unsplash' | 'pexels' | 'commons' | 'fal-flux' | 'cloudflare-flux';
 export type ResolvedPhoto = { bytes: Buffer; via: PhotoVia; detail: string; credit?: string };
@@ -124,19 +125,24 @@ export async function pageOgImage(link: string): Promise<string | null> {
 
 const cleanKw = (s: string) => String(s || '').replace(/[^\p{L}\p{N}\s,-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 const BAD_TITLE = /map|flag|logo|symbol|diagram|chart|icon|emblem|stamp|coat of arms|seal|poster|signature|screenshot|\.pdf|\.svg|cover|plan\b|watermark/i;
-/** Aerial / satellite / map / cityscape / lake photos: rejected unless the story itself is about weather, flood, city, lake ... */
+/** Aerial / satellite / map / cityscape / lake photos: rejected unless the story itself is about flood, city, lake ... */
 export const AERIAL_TITLE = /aerial|satellite|skyline|cityscape|view of|\bmap\b|\blake\b|panorama|from above|bird.?s eye/i;
 export const badTitle = (title: string, geo = true) => BAD_TITLE.test(title) || (!geo && AERIAL_TITLE.test(title));
 const GOOD_LIC = /^(CC0|Public domain|PD[- ]|CC BY(-SA)?[ -]\d|CC BY(-SA)? \d|Attribution|GFDL|OGL)/i;
 
+const unsplashMeta = (p: any) => ({
+  text: `${p.alt_description || ''} ${p.description || ''} ${(p.tags || []).map((t: any) => t.title || t).join(' ')} ${p.location?.title || ''} ${p.location?.name || ''} ${p.user?.location || ''}`,
+  country: String(p.location?.country || ''),
+});
 async function unsplash(q: string, geo = true): Promise<ResolvedPhoto | null> {
   const key = process.env.UNSPLASH_ACCESS_KEY; if (!key) return null;
   const r = await get(`https://api.unsplash.com/search/photos?query=${encodeURIComponent(q)}&per_page=8&orientation=portrait&content_filter=high`, 15000,
     { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' });
   if (!r || !r.ok) return null;
   const j: any = await r.json();
-  for (const p of j.results || []) {
-    if (badTitle(`${p.alt_description || ''} ${p.description || ''}`, geo)) continue;
+  for (const p of rankStockMeta(j.results || [], unsplashMeta)) {
+    const meta = unsplashMeta(p);
+    if (badTitle(meta.text, geo) || westernStockReject(meta.text, meta.country)) continue;
     const u = p.urls?.regular || p.urls?.full; if (!u) continue;
     const b = await download(u); if (b && usablePhoto(b).ok && !(await watermarked(b))) return { bytes: b, via: 'unsplash', detail: `unsplash:${p.id} "${q}"`, credit: p.user?.name };
   }
@@ -147,8 +153,8 @@ async function pexels(q: string, geo = true): Promise<ResolvedPhoto | null> {
   const r = await get(`https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=8&orientation=portrait`, 15000, { Authorization: key });
   if (!r || !r.ok) return null;
   const j: any = await r.json();
-  for (const p of j.photos || []) {
-    if (badTitle(String(p.alt || ''), geo)) continue;
+  for (const p of rankStockMeta(j.photos || [], (x: any) => ({ text: String(x.alt || ''), country: '' }))) {
+    if (badTitle(String(p.alt || ''), geo) || westernStockReject(String(p.alt || ''))) continue;
     const u = p.src?.large2x || p.src?.large; if (!u) continue;
     const b = await download(u); if (b && usablePhoto(b).ok && !(await watermarked(b))) return { bytes: b, via: 'pexels', detail: `pexels:${p.id} "${q}"`, credit: p.photographer };
   }
@@ -166,11 +172,18 @@ export async function commonsSearch(q: string, geo = true): Promise<ResolvedPhot
     if (x && !x.error) j = x;
   }
   if (!j) return null;
-  const pages = (Object.values(j.query?.pages || {}) as any[]).sort((a, b) => (a.index || 0) - (b.index || 0));
+  const pages = rankStockMeta(
+    (Object.values(j.query?.pages || {}) as any[]).sort((a, b) => (a.index || 0) - (b.index || 0)),
+    (p) => {
+      const ii = p.imageinfo?.[0] || {};
+      return { text: `${p.title || ''} ${String(ii.extmetadata?.ImageDescription?.value || '').replace(/<[^>]+>/g, '')} ${String(ii.extmetadata?.Categories?.value || '')}`, country: '' };
+    },
+  );
   for (const p of pages) {
     const ii = p.imageinfo?.[0]; if (!ii || !['image/jpeg', 'image/png'].includes(ii.mime) || ii.width < 800 || ii.height < 500) continue;
     const lic = String(ii.extmetadata?.LicenseShortName?.value || ''); const title = String(p.title || '');
-    if (!GOOD_LIC.test(lic) || badTitle(title, geo)) continue;
+    const desc = `${title} ${String(ii.extmetadata?.ImageDescription?.value || '').replace(/<[^>]+>/g, '')} ${String(ii.extmetadata?.Categories?.value || '')}`;
+    if (!GOOD_LIC.test(lic) || badTitle(title, geo) || westernStockReject(desc)) continue;
     const b = await download(ii.thumburl || ii.url); if (!b || !usablePhoto(b).ok || (await watermarked(b))) continue;
     const by = String(ii.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').trim().slice(0, 60);
     return { bytes: b, via: 'commons', detail: `commons: ${title} "${q}"`, credit: `${by ? by + ' | ' : ''}${lic}` };
@@ -182,13 +195,13 @@ export async function commonsSearch(q: string, geo = true): Promise<ResolvedPhot
 export async function stockPhoto(keywords: string, log: string[] = [], geo?: boolean): Promise<ResolvedPhoto | null> {
   const kw = cleanKw(keywords); if (!kw) return null;
   const words = kw.split(/[\s,]+/).filter(Boolean);
-  const queries = [...new Set([kw, words.slice(0, 3).join(' '), words.slice(0, 2).join(' ')])].filter((q) => q.length > 2);
+  const queries = indiaAnchorQueries([...new Set([kw, words.slice(0, 3).join(' '), words.slice(0, 2).join(' ')])].filter((q) => q.length > 2));
   return stockPhotoQueries(queries, log, geo);
 }
 
 /** Try each cleaned visual query (best first) on Unsplash -> Pexels -> Wikimedia Commons. */
 export async function stockPhotoQueries(queries: string[], log: string[] = [], geo?: boolean): Promise<ResolvedPhoto | null> {
-  for (const q of [...new Set(queries.map((x) => cleanKw(x)))].filter((x) => x.length > 2).slice(0, 6)) {
+  for (const q of indiaAnchorQueries([...new Set(queries.map((x) => cleanKw(x)))].filter((x) => x.length > 2)).slice(0, 6)) {
     const g = geo ?? visualQueriesFromEnglish(q).geo;
     for (const [name, fn] of [['unsplash', unsplash], ['pexels', pexels], ['commons', commonsSearch]] as const) {
       const r = await fn(q, g).catch(() => null);
@@ -199,10 +212,9 @@ export async function stockPhotoQueries(queries: string[], log: string[] = [], g
   return null;
 }
 
-const NO_TEXT = 'photorealistic documentary photograph, natural light, no text, no letters, no words, no numbers, no signs, no logos, no watermark, no captions';
 /** Fallback 2 (optional): FLUX.1 [schnell], only when FAL_KEY or CF_API_TOKEN+CF_ACCOUNT_ID is configured. */
 export async function fluxPhoto(prompt: string, log: string[] = []): Promise<ResolvedPhoto | null> {
-  const p = `${cleanKw(prompt) || 'rural Gujarat landscape'}. ${NO_TEXT}`;
+  const p = indiaAiPrompt(cleanKw(prompt) || indiaAnchorQuery('rural Gujarat landscape'));
   if (process.env.FAL_KEY) {
     try {
       const r = await fetch('https://fal.run/fal-ai/flux/schnell', { method: 'POST', signal: AbortSignal.timeout(60000),
@@ -225,7 +237,8 @@ export async function fluxPhoto(prompt: string, log: string[] = []): Promise<Res
 
 /** Full chain. Returns null when nothing usable is found (template then uses the branded background).
  *  Stock step: Deep's rule - translate the Gujarati headline to English first, then search with cleaned visual keywords
- *  (place names + news filler stripped). Existing English image_keywords are cleaned the same way and tried after. */
+ *  (specific place names + news filler stripped) ALWAYS anchored to rural Gujarat / India. Western / Fahrenheit stock is rejected.
+ *  If no Indian-context stock photo matches, optional Flux uses an explicit Gujarat prompt; otherwise the branded frame. */
 export async function resolvePosterPhoto(o: { article: ArticlePhotoInput; link?: string; keywords: string; allowFlux?: boolean; headline?: string; summary?: string }, log: string[] = []): Promise<ResolvedPhoto | null> {
   const cands = [...o.article.candidates];
   if (o.link) { const og = await pageOgImage(o.link); if (og && !cands.includes(og)) cands.push(og); }

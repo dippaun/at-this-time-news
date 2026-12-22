@@ -1,6 +1,7 @@
 import { db } from './db';
 import { sectionOf } from './kalavad';
 import { loadKeywords, keywordByKey, mentions, isNoise, type Keyword } from './keywords';
+import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
 
 export type PostRow = {
   id: number; ws_id: number; item_id: number; headline: string; summary: string; caption: string; keywords: string; hashtags: string;
@@ -146,7 +147,7 @@ export function kalavadStories(wsId: number, limit = 200): KStory[] {
     const yt = (r.link !== `kalavad-draft:${r.post_id}` ? r.link.match(YT)?.[1] : '') || (media.videos.map((v) => v.match(YT)?.[1]).find(Boolean) as string) || '';
     const mp4 = media.videos.find((v) => MP4.test(v) || /\/storage\/v1\/object\/public\/.+\.mp4/i.test(v)) || '';
     // Public Kalavad pages must not carry third-party publisher names, handles, or source permalinks.
-    return { ...r, publisher: '', link: yt ? `https://www.youtube.com/watch?v=${yt}` : '', media, section: sec.section, villages: sec.villages, kplace: r.kplace || '', img_src: r.image_src || '', yt, mp4 } as KStory;
+    return { ...r, title: sanitizeHeadline(r.title), summary: sanitizePosterText(r.summary), publisher: '', link: yt ? `https://www.youtube.com/watch?v=${yt}` : '', media, section: sec.section, villages: sec.villages, kplace: r.kplace || '', img_src: r.image_src || '', yt, mp4 } as KStory;
   });
 }
 

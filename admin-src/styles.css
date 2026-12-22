@@ -1,7 +1,7 @@
 /* AT THIS TIME · Kalavad Control Room — dark newsroom command center */
 :root{--bg:#06070b;--bg2:#0b0d14;--ink:#eef0f6;--mut:#8b93a7;--mut2:#5d6579;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);
   --glass:rgba(255,255,255,.04);--glass2:rgba(255,255,255,.07);--red:#E31E24;--red2:#ff4a50;--redg:rgba(227,30,36,.35);--green:#22c55e;--amber:#f5a524;--blue:#4c8dff;--violet:#a78bfa;
-  --r:18px;--disp:"Big Shoulders Display","Hind Vadodara",Impact,sans-serif;--body:"Hind Vadodara","Noto Sans Gujarati",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  --r:18px;--disp:"Big Shoulders Display","Hind Vadodara","Noto Sans",Impact,sans-serif;--body:"Hind Vadodara","Noto Sans","Noto Sans Gujarati",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
   --safe-b:env(safe-area-inset-bottom,0px);--ease:cubic-bezier(.2,.8,.2,1);color-scheme:dark;font-family:var(--body);color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0}body{min-height:100vh;min-height:100dvh;background:
   radial-gradient(900px 520px at 8% -8%,rgba(227,30,36,.20),transparent 60%),radial-gradient(800px 600px at 105% 10%,rgba(76,141,255,.10),transparent 60%),radial-gradient(900px 700px at 50% 120%,rgba(227,30,36,.10),transparent 60%),var(--bg);background-attachment:fixed;overflow-x:hidden}
