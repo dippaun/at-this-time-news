@@ -1,6 +1,6 @@
 // "Make reel from selected posts" + full Reels tab management with post-level parity.
 export function reelMaker(ctx) {
-  const { sb, $, $$, esc, toast, ic, can, L, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch } = ctx;
+  const { sb, $, $$, esc, toast, ic, can, L, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch, openIgReel } = ctx;
   const MAX = 8;
   const DEFAULT_AD = 7;
   const tx = {
@@ -11,7 +11,7 @@ export function reelMaker(ctx) {
       edit: 'ફેરફાર', close: 'બંધ', caption: 'Instagram કૅપ્શન', script: 'ગુજરાતી વૉઇસઓવર સ્ક્રિપ્ટ', customScript: 'કસ્ટમ એન્કર સ્ક્રિપ્ટ (વૈકલ્પિક)', customScriptPh: 'ખાલી રાખો તો AI જાતે સ્ક્રિપ્ટ બનાવશે; લખશો તો આ જ ગુજરાતી સ્ક્રિપ્ટ વંચાશે (સમાચાર વચ્ચે --- મૂકો)',
       aiCap: 'AI કૅપ્શન', aiScr: 'AI સ્ક્રિપ્ટ', aiWorking: 'AI લખી રહ્યું છે…', save: 'સેવ કરો', saved: 'સેવ થયું', rerender: 'ફરી બનાવો', rerenderSent: 'નવી સ્ક્રિપ્ટ અને ક્રમ સાથે રીલ કતારમાં મૂકી',
       copyCap: 'કૅપ્શન કૉપિ', copied: 'કૅપ્શન કૉપિ થયું', share: 'શેર', igPost: 'Instagram પર અપલોડ',
-      igStub: 'ડેમો: રીલ અને કૅપ્શન તૈયાર (કૅપ્શન કૉપિ થયું છે). Instagram ઓટો-પબ્લિશિંગ હજુ જોડાયેલું નથી — MP4 ડાઉનલોડ કરીને પોસ્ટ કરો.',
+      igStub: 'Instagram અપલોડ પુષ્ટિ મોડલમાં થાય છે. કંઈ આપમેળે અપલોડ થતું નથી.',
       pickPosts: 'સમાચાર પસંદ કરો (1–8)', noCap: 'કૅપ્શન ખાલી છે',
       promo: 'જાહેરાત / પ્રમોશન', promoHint: 'પસંદ કરેલી જાહેરાત Supabaseમાં સેવ થાય છે અને આગલી રીલ રેન્ડર વખતે લાગે છે.', nonePromo: 'પ્રમોશન નહીં', defPromo: 'ડિફૉલ્ટ · Atur જીરુ',
       draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', published: 'પ્રકાશિત', archived: 'આર્કાઇવ', toDraft: 'ડ્રાફ્ટમાં પાછું', markReady: 'તૈયાર માર્ક', markPublished: 'પ્રકાશિત માર્ક', archive: 'આર્કાઇવ', restore: 'પાછી લાવો', del: 'કાઢી નાખો',
@@ -25,7 +25,7 @@ export function reelMaker(ctx) {
       edit: 'Edit', close: 'Close', caption: 'Instagram caption', script: 'Gujarati voiceover script', customScript: 'Custom anchor script (optional)', customScriptPh: 'Leave blank for AI script; if entered, the anchor narrates this exact Gujarati text (separate stories with ---)',
       aiCap: 'AI Caption', aiScr: 'AI Script', aiWorking: 'AI writing…', save: 'Save', saved: 'Saved', rerender: 'Recreate reel', rerenderSent: 'Re-render queued with your script and story order',
       copyCap: 'Copy caption', copied: 'Caption copied', share: 'Share', igPost: 'Upload to Instagram',
-      igStub: 'Demo: reel & caption ready (caption copied). Direct Instagram publishing is not connected yet — download the MP4 and post it.',
+      igStub: 'Instagram upload opens a confirmation modal. Nothing is posted automatically.',
       pickPosts: 'Pick stories (1–8)', noCap: 'Caption is empty',
       promo: 'Ad / promotion', promoHint: 'The chosen ad is saved in Supabase and applied the next time this reel is rendered.', nonePromo: 'No promotion', defPromo: 'Default · Atur જીરુ',
       draft: 'Draft', approved: 'Ready', published: 'Published', archived: 'Archived', toDraft: 'Back to draft', markReady: 'Mark ready', markPublished: 'Mark published', archive: 'Archive', restore: 'Restore', del: 'Delete',
@@ -485,9 +485,11 @@ export function reelMaker(ctx) {
       shareReel({ title: r.title || t('titlePh'), caption: curCapOf(r.id), url: r.url });
     }));
     $$('[data-rig]', el).forEach((b) => (b.onclick = async () => {
+      const r = byId[b.dataset.rig];
       const c = curCapOf(b.dataset.rig);
-      if (c) await copyText(c);
-      toast(t('igStub'), 'info');
+      if (!c) return toast(t('noCap'), 'err');
+      if (openIgReel) openIgReel(r?.tag || b.dataset.rig, c, { url: r?.url, poster: r?.poster });
+      else toast(t('igStub'), 'info');
     }));
     $$('[data-rcancel]', el).forEach((b) => (b.onclick = async () => { const { error: er } = await sb.from('reel_requests').update({ status: 'cancelled' }).eq('id', b.dataset.rcancel); if (er) return toast(er.message, 'err'); panel(el, live); }));
     if (rows.some((r) => ['queued', 'dispatched', 'rendering'].includes(r.status))) setTimeout(() => { if (live() && el.isConnected) panel(el, live); }, 8000);
@@ -557,7 +559,12 @@ export function reelMaker(ctx) {
     };
     $$('[data-gcopy]', el).forEach((b) => (b.onclick = async () => { await copyText(capOf(b.dataset.gcopy)); toast('✓ ' + t('copied')); }));
     $$('[data-gshare]', el).forEach((b) => (b.onclick = () => { const r = byTag[b.dataset.gshare]; if (r) shareReel({ title: r.title || r.tag, caption: capOf(r.tag), url: r.url }); }));
-    $$('[data-gig]', el).forEach((b) => (b.onclick = async () => { await copyText(capOf(b.dataset.gig)); toast(t('igStub'), 'info'); }));
+    $$('[data-gig]', el).forEach((b) => (b.onclick = async () => {
+      const tag = b.dataset.gig; const c = capOf(tag); const r = byTag[tag];
+      if (!c) return toast(t('noCap'), 'err');
+      if (openIgReel) openIgReel(tag, c, { url: r?.url, poster: r?.poster });
+      else toast(t('igStub'), 'info');
+    }));
     $$('[data-gst]', el).forEach((b) => (b.onclick = async () => {
       const status = b.dataset.v;
       const hidden = status === 'archived';
