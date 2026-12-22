@@ -15,6 +15,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
 import tts
+import reel_script
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 GREET = ['નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ આજના મુખ્ય સમાચાર.']
@@ -76,14 +77,14 @@ def kalavad_primary(r):
     roundup = len(re.findall(LOCAL, head)) >= 3
     return bool(hit) and not roundup
 
-def candidates(c, hours=21 * 24):
+def candidates(c, hours=24):
     now = time.time() * 1000
-    rows = c.execute(_sel(c) + "where i.image_url like '/api/media/%' and i.published_at > ? "
-                     "and coalesce(p.status,'') != 'rejected' order by i.published_at desc", (now - 21 * 86400e3,)).fetchall()
+    rows = c.execute(_sel(c) + "where i.published_at > ? "
+                     "and coalesce(p.status,'') != 'rejected' order by i.published_at desc", (now - hours * 3600e3,)).fetchall()
     out = []
     for r in rows:
         text = ' '.join([r['title'] or '', r['headline'] or '', r['summary'] or ''])
-        if usable_text(r) < MIN_CHARS: continue  # need a real article, not a 1-line social caption
+        if usable_text(r) < 40: continue  # keep sparse live posts; spoken script will not pad by repeating
         if (r['category'] or '') == 'Crime' or re.search(SENSITIVE, text, re.I): continue
         if not re.search(r'[\u0A80-\u0AFF]', text): continue  # Gujarati stories only
         if re.search(r'(youtube\.com|youtu\.be|facebook\.com|instagram\.com)', r['link'] or '') or re.search(r'(\bLIVE\b|vlog|🔴)', r['title'] or '', re.I): continue  # videos/vlogs are not news
@@ -112,13 +113,13 @@ def pick(c, n=5):
     chosen = rest[:3] + kal_r + rest[3:]
     return chosen, [t for t in ticker if not re.search(SOURCES, t, re.I)]
 
-def pick_kalavad(c, n=5, min_n=4, days=45):
-    """Daily Kalavad bulletin: strict Kalavad-primary stories with a real article (300+ chars) and real photos, from the
-    latest day that has any; older days (up to `days` back) are added newest first until there are `n` stories (at least `min_n` wanted)."""
+def pick_kalavad(c, n=5, min_n=4, days=1):
+    """Daily Kalavad bulletin: strict Kalavad-primary stories from the live last-24-hours window."""
     now = time.time() * 1000; out = []
     for r in c.execute(_sel(c) + "where i.published_at > ? and coalesce(p.status,'') != 'rejected' order by i.published_at desc", (now - days * 86400e3,)).fetchall():
         text = ' '.join([r['title'] or '', r['headline'] or '', r['summary'] or ''])
-        if not kalavad_primary(r) or usable_text(r) < MIN_CHARS or not story_photos(r): continue
+        if not kalavad_primary(r) or usable_text(r) < 40: continue
+        if not story_photos(r) and not branded_photos_available(r): continue
         if (r['category'] or '') == 'Crime' or re.search(SENSITIVE, text, re.I) or re.search(r'(જુગાર|gambl|ગુમ|missing)', text, re.I): continue
         if re.search(r'(youtube\.com|youtu\.be|facebook\.com|instagram\.com)', r['link'] or '') or re.search(r'(\bLIVE\b|vlog|🔴)', r['title'] or '', re.I): continue
         key = re.sub(r'\W', '', norm(r['headline'] or r['title']))[:18]
@@ -218,6 +219,10 @@ def _media_obj(r):
     try: return json.loads(r['media'] or '{}') if 'media' in r.keys() and r['media'] else {}
     except Exception: return {}
 
+def branded_photos_available(r):
+    media = _media_obj(r)
+    return bool((r['image_url'] if 'image_url' in r.keys() else '') or media.get('frame_url') or media.get('slides') or media.get('remote_images'))
+
 def story_photos(r):
     """The story's REAL photos: the article gallery (items.media) plus the cover, never AI-generated covers (gen-*)."""
     media = _media_obj(r)
@@ -226,9 +231,11 @@ def story_photos(r):
     urls += media.get('remote_images') or []
     if r['image_url']: urls = [r['image_url']] + urls
     if 'image_orig' in r.keys() and r['image_orig']: urls.append(r['image_orig'])
+    # Prefer editor media_override / ai-ref photos hydrated into media.images.
     seen, out = set(), []
     for u in urls:
-        if not u or '/gen-' in u or u in seen or u in shared_media(): continue
+        if not u or u in seen or u in shared_media(): continue
+        if '/gen-' in str(u) and '/gen-ref-' not in str(u) and '/gen-adm-' not in str(u): continue
         seen.add(u)
         if (r['image_src'] or '') in ('pollinations', 'ai', 'card') and u == r['image_url']: continue
         f = media_file(u)
@@ -355,7 +362,9 @@ Never say 'આજે', 'ગઈકાલે', 'આવતીકાલે' or other
 LOCALITY & OPENING RULE (CRITICAL):
 - NEVER use repetitive boilerplate openers like 'પહેલા વાત કરીએ કાલાવડની', 'પછી વાત કરીએ કાલાવડની', or 'હવે વાત કરીએ કાલાવડની'.
 - ALWAYS open the FIRST spoken line with the SPECIFIC village, locality, road, or neighborhood mentioned in ARTICLE — e.g. 'કાલાવડ તાલુકાના વડવાજડી ગામ નજીક...', 'ખોડીયાર પરા વિસ્તારમાંથી...', 'મૂળીલા ગામના...', 'રાજકોટ-કાલાવડ રોડ પર...', 'જામનગરના ગુલાબનગર વિસ્તારમાં...'.
-- Only use 'કાલાવડ શહેરમાં' or 'કાલાવડ પંથકમાં' if ARTICLE genuinely names NO specific village, road, ward, or area.
+- Only say ગામ when ARTICLE names a specific Kalavad taluka village. If ARTICLE names NO village, never invent one and never say ગામ; refer to મહત્વના મુદ્દા / કાલાવડ પંથક instead.
+- Never repeat the same headline or near-duplicate sentence twice. If the story is thin, keep one crisp line rather than padding.
+- Strip filler such as 'આ સિવાયની વધુ વિગતો ઉપલબ્ધ નથી.' from spoken lines.
 Return JSON: {{"lines":[{{"say":"Gujarati sentence ending with '.'","quote":"exact text from ARTICLE"}}], "headline":"Gujarati, max 11 words, digits allowed", "locality":"specific Gujarati village, road, or locality from ARTICLE (e.g. 'વડવાજડી ગામ', 'ખોડીયાર પરા વિસ્તાર', 'મૂળીલા ગામ', 'રાજકોટ-કાલાવડ રોડ'); never just 'કાલાવડ' if a village/area/road is in ARTICLE", "place":"short Gujarati locality/town pill (e.g. 'વડવાજડી', 'ખોડીયાર પરા', 'કાલાવડ')", "tag":"one Gujarati word topic e.g. ખેતી/ઉદ્યોગ/શહેર/હવામાન", "kicker":"first words of your headline (place + subject, max 46 characters)", "hook":"the remaining words of your headline, the punchy payoff (2-4 words, max 26 characters); kicker + hook = the headline words in the same order"}}
 The FIRST line must state the main news itself (where specifically + who did what), never a description of the venue, event or who chaired it. DELIVERY (it is read aloud by a TV anchor): short, simple spoken sentences of 8-12 words, one idea each (split a long fact into two lines); plain everyday Gujarati, no long compound words, no English words except names and acronyms; commas where an anchor takes a breath; in a sentence longer than 12 words put the symbol ‖ once at the natural breath break (it becomes a short pause, never inside a number or name); no brackets, no abbreviations, no symbols other than digits, commas, full stops and ‖.
 2-4 lines, 30-60 words total; the first line states the main news (specific village/area + what happened); the last line gives the most useful detail (date, place, who benefits).
@@ -433,6 +442,7 @@ def story_segment(r, kal, work):
         head = norm(r['headline'] if 'headline' in r.keys() else '') or norm(r['title'])
         summ = norm(r['summary'] if 'summary' in r.keys() else '') or norm(r['description'] or '')
         fallback = [x for x in (head, summ) if x]
+        fallback = reel_script.dedupe_spoken_lines(fallback)
         lines = good = [{'say': spoken_clean(x[:180]), 'quote': x[:180], 'match': True} for x in fallback]
         o = o or {}
     locality = extract_locality(r, body, norm(o.get('locality')) or norm(o.get('place')))
@@ -471,7 +481,7 @@ def story_segment(r, kal, work):
         j += 1
     if not ok or len(got) < 0.75 * len(hw): kicker, hook = '', ''   # compose splits the headline itself
     return {'id': r['id'], 'headline': head[:90], 'tag': tag, 'location': place, 'locality': locality, 'accent': 'agri' if r['category'] == 'Agriculture' else 'news',
-            'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': [[strip_platform(l['say']), l['quote']] for l in good if len(strip_platform(l['say'])) >= 12], 'checked': lines, 'kalavad_primary': kal,
+            'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': reel_script.dedupe_story_lines([[strip_platform(reel_script.strip_filler(l['say'])), l['quote']] for l in good if len(strip_platform(l['say'])) >= 12]), 'checked': lines, 'kalavad_primary': kal,
             'date_gu': date_gu(datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST)).split(' · ')[0] if r['published_at'] else '',
             'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
 
@@ -567,18 +577,8 @@ LOCALITY_NAMES = [
     'ગુલાબનગર', 'રણજીતનગર', 'પટેલ કોલોની', 'દિગ્વિજય પ્લોટ', 'બેડી બંદર', 'દરેડ',
     'શીતળા માતાજી', 'કુંભનાથ પરા', 'કાલાવડ માર્કેટ યાર્ડ', 'માર્કેટિંગ યાર્ડ',
 ]
-PIVOT_GENERIC = [
-    'આગળ વધીએ અન્ય મહત્વના સમાચાર તરફ.',
-    'હવે જોઈએ બીજા અગત્યના સમાચાર.',
-    'વધુ એક મહત્વના સમાચાર પર નજર કરીએ.',
-    'આગળના સમાચાર તરફ વધીએ.',
-]
-PIVOT_LOCALITY = [
-    'આગળ વધીએ {p}ના સમાચાર તરફ.',
-    'અન્ય એક મહત્વના સમાચાર {p}થી.',
-    'હવે નજર કરીએ {p} તરફ.',
-    'બીજા અગત્યના સમાચાર {p}થી.',
-]
+PIVOT_GENERIC = list(reel_script.NEWSROOM_REF['transitions']['without_village'])
+PIVOT_LOCALITY = list(reel_script.NEWSROOM_REF['transitions']['with_village'])
 
 def extract_locality(r, body, ai_loc=''):
     """Pick the most specific village, road, or locality mentioned in the story (never bare 'કાલાવડ' if a specific area exists)."""
@@ -586,6 +586,9 @@ def extract_locality(r, body, ai_loc=''):
     if cand and cand not in GENERIC_PLACES and len(cand) <= 36:
         return cand
     hay = ' '.join(filter(None, [r['headline'] if 'headline' in r.keys() else '', r['title'] or '', r['summary'] if 'summary' in r.keys() else '', (body or '')[:2000]]))
+    village = reel_script.find_village_name(hay)
+    if village:
+        return village
     for name in LOCALITY_NAMES:
         if name in hay:
             return name
@@ -611,9 +614,10 @@ def transition(k, locality='', first_line=''):
         if specific:
             return f'સૌથી પહેલા સમાચાર {loc}થી.'
         return ''
-    if already_named or not specific:
-        return PIVOT_GENERIC[(k - 1) % len(PIVOT_GENERIC)]
-    return PIVOT_LOCALITY[(k - 1) % len(PIVOT_LOCALITY)].format(p=loc)
+    village = reel_script.find_village_name(loc) or (loc if specific and reel_script.find_village_name(loc + ' ગામ') else '')
+    if already_named or not village:
+        return reel_script.anchor_transition(k - 1, '')
+    return reel_script.anchor_transition(k - 1, village)
 
 def apply_custom_script(stories, custom_text):
     """Override generated lines with editor-edited Gujarati script from admin Reels tab."""
@@ -662,14 +666,14 @@ def write_reel_meta(stories, out, segs=None):
         l = norm(s.get('locality') or s.get('location') or '')
         if l and l not in locs and l not in ('ગુજરાત',): locs.append(l)
     loc_line = ' · '.join(locs[:3]) or 'કાલાવડ, જામનગર'
-    caption_txt = (
+    caption_txt = reel_script.strip_filler(reel_script.strip_publishers(
         f"🎥 આજના મુખ્ય સમાચાર બુલેટિન | AT THIS TIME KALAVAD\n\n"
         f"{bullets}\n\n"
         f"📍 {loc_line}\n"
-        f"🔔 રોજ તાજા સ્થાનિક સમાચાર અને બુલેટિન માટે @at_this_time_kalavad ને ફોલો કરો\n"
+        f"🔔 રોજ તાજા સ્થાનિક સમાચાર અને બુલેટિન માટે એટ ધીસ ટાઈમ કાલાવડને ફોલો કરો\n"
         f"💬 તમારા વિસ્તારના સમાચાર કોમેન્ટમાં જણાવો\n\n"
         f"#Kalavad #કાલાવડ #AtThisTimeKalavad #Jamnagar #SaurashtraNews #KalavadNews #GujaratNews #LocalNews"
-    )
+    ))
     open(os.path.join(out_dir, 'caption.txt'), 'w', encoding='utf8').write(caption_txt.strip() + '\n')
 
 def line_kind(name, i, line):
@@ -895,8 +899,8 @@ def backfill(c, have, need):
     extra = []
     for _s, kal, _f, r in candidates(c):
         if len(have) + len(extra) >= need: break
-        if r['id'] in have_ids or not kal or usable_text(r) < MIN_CHARS: continue
-        if not story_photos(r): continue
+        if r['id'] in have_ids or not kal or usable_text(r) < 40: continue
+        if not story_photos(r) and not branded_photos_available(r): continue
         extra.append(r); have_ids.add(r['id'])
     return have + extra
 
@@ -908,11 +912,11 @@ def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=
     if ids: rows, ticker = by_ids(c, ids), []
     elif os.environ.get('BULLETIN_MODE', 'kalavad') == 'kalavad': rows, ticker = pick_kalavad(c, max(4, min(6, count or 5)))
     else: rows, ticker = pick(c, count)
-    # Same bar as the Kalavad portal: keep stories with ~300+ chars of facts and an image; drop thin IG/FB captions.
-    rows = [r for r in rows if usable_text(r) >= MIN_CHARS and story_photos(r)]   # real photos only (no AI covers / banners)
+    # Live 24h Kalavad window: keep stories with usable copy; sparse posts are scripted without repeating lines.
+    rows = [r for r in rows if usable_text(r) >= 40 and (story_photos(r) or branded_photos_available(r))]
     if len(rows) < target:
         rows = backfill(c, rows, target)
-    if len(rows) < 2: raise SystemExit(f'only {len(rows)} usable stories (article text >= {MIN_CHARS} chars, image)')
+    if len(rows) < 2: raise SystemExit(f'only {len(rows)} usable stories (fresh 24h Kalavad copy, image)')
     work = work or os.path.join('/tmp', f'bulletin-{int(time.time())}'); os.makedirs(work, exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(out)) or '.', exist_ok=True)
     stories = []
@@ -953,7 +957,7 @@ def run_exact(c, ids, out, anchor=None, stills=(), work=None):
         if s['lines']: stories.append(s)
         else:
             head = norm(r['headline'] or r['title']); summ = norm(r['summary'] or r['description'] or '')
-            s['lines'] = [[spoken_clean(x), x] for x in (head, summ) if x]
+            s['lines'] = reel_script.dedupe_story_lines([[spoken_clean(x), x] for x in reel_script.dedupe_spoken_lines([head, summ]) if x])
             if s['lines']: stories.append(s)
             else: print('skip', r['id'], '(could not write a fact-checked script)'); skipped.append(r['id'])
     if not stories: raise SystemExit(f'none of the selected stories could be scripted ({",".join(map(str, skipped))})')

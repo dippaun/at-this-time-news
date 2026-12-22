@@ -91,7 +91,10 @@ jobs:
         with: { path: "data/media", key: 'media-none', restore-keys: 'media-' }
       - name: Restore DB from data branch
         run: mkdir -p data && git fetch -q --depth=1 origin data && git show FETCH_HEAD:app.db > data/app.db
-      - name: Hydrate live Supabase stories into local DB
+      - name: Hydrate live 24h Kalavad stories from Supabase
+        if: env.KALAVAD_SYNC_SECRET != ''
+        run: python3 tools/anchor-reel/hydrate_reel.py --live-kalavad
+      - name: Hydrate admin reel-request stories from live Supabase
         if: inputs.request_id != ''
         run: python3 tools/anchor-reel/hydrate_reel.py --request-id "$REQ_ID"
       - name: Report request status (voice + lip-sync)

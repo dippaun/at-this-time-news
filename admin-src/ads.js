@@ -3,26 +3,30 @@
 // so the preview is pixel-identical to what goes out. Counting is done only by the pipeline (ads-sync, idempotent).
 // Keep AD_BAND in sync with lib/ads.ts, lib/render-v3.tsx (AD_POST) and scripts/ad-reel.mjs (BAND_Y).
 // Dec 2026 (AT THIS TIME MEDIA templates): the promotion band is the promotion IMAGE itself, full width, like the built-in Atur band.
+import { AD_CROP, openBannerCropper } from './ad-crop.js';
 export const AD_BAND = { post: { w: 1080, h: 270, y: 1080 }, reel: { w: 1080, h: 270, y: 1600 } };
 const RED = '#E31E24', DEEP = '#B8111A';
+const PF_URL = new URL('poster-frame.js?v=pf7', import.meta.url).href;
 
 const TX = {
-  gu: { ads: 'જાહેરાત', newAd: 'નવી જાહેરાત', editAd: 'જાહેરાત એડિટ', advertiser: 'કંપની / જાહેરાતદાર', line: 'લાઇન (ફોન / ઓફર) — વૈકલ્પિક', poster: 'પોસ્ટર (કોઈ પણ માપ)', changeImg: 'છબી બદલો',
+  gu: { ads: 'જાહેરાત', newAd: 'નવી જાહેરાત', editAd: 'જાહેરાત એડિટ', advertiser: 'કંપની / જાહેરાતદાર', line: 'લાઇન (ફોન / ઓફર) — વૈકલ્પિક', poster: 'બેનર છબી · 1080×270 (4:1)', changeImg: 'છબી બદલો',
     nPosts: 'કેટલી પોસ્ટ પર', nReels: 'કેટલી રીલ પર', start: 'શરૂઆત (વૈકલ્પિક)', end: 'અંત (વૈકલ્પિક)', active: 'ચાલુ', paused: 'થોભાવેલ', demo: 'ડેમો જાહેરાત', save: 'સેવ', cancel: 'રદ',
     posts: 'પોસ્ટ', reels: 'રીલ્સ', done: 'થયું', target: 'લક્ષ્ય', remaining: 'બાકી', pending: 'બની રહી છે', released: 'પાછી આપેલ', placed: 'મૂકાઈ', records: 'રેકોર્ડ', pause: 'થોભાવો', resume: 'ફરી ચાલુ', del: 'કાઢી નાખો',
-    complete: 'પૂર્ણ', campaigns: 'ચાલુ જાહેરાતો', slotsLeft: 'બાકી સ્લોટ', postsDone: 'પોસ્ટ પર મૂકાઈ', reelsDone: 'રીલ પર મૂકાઈ', none: 'હજુ કોઈ જાહેરાત નથી', noneSub: 'પહેલી જાહેરાત બનાવો — પોસ્ટર અપલોડ કરો અને કેટલી પોસ્ટ/રીલ પર બતાવવી તે નક્કી કરો.',
-    pvPost: 'પોસ્ટ પ્રીવ્યૂ · 1080×1350', pvReel: 'રીલ પ્રીવ્યૂ · 1080×1920', exact: 'ફૂટર બરાબર આ જ PNG તરીકે મૂકાશે', placements: 'પ્લેસમેન્ટ', when: 'ક્યારે', item: 'પોસ્ટ / રીલ', status: 'સ્થિતિ', creative: 'છબી',
+    complete: 'પૂર્ણ', campaigns: 'ચાલુ જાહેરાતો', slotsLeft: 'બાકી સ્લોટ', postsDone: 'પોસ્ટ પર મૂકાઈ', reelsDone: 'રીલ પર મૂકાઈ', none: 'હજુ કોઈ જાહેરાત નથી', noneSub: 'પહેલી જાહેરાત બનાવો — 1080×270 બેનર ક્રોપ કરો અને કેટલી પોસ્ટ/રીલ પર બતાવવી તે નક્કી કરો.',
+    pvPost: 'સ્લાઇડ 1 · ફોટો પોસ્ટર · 1080×1350', pvReel: 'સ્લાઇડ 2 · વિગતવાર · 1080×1350', pvReelBand: 'રીલ પ્રીવ્યૂ · 1080×1920', exact: 'બેનર પૂરી પહોળાઈમાં, Atur જેવી જ રીતે મૂકાશે', placements: 'પ્લેસમેન્ટ', when: 'ક્યારે', item: 'પોસ્ટ / રીલ', status: 'સ્થિતિ', creative: 'છબી',
     futureOnly: 'નવી છબી ફક્ત હવે પછીની પોસ્ટ/રીલ પર લાગશે; જૂની પોસ્ટ જેમ છે તેમ રહેશે.', painting: 'ફૂટર બની રહ્યું છે…', uploading: 'અપલોડ…', saving: 'સેવ…', saved: 'જાહેરાત સેવ થઈ — આગામી સાયકલમાં (≤ 10 મિનિટ) પોસ્ટ પર દેખાશે',
-    needImg: 'પોસ્ટર પસંદ કરો', needTarget: 'ઓછામાં ઓછી 1 પોસ્ટ કે રીલ', badDates: 'અંત તારીખ શરૂઆત પછી હોવી જોઈએ', confirmDel: 'આ જાહેરાત અને તેના રેકોર્ડ કાઢી નાખવા છે?', viewOnly: 'ફક્ત જોવાની પરવાનગી',
+    needImg: 'બેનર પસંદ કરી 1080×270 ફ્રેમમાં ક્રોપ કરો', needTarget: 'ઓછામાં ઓછી 1 પોસ્ટ કે રીલ', badDates: 'અંત તારીખ શરૂઆત પછી હોવી જોઈએ', confirmDel: 'આ જાહેરાત અને તેના રેકોર્ડ કાઢી નાખવા છે?', viewOnly: 'ફક્ત જોવાની પરવાનગી',
+    spec: 'બેનર માપ', specTxt: 'Atur જીરુ જેવું જ પૂરું બેનર: 1080 × 270 px, ગુણોત્તર 4:1. છબી પસંદ કરો, પછી ફ્રેમમાં ખેંચી/ઝૂમ કરીને સેવ કરો.', cropNeed: 'પહેલા બેનરને 1080×270 ફ્રેમમાં ક્રોપ કરો', builtinLock: 'બિલ્ટ-ઇન Atur બેનર બદલી શકાતું નથી',
     how: 'કેવી રીતે ગણાય છે', howTxt: 'દરેક કાલાવડ પોસ્ટ અને રીલ પર ડિફોલ્ટ પ્રમોશન (બિલ્ટ-ઇન: Atur) આવે છે. કોઈ પોસ્ટ પર બીજું પ્રમોશન બતાવવા પોસ્ટ ખોલી પ્રમોશનમાં પસંદ કરો (અથવા પ્રમોશન નહીં); બધી પોસ્ટ માટે બદલવા ડિફોલ્ટ બનાવો દબાવો. રીલ પ્રકાશિત થાય ત્યારે જ ગણાય છે.',
     dates: 'સમય', always: 'હંમેશાં', back: 'બધી જાહેરાતો', ofTarget: 'માંથી', noPlacements: 'હજુ કોઈ પોસ્ટ/રીલ પર મૂકાઈ નથી — આગામી સાયકલની રાહ.', tooBig: 'ફાઇલ બહુ મોટી છે (મહત્તમ 15 MB)', sample: 'નમૂનો', isDefault: 'ડિફોલ્ટ', builtin: 'બિલ્ટ-ઇન', makeDefault: 'ડિફોલ્ટ બનાવો', defaultSet: 'ડિફોલ્ટ પ્રમોશન બદલાયું — બધા કાલાવડ પોસ્ટર આગામી સાયકલમાં ફરી બનશે' },
-  en: { ads: 'Ads', newAd: 'New ad', editAd: 'Edit ad', advertiser: 'Company / advertiser', line: 'Line (phone / offer) — optional', poster: 'Poster (any size)', changeImg: 'Change image',
+  en: { ads: 'Ads', newAd: 'New ad', editAd: 'Edit ad', advertiser: 'Company / advertiser', line: 'Line (phone / offer) — optional', poster: 'Banner image · 1080×270 (4:1)', changeImg: 'Change image',
     nPosts: 'Show on posts', nReels: 'Show on reels', start: 'Start (optional)', end: 'End (optional)', active: 'Active', paused: 'Paused', demo: 'Demo ad', save: 'Save', cancel: 'Cancel',
     posts: 'Posts', reels: 'Reels', done: 'done', target: 'target', remaining: 'remaining', pending: 'rendering', released: 'released', placed: 'placed', records: 'Records', pause: 'Pause', resume: 'Resume', del: 'Delete',
-    complete: 'Complete', campaigns: 'Active ads', slotsLeft: 'Slots left', postsDone: 'Placed on posts', reelsDone: 'Placed on reels', none: 'No ads yet', noneSub: 'Create the first ad — upload a poster and choose how many posts and reels it runs on.',
-    pvPost: 'Post preview · 1080×1350', pvReel: 'Reel preview · 1080×1920', exact: 'The footer is placed as exactly this PNG', placements: 'Placements', when: 'When', item: 'Post / reel', status: 'Status', creative: 'Image',
+    complete: 'Complete', campaigns: 'Active ads', slotsLeft: 'Slots left', postsDone: 'Placed on posts', reelsDone: 'Placed on reels', none: 'No ads yet', noneSub: 'Create the first ad — crop a 1080×270 banner and choose how many posts and reels it runs on.',
+    pvPost: 'Slide 1 · photo poster · 1080×1350', pvReel: 'Slide 2 · detail card · 1080×1350', pvReelBand: 'Reel preview · 1080×1920', exact: 'The banner is placed full-width, the same way as Atur', placements: 'Placements', when: 'When', item: 'Post / reel', status: 'Status', creative: 'Image',
     futureOnly: 'A new image applies to future posts/reels only; posts already made keep theirs.', painting: 'Painting footer…', uploading: 'Uploading…', saving: 'Saving…', saved: 'Ad saved — appears on posts in the next cycle (≤ 10 min)',
-    needImg: 'Choose a poster', needTarget: 'At least 1 post or reel', badDates: 'End date must be after the start', confirmDel: 'Delete this ad and its records?', viewOnly: 'View-only access',
+    needImg: 'Choose a banner and crop it to the 1080×270 frame', needTarget: 'At least 1 post or reel', badDates: 'End date must be after the start', confirmDel: 'Delete this ad and its records?', viewOnly: 'View-only access',
+    spec: 'Banner size', specTxt: 'Same full banner as Atur જીરુ: 1080 × 270 px, aspect ratio 4:1. Choose an image, then drag and zoom inside the frame before saving.', cropNeed: 'Crop the banner to the 1080×270 frame first', builtinLock: 'The built-in Atur banner cannot be changed',
     how: 'How counting works', howTxt: 'Every Kalavad post and reel carries the DEFAULT promotion (built-in: Atur). To show another promotion on a post, open the post and pick it under Promotion (or pick No promotion); use Make default to change it for all posts. A reel counts only once it is published.',
     dates: 'Runs', always: 'Always', back: 'All ads', ofTarget: 'of', noPlacements: 'Not placed yet — waiting for the next cycle.', tooBig: 'File too large (max 15 MB)', sample: 'Sample', isDefault: 'Default', builtin: 'Built-in', makeDefault: 'Make default', defaultSet: 'Default promotion changed — all Kalavad posters re-render on the next cycle' },
 };
@@ -42,34 +46,27 @@ export function adsModule(ctx) {
     for (let s = max; s >= min; s -= 2) { x.font = weight + ' ' + s + 'px "' + family + '"'; if (x.measureText(text).width <= width) return { s, text }; }
     x.font = weight + ' ' + min + 'px "' + family + '"'; let s2 = text; while (s2.length > 1 && x.measureText(s2 + '…').width > width) s2 = s2.slice(0, -1); return { s: min, text: s2 + '…' };
   }
-  /** Paint the promotion band (post / reel: 1080x270). The uploaded image IS the promotion: wide banners fill the band (cover);
-   *  other shapes are shown whole (full band height) over a blurred copy of themselves, with the advertiser name + line beside them. */
+  /** Paint the promotion band (post / reel: 1080x270). An uploaded banner is drawn full-bleed, edge to edge, like Atur જીરુ.
+   *  No split card and no advertiser title/phone overlay. Text-only legacy ads (no image) still get a simple name + line fallback. */
   function paintBand(kind, img, o) {
     const G = AD_BAND[kind];
     const c = document.createElement('canvas'); c.width = G.w; c.height = G.h; const x = c.getContext('2d');
-    x.fillStyle = '#14261B'; x.fillRect(0, 0, G.w, G.h);
-    const chipTxt = o.demo ? 'ડેમો જાહેરાત' : 'જાહેરાત';
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
     if (img) {
-      const iw = img.naturalWidth, ih = img.naturalHeight, ar = iw / ih, cover = Math.max(G.w / iw, G.h / ih);
-      if (ar >= 2.5) { x.drawImage(img, (G.w - iw * cover) / 2, (G.h - ih * cover) / 2, iw * cover, ih * cover); }
-      else {
-        x.filter = 'blur(18px) saturate(1.2)'; x.drawImage(img, (G.w - iw * cover) / 2 - 20, (G.h - ih * cover) / 2 - 20, iw * cover + 40, ih * cover + 40); x.filter = 'none';
-        x.fillStyle = 'rgba(0,0,0,.42)'; x.fillRect(0, 0, G.w, G.h);
-        let s2 = G.h / ih; if (iw * s2 > G.w * 0.56) s2 = (G.w * 0.56) / iw; const dw = iw * s2, dh = ih * s2;
-        x.drawImage(img, 0, (G.h - dh) / 2, dw, dh);
-        const tx = dw + 34, tw = G.w - tx - 34;
-        const name = String(o.advertiser || '').trim() || (L() === 'gu' ? 'કંપનીનું નામ' : 'Company name'), line = String(o.line || '').trim();
-        const nm = fit(x, name, '800', 'Baloo Bhai 2', 66, 30, tw), ln = line ? fit(x, line, '700', 'Hind Vadodara', 42, 22, tw) : null;
-        const blockH = nm.s * 1.1 + (ln ? 10 + ln.s * 1.25 : 0), top = (G.h - blockH) / 2;
-        x.textBaseline = 'alphabetic';
-        x.font = '800 ' + nm.s + 'px "Baloo Bhai 2"'; x.fillStyle = '#FFFFFF'; x.fillText(nm.text, tx, top + nm.s * 0.88);
-        if (ln) { x.font = '700 ' + ln.s + 'px "Hind Vadodara"'; x.fillStyle = '#FFD60A'; x.fillText(ln.text, tx, top + nm.s * 1.1 + 10 + ln.s * 0.95); }
-      }
-    } else { x.fillStyle = '#B9C7B3'; x.font = '700 30px "Hind Vadodara"'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('POSTER', G.w / 2, G.h / 2); x.textAlign = 'left'; }
-    // small "જાહેરાત" tag (top-right) so readers know it is an advertisement
-    x.font = '700 20px "Hind Vadodara"'; const cw = Math.ceil(x.measureText(chipTxt).width) + 22;
-    rr(x, G.w - cw - 12, 10, cw, 30, 15); x.fillStyle = o.demo ? '#FFD60A' : 'rgba(227,30,36,.92)'; x.fill();
-    x.fillStyle = o.demo ? '#5C070C' : '#fff'; x.textBaseline = 'middle'; x.textAlign = 'center'; x.fillText(chipTxt, G.w - cw / 2 - 12, 26); x.textAlign = 'left';
+      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+      const cover = Math.max(G.w / Math.max(1, iw), G.h / Math.max(1, ih));
+      x.fillStyle = '#000'; x.fillRect(0, 0, G.w, G.h);
+      x.drawImage(img, (G.w - iw * cover) / 2, (G.h - ih * cover) / 2, iw * cover, ih * cover);
+    } else {
+      x.fillStyle = '#14261B'; x.fillRect(0, 0, G.w, G.h);
+      const name = String(o?.advertiser || '').trim() || (L() === 'gu' ? 'કંપનીનું નામ' : 'Company name'), line = String(o?.line || '').trim();
+      const nm = fit(x, name, '800', 'Baloo Bhai 2', 66, 30, G.w - 80), ln = line ? fit(x, line, '700', 'Hind Vadodara', 42, 22, G.w - 80) : null;
+      const blockH = nm.s * 1.1 + (ln ? 10 + ln.s * 1.25 : 0), top = (G.h - blockH) / 2;
+      x.textBaseline = 'alphabetic'; x.textAlign = 'center';
+      x.font = '800 ' + nm.s + 'px "Baloo Bhai 2"'; x.fillStyle = '#FFFFFF'; x.fillText(nm.text, G.w / 2, top + nm.s * 0.88);
+      if (ln) { x.font = '700 ' + ln.s + 'px "Hind Vadodara"'; x.fillStyle = '#FFD60A'; x.fillText(ln.text, G.w / 2, top + nm.s * 1.1 + 10 + ln.s * 0.95); }
+      x.textAlign = 'left';
+    }
     return c;
   }
   const loadImg = (src, cors = true) => new Promise((res, rej) => { const i = new Image(); if (cors) i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => rej(new Error('image failed to load')); i.src = src; });
@@ -77,17 +74,32 @@ export function adsModule(ctx) {
 
   // ---------------------------------------------------------------- preview (DOM, % geometry of the real 1080-wide frames)
   const pct = (n, of) => (n / of * 100).toFixed(4) + '%';
-  function previewHtml(postBand, reelBand, postSrc, reelSrc) {
+  function previewHtml(postBand, reelBand, slide1, slide2, reelSrc) {
     const P = AD_BAND.post, R = AD_BAND.reel, cut = P.y;   // AT THIS TIME MEDIA template: the band fills the bottom 270px
-    const ps = postSrc !== undefined ? postSrc : sample.post, rs = reelSrc !== undefined ? reelSrc : sample.reel;
-    const postImg = ps ? '<img class="pv-src" src="' + esc(ps) + '" alt="" style="height:' + pct(1350, cut) + '">' : '<div class="pv-ph"></div>';
+    const rs = reelSrc !== undefined ? reelSrc : sample.reel;
+    const slide = (src, label) => '<figure><figcaption class="lbl">' + esc(label) + '</figcaption><div class="pv post">'
+      + (src ? '<img class="pv-src full" src="' + esc(src) + '" alt="">'
+        : '<div class="pv-top" style="height:' + pct(cut, 1350) + '"><div class="pv-ph"></div></div>'
+          + '<img class="pv-band" src="' + esc(postBand) + '" alt="" style="top:' + pct(P.y, 1350) + ';height:' + pct(P.h, 1350) + '">')
+      + '</div></figure>';
     const reelImg = rs ? '<img class="pv-src full" src="' + esc(rs) + '" alt="">' : '<div class="pv-ph"></div>';
-    return '<div class="pvs"><figure><figcaption class="lbl">' + esc(t('pvPost')) + '</figcaption><div class="pv post">'
-      + '<div class="pv-top" style="height:' + pct(cut, 1350) + '">' + postImg + '</div>'
-      + '<img class="pv-band" src="' + esc(postBand) + '" alt="" style="top:' + pct(P.y, 1350) + ';height:' + pct(P.h, 1350) + '"></div></figure>'
-      + '<figure><figcaption class="lbl">' + esc(t('pvReel')) + '</figcaption><div class="pv reel">' + reelImg
-      + '<img class="pv-band" src="' + esc(reelBand) + '" alt="" style="top:' + pct(R.y, 1920) + ';height:' + pct(R.h, 1920) + '"></div></figure></div>'
+    return '<div class="pvs">' + slide(slide1, t('pvPost')) + slide(slide2, t('pvReel')) + '</div>'
+      + '<figure class="ad-reelpv"><figcaption class="lbl">' + esc(t('pvReelBand')) + '</figcaption><div class="pv reel">' + reelImg
+      + '<img class="pv-band" src="' + esc(reelBand) + '" alt="" style="top:' + pct(R.y, 1920) + ';height:' + pct(R.h, 1920) + '"></div></figure>'
       + '<p class="muted small pv-note">' + ic('check') + ' ' + esc(t('exact')) + '</p>';
+  }
+  async function composeSlidePreviews(bandUrl, photoSrc) {
+    try {
+      const m = await import(/* @vite-ignore */ PF_URL);
+      let photo = null;
+      if (photoSrc) photo = await loadImg(photoSrc, false).catch(() => null);
+      const when = Date.now();
+      const [s1, s2] = await Promise.all([
+        m.composeAtm({ photo, headline: L() === 'gu' ? 'કાલાવડ સમાચાર' : 'Kalavad news', location: 'કાલાવડ', publishedAt: when, bandUrl, handle: '@at_this_time_kalavad' }),
+        m.composeAtmDetail({ headline: L() === 'gu' ? 'કાલાવડ સમાચાર' : 'Kalavad news', summary: L() === 'gu' ? 'વિગતવાર સમાચાર અહીં દેખાશે.' : 'The detail card shows here.', location: 'કાલાવડ', publishedAt: when, bandUrl, handle: '@at_this_time_kalavad' }),
+      ]);
+      return { s1: URL.createObjectURL(s1), s2: URL.createObjectURL(s2) };
+    } catch { return null; }
   }
   async function loadSamples() {
     if (sample.post !== null && sample.reel !== null) return;
@@ -252,19 +264,20 @@ export function adsModule(ctx) {
     ]);
     const pvPost = pvPostRes.src || sample.post || '';
     const pvReel = pvReelRes.src || (placedPosts.length ? await posterAsReel(pvPostRes) : '') || sample.reel || '';
+    const slides = await composeSlidePreviews(c.band_post_url, pvPostRes.poster ? '' : pvPost);
     if (!live()) return;
     v.innerHTML = '<div class="ads"><a class="link ad-back" href="#/ads">← ' + esc(t('back')) + '</a>'
       + '<section class="panel brk adhero"><div class="adhero-poster"><img src="' + esc(c.poster_url) + '" alt=""></div><div class="adhero-b">'
       + '<div class="adcard-chips">' + (c.is_default ? '<span class="chip ad-default">' + esc(t('isDefault')) + '</span>' : '') + (c.is_builtin ? '<span class="chip">' + esc(t('builtin')) + '</span>' : '') + (c.is_demo ? '<span class="chip ad-demo">DEMO</span>' : '') + stChip(s) + '<span class="chip">' + esc(t('dates')) + ': ' + esc(dateRange(c)) + '</span><span class="chip">' + esc(t('creative')) + ' v' + c.creative_rev + '</span></div>'
       + '<h2 class="gu">' + esc(c.advertiser) + '</h2>' + (c.line ? '<p class="gu adline">' + esc(c.line) + '</p>' : '')
       + '<div class="adhero-bars">' + bar(c, 'posts', true) + bar(c, 'reels', true) + '</div>'
-      + (ed ? '<div class="row adact"><button class="btn" id="ad-img">' + ic('wand') + ' ' + esc(t('changeImg')) + '</button><button class="btn" id="ad-edit">' + esc(t('editAd')) + '</button>'
+      + (ed ? '<div class="row adact">' + (c.is_builtin ? '' : '<button class="btn" id="ad-img">' + ic('wand') + ' ' + esc(t('changeImg')) + '</button>') + '<button class="btn" id="ad-edit">' + esc(t('editAd')) + '</button>'
         + (s !== 'complete' ? '<button class="btn" data-toggle="' + c.id + '">' + esc(c.status === 'paused' ? t('resume') : t('pause')) + '</button>' : '') + (s === 'active' && !c.is_default ? '<button class="btn" data-default="' + c.id + '">' + esc(t('makeDefault')) + '</button>' : '') + (c.is_builtin ? '' : '<button class="btn danger" id="ad-del">' + ic('x') + ' ' + esc(t('del')) + '</button>') + '</div>'
         : '<p class="muted small">' + ic('lock') + ' ' + esc(t('viewOnly')) + '</p>')
       + '<p class="muted small">' + esc(t('futureOnly')) + '</p></div></section>'
       + '<div class="grid2 adrec"><section class="panel"><div class="ph"><h3><small>01</small>' + esc(t('placements')) + ' <em class="mono muted">' + (pl || []).length + '</em></h3></div>'
       + ((pl || []).length ? '<div class="tblwrap"><table class="tbl adtbl"><thead><tr><th></th><th></th><th>' + esc(t('item')) + '</th><th>' + esc(t('status')) + '</th><th>' + esc(t('creative')) + '</th><th>' + esc(t('when')) + '</th></tr></thead><tbody>' + pl.map(row).join('') + '</tbody></table></div>' : '<div class="empty">' + esc(t('noPlacements')) + '</div>')
-      + '</section><section class="panel"><div class="ph"><h3><small>02</small>' + esc(L() === 'gu' ? 'આ રીતે દેખાશે' : 'How it looks') + '</h3></div>' + previewHtml(c.band_post_url, c.band_reel_url, pvPost, pvReel) + '</section></div></div>';
+      + '</section><section class="panel"><div class="ph"><h3><small>02</small>' + esc(L() === 'gu' ? 'આ રીતે દેખાશે' : 'How it looks') + '</h3></div>' + previewHtml(c.band_post_url, c.band_reel_url, slides?.s1 || '', slides?.s2 || '', pvReel) + '</section></div></div>';
     // thumbnails: current frame -> remembered copy -> story photo (posts) / stored reel poster (reels)
     (pl || []).forEach(async (p) => {
       const box = $('[data-thumb="' + p.id + '"]', v); if (!box) return;
@@ -289,7 +302,8 @@ export function adsModule(ctx) {
   async function openForm(c, focusImg) {
     if (!can.edit()) return toast(t('viewOnly'), 'err');
     await Promise.all([ensureFonts(), loadSamples()]);
-    const st = { img: null, file: null, url: c?.poster_url || '' };
+    const builtin = !!c?.is_builtin;
+    const st = { img: null, file: null, blob: null, cropped: false, url: c?.poster_url || '' };
     if (st.url) st.img = await loadImg(st.url).catch(() => null);
     const m = $('#modal'); document.body.classList.add('noscroll');
     const v0 = (k, d = '') => esc(c?.[k] ?? d);
@@ -297,7 +311,9 @@ export function adsModule(ctx) {
       + '<form class="sheet-l form adform" id="adf" novalidate><div class="ph"><h3><small>' + (c ? '#' + c.id : 'NEW') + '</small>' + esc(c ? t('editAd') : t('newAd')) + '</h3></div>'
       + '<label><span class="lt">' + esc(t('advertiser')) + ' *</span><input name="advertiser" required maxlength="120" value="' + v0('advertiser') + '" placeholder="' + (L() === 'gu' ? 'દા.ત. શ્રી ગણેશ ટ્રેક્ટર્સ' : 'e.g. Shree Ganesh Tractors') + '"></label>'
       + '<label><span class="lt">' + esc(t('line')) + '</span><input name="line" maxlength="160" value="' + v0('line') + '" placeholder="' + (L() === 'gu' ? 'દા.ત. 📞 98250 00000 · કાલાવડ' : 'e.g. 98250 00000 · Kalavad') + '"></label>'
-      + '<label class="adfile ' + (focusImg ? 'hl' : '') + '"><span class="lt">' + esc(c ? t('changeImg') : t('poster') + ' *') + '</span><input type="file" name="poster" accept="image/png,image/jpeg,image/webp"><span class="adfile-b">' + ic('wand') + '<span id="adfn">' + esc(st.url ? (L() === 'gu' ? 'હાલની છબી · બદલવા ક્લિક કરો' : 'Current image · click to change') : (L() === 'gu' ? 'પોસ્ટર પસંદ કરો (PNG/JPG/WebP)' : 'Choose poster (PNG/JPG/WebP)')) + '</span></span></label>'
+      + '<p class="ad-spec"><b>' + esc(t('spec')) + ' · 1080 × 270 px · 4:1</b>' + esc(t('specTxt')) + '</p>'
+      + (builtin ? '<p class="muted small">' + esc(t('builtinLock')) + '</p>'
+        : '<label class="adfile ' + (focusImg ? 'hl' : '') + '"><span class="lt">' + esc(c ? t('changeImg') : t('poster') + ' *') + '</span><input type="file" name="poster" accept="image/png,image/jpeg,image/webp"><span class="adfile-b">' + ic('wand') + '<span id="adfn">' + esc(st.url ? (L() === 'gu' ? 'હાલની છબી · બદલવા ક્લિક કરો' : 'Current image · click to change') : (L() === 'gu' ? 'બેનર પસંદ કરો (PNG/JPG/WebP)' : 'Choose banner (PNG/JPG/WebP)')) + '</span></span></label>')
       + (c ? '<p class="muted small">' + esc(t('futureOnly')) + '</p>' : '')
       + '<div class="adf2"><label><span class="lt">' + esc(t('nPosts')) + '</span><input name="target_posts" type="number" min="0" max="10000" inputmode="numeric" value="' + v0('target_posts', 3) + '"></label>'
       + '<label><span class="lt">' + esc(t('nReels')) + '</span><input name="target_reels" type="number" min="0" max="10000" inputmode="numeric" value="' + v0('target_reels', 1) + '"></label></div>'
@@ -310,43 +326,59 @@ export function adsModule(ctx) {
     const close = () => { m.innerHTML = ''; document.body.classList.remove('noscroll'); };
     $$('[data-close]', m).forEach((b) => b.addEventListener('click', close));
     const vals = () => { const d = Object.fromEntries(new FormData(f)); return { advertiser: String(d.advertiser || '').trim(), line: String(d.line || '').trim(), demo: !!f.is_demo.checked }; };
-    let bands = null;
-    const paint = () => { const o = vals(); bands = { post: paintBand('post', st.img, o), reel: paintBand('reel', st.img, o) }; pv.innerHTML = previewHtml(bands.post.toDataURL('image/png'), bands.reel.toDataURL('image/png')); };
+    let bands = null, paintSeq = 0;
+    const paint = async () => {
+      const seq = ++paintSeq, o = vals();
+      if (!st.cropped && c?.band_post_url && c?.band_reel_url) {
+        bands = { postUrl: c.band_post_url, reelUrl: c.band_reel_url };
+      } else {
+        bands = { post: paintBand('post', st.img, o), reel: paintBand('reel', st.img, o) };
+        bands.postUrl = bands.post.toDataURL('image/png'); bands.reelUrl = bands.reel.toDataURL('image/png');
+      }
+      const slides = await composeSlidePreviews(bands.postUrl, sample.post);
+      if (seq !== paintSeq) return;
+      pv.innerHTML = previewHtml(bands.postUrl, bands.reelUrl, slides?.s1 || '', slides?.s2 || '', sample.reel);
+    };
     let tm = 0; f.addEventListener('input', (e) => { if (e.target.name === 'poster') return; clearTimeout(tm); tm = setTimeout(paint, 120); });
-    f.poster.addEventListener('change', async () => {
+    f.poster?.addEventListener('change', async () => {
       const file = f.poster.files?.[0]; if (!file) return;
       if (file.size > 15 * 1024 * 1024) { $('#aderr', m).textContent = t('tooBig'); return; }
-      const u = URL.createObjectURL(file); try { st.img = await loadImg(u); st.file = file; $('#adfn', m).textContent = file.name + ' · ' + st.img.naturalWidth + '×' + st.img.naturalHeight; paint(); } catch (e) { $('#aderr', m).textContent = e.message; }
+      const u = URL.createObjectURL(file);
+      try {
+        const raw = await loadImg(u, false);
+        const cropped = await openBannerCropper(raw, { $, esc, ic, L });
+        if (!cropped) { f.poster.value = ''; return; }
+        st.img = cropped.img; st.file = file; st.blob = cropped.blob; st.cropped = true;
+        $('#adfn', m).textContent = file.name + ' · ' + AD_CROP.w + '×' + AD_CROP.h;
+        paint();
+      } catch (e) { $('#aderr', m).textContent = e.message; }
     });
-    paint(); if (focusImg) setTimeout(() => f.poster.click(), 60);
+    paint(); if (focusImg && f.poster) setTimeout(() => f.poster.click(), 60);
     f.addEventListener('submit', async (e) => {
       e.preventDefault(); const err = $('#aderr', m); err.textContent = '';
       const d = Object.fromEntries(new FormData(f)); const o = vals();
       const tp = Math.max(0, Math.min(10000, parseInt(d.target_posts || '0', 10) || 0)), tr = Math.max(0, Math.min(10000, parseInt(d.target_reels || '0', 10) || 0));
       if (!o.advertiser) { err.textContent = t('advertiser'); f.advertiser.focus(); return; }
-      if (!st.img) { err.textContent = t('needImg'); return; }
+      if (!st.img && !c) { err.textContent = t('needImg'); return; }
+      if (!c && !st.cropped) { err.textContent = t('cropNeed'); return; }
+      if (st.file && !st.cropped) { err.textContent = t('cropNeed'); return; }
       if (tp + tr < 1) { err.textContent = t('needTarget'); return; }
       if (d.starts_on && d.ends_on && d.ends_on < d.starts_on) { err.textContent = t('badDates'); return; }
       const btn = $('#adsave', m); btn.disabled = true;
       try {
-        btn.textContent = t('painting'); await ensureFonts(); paint();
+        btn.textContent = t('painting'); await ensureFonts(); await paint();
         const dir = 'c/' + (c?.poster_path?.split('/')[1] || crypto.randomUUID()), stamp = Date.now().toString(36), up = async (name, blob, type) => {
           const { error } = await sb.storage.from('ads').upload(dir + '/' + name, blob, { contentType: type, upsert: false, cacheControl: '31536000' }); if (error) throw error;
           return sb.storage.from('ads').getPublicUrl(dir + '/' + name).data.publicUrl;
         };
         btn.textContent = t('uploading');
-        const textChanged = !c || o.advertiser !== c.advertiser || o.line !== (c.line || '') || o.demo !== !!c.is_demo;
         const row = { advertiser: o.advertiser, line: o.line, target_posts: tp, target_reels: tr, starts_on: d.starts_on || null, ends_on: d.ends_on || null, status: f.active.checked ? 'active' : 'paused', is_demo: o.demo };
-        if (st.file) {   // new poster: keep the original (downscaled only if huge)
-          let blob = st.file, type = st.file.type || 'image/png', ext = type === 'image/jpeg' ? 'jpg' : type === 'image/webp' ? 'webp' : 'png';
-          if (st.file.size > 4.5 * 1024 * 1024 || Math.max(st.img.naturalWidth, st.img.naturalHeight) > 2400) {
-            const s = 2000 / Math.max(st.img.naturalWidth, st.img.naturalHeight), cv = document.createElement('canvas'); cv.width = Math.round(st.img.naturalWidth * Math.min(1, s)); cv.height = Math.round(st.img.naturalHeight * Math.min(1, s));
-            cv.getContext('2d').drawImage(st.img, 0, 0, cv.width, cv.height); blob = await toBlob(cv, 'image/jpeg', 0.92); type = 'image/jpeg'; ext = 'jpg';
-          }
-          row.poster_path = dir + '/poster-' + stamp + '.' + ext; row.poster_url = await up('poster-' + stamp + '.' + ext, blob, type);
-          row.poster_w = st.img.naturalWidth; row.poster_h = st.img.naturalHeight;
+        if (st.cropped && st.blob && !builtin) {   // cropped banner at the exact Atur band size
+          row.poster_path = dir + '/poster-' + stamp + '.png'; row.poster_url = await up('poster-' + stamp + '.png', st.blob, 'image/png');
+          row.poster_w = AD_CROP.w; row.poster_h = AD_CROP.h;
         }
-        if (st.file || textChanged) {
+        if ((st.cropped || !c) && !builtin) {
+          if (!bands.post) { bands.post = paintBand('post', st.img, o); bands.reel = paintBand('reel', st.img, o); }
           row.band_post_url = await up('band-post-' + stamp + '.png', await toBlob(bands.post), 'image/png');
           row.band_reel_url = await up('band-reel-' + stamp + '.png', await toBlob(bands.reel), 'image/png');
         }

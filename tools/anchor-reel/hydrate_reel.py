@@ -5,6 +5,7 @@ Admin "Make reel" can select posts that exist only in Supabase (live-fetched
 Kalavad stories with ids >= 5e9). The renderer still reads data/app.db from the
 `data` branch, so those stories must be upserted before make_reel.py runs.
 
+  python tools/anchor-reel/hydrate_reel.py --live-kalavad
   python tools/anchor-reel/hydrate_reel.py --request-id 17
   python tools/anchor-reel/hydrate_reel.py --bundle-file bundle.json --db data/app.db
 """
@@ -15,6 +16,9 @@ from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import reel_script
 UA = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/124 Safari/537.36'
 
 
@@ -114,6 +118,41 @@ def local_media_url(path):
     return '/api/media/' + os.path.basename(path) if path else ''
 
 
+def fetch_live_kalavad(req_url=None, secret=None):
+    """Pull the live last-24-hours Kalavad posts + stories from Supabase."""
+    req_url = req_url or os.environ.get('REQ_URL') or 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-requests'
+    secret = secret or os.environ.get('KALAVAD_SYNC_SECRET') or ''
+    if not secret:
+        raise SystemExit('hydrate: KALAVAD_SYNC_SECRET is missing')
+    body = json.dumps({'action': 'live_kalavad'}).encode()
+    req = urllib.request.Request(req_url, data=body, method='POST', headers={
+        'content-type': 'application/json', 'x-sync-secret': secret,
+    })
+    with urllib.request.urlopen(req, timeout=45) as r:
+        bundle = json.load(r)
+    if not bundle.get('ok'):
+        raise SystemExit('hydrate: live_kalavad failed: ' + json.dumps(bundle)[:240])
+    return bundle
+
+
+def hydrate_live_kalavad(db=None, download_images=True):
+    bundle = fetch_live_kalavad()
+    stories = bundle.get('stories') or []
+    posts = bundle.get('posts') or []
+    fake = {
+        'request': {
+            'story_ids': [int(s['id']) for s in stories if s.get('id') is not None],
+            'post_ids': [int(p['id']) for p in posts if p.get('id') is not None],
+        },
+        'stories': stories,
+        'posts': posts,
+        'mandi_rates': bundle.get('mandi_rates') or [],
+        'custom_script': '',
+    }
+    print('hydrate: live 24h Kalavad stories', len(fake['request']['story_ids']))
+    return upsert_bundle(fake, db=db, download_images=download_images)
+
+
 def fetch_bundle(request_id, req_url=None, secret=None):
     req_url = req_url or os.environ.get('REQ_URL') or 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-requests'
     secret = secret or os.environ.get('KALAVAD_SYNC_SECRET') or ''
@@ -190,21 +229,19 @@ def upsert_bundle(bundle, db=None, download_images=True):
             print('hydrate: story', sid, 'missing from bundle')
             continue
 
-        override = p.get('media_override') if p else None
-        if isinstance(override, str):
-            try:
-                override = json.loads(override)
-            except Exception:
-                override = None
+        override = reel_script.parse_override(p.get('media_override') if p else None)
         slides = _slide_urls(p.get('slides') if p else None)
+        preferred = reel_script.prefer_reel_photo(p or {}, s or {})
         photo_urls = []
         for u in (
+            _https(preferred.get('url')),
             _https((override or {}).get('url') if isinstance(override, dict) else ''),
-            _https(s.get('image_url')),
+            _https((override or {}).get('poster') if isinstance(override, dict) else ''),
             _https(p.get('frame_url') if p else ''),
             slides[0] if slides else '',
             _https(p.get('reel_frame_url') if p else ''),
             *(slides[1:] if slides else []),
+            _https(s.get('image_url')) if reel_script.is_own_post_media(s.get('image_url')) or reel_script.is_ai_ref_photo(s.get('image_url')) else '',
         ):
             if u and u not in photo_urls:
                 photo_urls.append(u)
@@ -228,8 +265,9 @@ def upsert_bundle(bundle, db=None, download_images=True):
             'remote_images': photo_urls,
         }, ensure_ascii=False)
 
-        title = s.get('title') or (p or {}).get('headline') or f'story {sid}'
-        excerpt = s.get('excerpt') or (p or {}).get('summary') or ''
+        # Latest edited post copy wins over the original story row.
+        title = (p or {}).get('headline') or s.get('title') or f'story {sid}'
+        excerpt = (p or {}).get('summary') or s.get('excerpt') or ''
         body = s.get('body') or excerpt
         link = s.get('link') or ''
         link_hash = hashlib.sha1((link or f'hydrate-{sid}').encode()).hexdigest()
@@ -264,7 +302,7 @@ def upsert_bundle(bundle, db=None, download_images=True):
         if p:
             pid = int(p['id'])
             headline = p.get('headline') or title
-            summary = p.get('summary') or excerpt
+            summary = reel_script.strip_filler(p.get('summary') or excerpt)
             keywords = _json_text(p.get('keywords'))
             hashtags = _json_text(p.get('hashtags'))
             status = p.get('status') or 'draft'
@@ -327,15 +365,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--request-id', type=int, default=int(os.environ.get('REQ_ID') or 0) or None)
     ap.add_argument('--bundle-file')
+    ap.add_argument('--live-kalavad', action='store_true', help='hydrate fresh last-24h Kalavad posts/stories from live Supabase')
     ap.add_argument('--db')
     ap.add_argument('--no-download', action='store_true')
     a = ap.parse_args()
+    if a.live_kalavad or (not a.bundle_file and not a.request_id):
+        hydrate_live_kalavad(db=a.db, download_images=not a.no_download)
+        if not a.request_id and not a.bundle_file:
+            return 0
     if a.bundle_file:
         bundle = json.load(open(a.bundle_file, encoding='utf8'))
     elif a.request_id:
         bundle = fetch_bundle(a.request_id)
     else:
-        ap.error('--request-id or --bundle-file is required')
+        return 0
     upsert_bundle(bundle, db=a.db, download_images=not a.no_download)
     write_custom_script(bundle)
     return 0

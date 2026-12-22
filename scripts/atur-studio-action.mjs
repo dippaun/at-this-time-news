@@ -21,6 +21,16 @@ import {
 } from './atur-bridge-client.mjs';
 import { renderPosterTemplate, renderPosterDetail } from '../lib/poster-template.mjs';
 import { atmDate } from '../lib/atm-layout.mjs';
+import {
+  buildSpokenReelScript,
+  dedupeSpokenLines,
+  findVillageName,
+  preferReelPhoto,
+  sanitizeReelCaption,
+  stripFiller,
+  stripPublishers,
+} from '../lib/reel-script.mjs';
+import { isFreshNews } from '../lib/news-age.mjs';
 
 process.env.POSTER_MODE = 'template';
 
@@ -64,6 +74,14 @@ async function resolvePhotoForPost(post, customQuery, customUrl) {
   if (customUrl && /\/storage\/v1\/object\/public\/post-media\//.test(customUrl)) {
     return { bytes: await downloadCleanPhoto(customUrl), via: 'custom-url', detail: customUrl.slice(0, 120), url: customUrl };
   }
+  const preferred = preferReelPhoto(post, { image_url: post.story_image_url });
+  if (preferred.url) {
+    try {
+      return { bytes: await downloadCleanPhoto(preferred.url), via: preferred.via, detail: preferred.url.slice(0, 120), url: preferred.url };
+    } catch (e) {
+      console.error('preferred reel photo skipped:', String(e?.message || e).slice(0, 120));
+    }
+  }
   const generated = await generateKalavadRefPhoto({
     headline: customQuery || post.headline || post.story_title || '',
     summary: post.summary || post.story_excerpt || '',
@@ -95,7 +113,7 @@ const GU_ABBR = [
 
 const PUBLISHERS = /\b(Aajkaal ?Daily|Aajkaal|Divya ?Bhaskar|Sandesh( News)?|Gujarat Samachar|TV9( Gujarati)?|ABP Asmita|VTV( Gujarati| Digital)?|Zee 24 Kalak|GSTV|News18( Gujarati)?|BBC( News)?( Gujarati)?|Akila|Nobat|Khabarchhe|Abtak ?Media)\b|આજકાલ( ડેલી)?|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|ટીવી ?9|એબીપી અસ્મિતા|ઝી 24 કલાક/gi;
 
-const cleanStoryText = (t) => normalizeForGujaratiTts(String(t || '').replace(/^\s*કાલાવડ વિસ્તારમાંથી તાજા સમાચાર\s*[:：]\s*/, ''));
+const cleanStoryText = (t) => normalizeForGujaratiTts(stripFiller(stripPublishers(String(t || '').replace(/^\s*કાલાવડ વિસ્તારમાંથી તાજા સમાચાર\s*[:：]\s*/, ''))));
 
 /** Make text safe for natural Gujarati TTS: expand abbreviations/symbols, drop publishers, newspaper punctuation. */
 export function normalizeForGujaratiTts(text) {
@@ -158,21 +176,9 @@ function placeInKalavadTaluka(lines, sourceText) {
   return lines;
 }
 
-/** Drop near-duplicate story lines (same fact said twice), comparing content-word stems. */
+/** Drop near-duplicate story lines (same fact said twice), using exact, substring, and token-overlap checks. */
 function dropDuplicateLines(lines) {
-  const stems = (l) => new Set((l.match(/[\u0A80-\u0AFF]{3,}/g) || []).map((w) => w.slice(0, 4)));
-  const kept = [];
-  for (const l of lines) {
-    const a = stems(l);
-    const dup = kept.some((k) => {
-      const b = stems(k);
-      if (!a.size || !b.size) return false;
-      const inter = [...a].filter((x) => b.has(x)).length;
-      return inter / Math.min(a.size, b.size) >= 0.7;
-    });
-    if (!dup) kept.push(l);
-  }
-  return kept;
+  return dedupeSpokenLines(lines);
 }
 
 /** Fact-check: drop or rewrite story lines that state anything not supported by the source text. */
@@ -180,7 +186,7 @@ async function reviewAnchorLines(model, key, lines, sourceText) {
   try {
     const o = await claudeJson(model, key, `You are a strict Gujarati news fact-checker. SOURCE is everything we know about a story. Check each SCRIPT line.
 A line is UNSUPPORTED if it states any fact, consequence, damage, action, reaction, investigation step, link, number, place or opinion that is not stated in SOURCE (natural rephrasing of SOURCE facts is fine; neutral anchor phrasing that adds no new claim is fine). A leading city in SOURCE like "જામનગર," is only a dateline.
-For each unsupported line, either rewrite it so it only says what SOURCE says, or drop it (empty string). Keep supported lines unchanged. Also DROP (empty string) any line that repeats a fact already stated in an earlier line, even in different words, unless it adds a new detail. If the first story line does not name the specific village/area of the story or does not say કાલાવડ (when the story is from Kalavad taluka), rewrite it so it starts with the specific place, e.g. "કાલાવડ તાલુકાના નાગપુર ગામમાં...". Keep the order. Keep natural spoken Gujarati TV-anchor style, no abbreviations, no English, no colons or ellipses.
+For each unsupported line, either rewrite it so it only says what SOURCE says, or drop it (empty string). Keep supported lines unchanged. Also DROP (empty string) any line that repeats a fact already stated in an earlier line, even in different words, unless it adds a new detail. If SOURCE names a specific Kalavad taluka village, the first story line may start with that village. If SOURCE names NO village, never invent a village and never say ગામ; refer to મહત્વના મુદ્દા instead. Keep the order. Keep natural spoken Gujarati TV-anchor style, no abbreviations, no English, no colons or ellipses. Strip filler such as "આ સિવાયની વધુ વિગતો ઉપલબ્ધ નથી."
 Return JSON only: {"lines": ["..."]}
 
 SOURCE: ${sourceText}
@@ -234,16 +240,18 @@ Total 65-90 Gujarati words including intro and outro.
 
 STORY RULES:
 - Use ONLY facts stated in the STORY below. Never invent numbers, names, dates, places, causes, quotes or outcomes. If the story is only a headline, rephrase that headline into natural spoken sentences and add no new facts.
-- The first story line must state the main news: the specific village/area + what happened. Mention "કાલાવડ તાલુકાના" where the place is in Kalavad taluka.
+- The first story line must state the main news. If STORY names a specific Kalavad taluka village, mention that village once. If STORY names no village, never say ગામ and never invent a village; use કાલાવડ / મહત્વના મુદ્દા instead.
+- Never repeat the same sentence, headline, or near-duplicate fact twice. If the story is thin, keep the reel short rather than padding by restating the headline.
+- Strip filler such as "આ સિવાયની વધુ વિગતો ઉપલબ્ધ નથી." from spoken lines.
 - Rewrite newspaper headlines into full, natural SPOKEN sentences with verbs (e.g. "...ની તજવીજ હાથ ધરવામાં આવી છે."). NEVER copy the headline verbatim. Never start with a place followed by a colon.
 - Short sentences, one idea each, 8-16 words, active and clear; commas where an anchor breathes; every line ends with "।" or ".".
 - No ellipses (...), no colons, no semicolons, no brackets, no dashes, no abbreviations, no symbols. Write abbreviations fully (ગ્રામ પંચાયત, રૂપિયા, તારીખ, જિલ્લા). Write numbers as Gujarati words when they are small (e.g. ચારસો એકત્રીસ), or plain digits otherwise.
 - Do not name private persons, victims or accused; use roles.
 - Stay neutral and factual: no opinions, no sensational filler, no "આજે/ગઈકાલે" relative days.
 - Never mention any newspaper, channel, website, app or publisher (e.g. AajkaalDaily, Divya Bhaskar, Sandesh). Never write English words; the channel name is always "એટ ધીસ ટાઈમ કાલાવડ".
-- Do not repeat the same sentence or fact twice.
+- Do not repeat the same sentence or fact twice. Never speak the headline and then the same headline again as the summary.
 - A leading place like "જામનગર," or "રાજકોટ," is only the newspaper dateline. Never turn it into a fact (never say the matter is "linked to Jamnagar").
-- LENGTH WITHOUT INVENTING: if the facts are thin, reach 65-90 words with natural anchor phrasing that adds NO new facts, e.g. framing the topic, restating who is involved and where in a second natural way, or a neutral line on what the story is about. Never add consequences, damage, relief work, reactions, investigations or numbers that are not written in the STORY.
+- LENGTH WITHOUT INVENTING: if the facts are thin, keep one crisp newsroom delivery. Do NOT pad by repeating the headline or restating the same fact. Never add consequences, damage, relief work, reactions, investigations or numbers that are not written in the STORY.
 - If a headline is cut off (ends with ... or a half word), simply leave that cut-off part out.
 - STRUCTURE REFERENCE (rhythm only, never copy its content): intro greeting, then the main news with the specific place first, then who is involved and what is being done, then one short neutral closing line about the story, then the sign-off.
   Aim for about 60-80 words so the voice-over lasts 25-35 seconds.
@@ -285,8 +293,10 @@ Place: ${loc}`;
         if (cand.length && dist(candWords) <= dist(best.words)) { fixed = cand; best = { fixed, words: candWords }; }
         words = guWords([ANCHOR_INTRO, ...fixed, ANCHOR_OUTRO].join(' '));
       }
-      fixed = placeInKalavadTaluka(fixed, sourceText);
-      script = [ANCHOR_INTRO, ...fixed, ANCHOR_OUTRO].join(' ');
+      const village = findVillageName(sourceText);
+      if (village) fixed = placeInKalavadTaluka(fixed, sourceText);
+      else fixed = dropDuplicateLines(fixed.map((l) => l.replace(/(^|[\s,])ગામ(?:ે|માં|ના|નું|ની)?/g, '$1મહત્વના મુદ્દા')));
+      script = [ANCHOR_INTRO, ...dropDuplicateLines(fixed), ANCHOR_OUTRO].join(' ');
       words = guWords(script);
       return { script, via: `claude:${model}` };
     } catch (e) {
@@ -298,16 +308,19 @@ Place: ${loc}`;
 
 /** Rule-based spoken fallback when Claude is unavailable: headline -> spoken sentence, no duplicates/publishers. */
 function fallbackAnchorScript(post) {
-  const headline = normalizeForGujaratiTts(post.headline || post.story_title || '');
-  let summary = normalizeForGujaratiTts(post.summary || post.story_excerpt || '');
-  if (summary === headline || headline.includes(summary)) summary = '';
-  const spoken = headline.replace(/^([^,]{2,30}),\s*/, '$1માં, ') + (/[।.]$/.test(headline) ? '' : '।');
-  return { script: [ANCHOR_INTRO, spoken, summary ? summary + (/[।.]$/.test(summary) ? '' : '।') : '', ANCHOR_OUTRO].filter(Boolean).join(' '), via: 'fallback' };
+  const built = buildSpokenReelScript({
+    ...post,
+    headline: normalizeForGujaratiTts(post.headline || post.story_title || ''),
+    summary: normalizeForGujaratiTts(stripFiller(post.summary || post.story_excerpt || '')),
+    story_body: normalizeForGujaratiTts(stripFiller(post.story_body || '')),
+  }, { intro: ANCHOR_INTRO, outro: ANCHOR_OUTRO });
+  return { script: built.script, via: 'fallback' };
 }
 
 async function buildAnchorScript(post, note) {
   const c = await claudeAnchorScript(post, note);
   const out = c || fallbackAnchorScript(post);
+  out.script = dropDuplicateLines(String(out.script || '').split(/(?<=[।.!?])\s+/)).join(' ');
   out.words = guWords(out.script);
   return out;
 }
@@ -374,6 +387,9 @@ async function main() {
 
   const { post } = await callAturBridge({ op: 'get_post', post_id: POST_ID });
   const pubAt = post.story_published_at || post.created_at || Date.now();
+  if (ACTION === 'make_audio_video' && !isFreshNews(pubAt)) {
+    throw new Error(`post #${POST_ID} is outside the live 24-hour Kalavad window`);
+  }
   const loc = post.location || post.story_place || 'કાલાવડ';
 
   if (ACTION === 'update_photo') {
@@ -508,7 +524,7 @@ async function main() {
         callAturBridge({ op: 'upload_storage', bucket: 'reels', path: `${tag}/reel.mp4`, content_type: 'video/mp4', bytes_b64: reelBuf.toString('base64') }, 120000),
       ]);
 
-      const caption = post.caption || `${headline}\n\n📍 ${loc} | @at_this_time_kalavad #AtThisTimeKalavad #Kalavad`;
+      const caption = sanitizeReelCaption(post.caption || `${headline}\n\n📍 ${loc} | @at_this_time_kalavad #AtThisTimeKalavad #Kalavad`);
       const reelRow = await callAturBridge({
         op: 'upsert_reel',
         tag,

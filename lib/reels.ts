@@ -2,6 +2,7 @@
 import { db, log, kvGet, kvSet } from './db';
 import { fetchWithTimeout } from './fetcher';
 import { remoteConfig } from './remote';
+import { MAX_NEWS_AGE_MS } from './news-age';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'dippaun/at-this-time-news';
 const BATCH_MIN = Number(process.env.REEL_BATCH_MIN || 4);
@@ -53,9 +54,12 @@ export async function maybeTriggerReel(wsId: number): Promise<{ triggered: boole
   // Short IG/FB photo posts are skipped so the bulletin is not left with 1 usable story.
   const rows = d.prepare(`SELECT i.id FROM items i JOIN posts p ON p.item_id=i.id AND p.status != 'rejected'
     WHERE i.ws_id=? AND i.tag='kalavad' AND i.kprimary=1 AND COALESCE(i.reel_state,'')=''
-      AND i.image_url LIKE '/api/media/%' AND i.image_url NOT LIKE '/api/media/gen-%'   -- real photos only (the v3 bulletin skips AI covers)
-      AND (length(trim(coalesce(i.body,''))) >= 300 OR length(trim(coalesce(i.description,''))) >= 300 OR length(trim(coalesce(p.summary,''))) >= 300)
-      AND i.published_at > ? ORDER BY i.published_at DESC LIMIT ?`).all(wsId, Date.now() - 21 * 86400e3, BATCH_MAX) as { id: number }[];
+      AND (
+        i.image_src = 'ai-ref' OR i.image_url LIKE '/api/media/gen-ref-%' OR i.image_url LIKE '/api/media/gen-adm-%'
+        OR (i.image_url LIKE '/api/media/%' AND i.image_url NOT LIKE '/api/media/gen-%')
+      )
+      AND (length(trim(coalesce(i.body,''))) >= 40 OR length(trim(coalesce(i.description,''))) >= 40 OR length(trim(coalesce(p.summary,''))) >= 40)
+      AND i.published_at > ? ORDER BY i.published_at DESC LIMIT ?`).all(wsId, Date.now() - MAX_NEWS_AGE_MS, BATCH_MAX) as { id: number }[];
   if (rows.length < BATCH_MIN) return { triggered: false, reason: `${rows.length}/${BATCH_MIN} new stories waiting` };
   const ids = rows.map((r) => r.id).reverse(); // oldest first = bulletin order
   const tag = `kalavad-reel-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`;
