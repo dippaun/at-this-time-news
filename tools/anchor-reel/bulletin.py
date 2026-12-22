@@ -488,16 +488,11 @@ def story_segment(r, kal, work):
 PRIVATE = r'(\(\d{1,3}\)|રહે\.|ઉ\.વ\.|\S+ભાઈ\s+\S+ભાઈ|\S+બેન\s+\S+ભાઈ)'   # extractive lines must not name private persons (age / address / full names)
 IDIOMS = r'(ફીફા|સૂરસૂરિયું|સુરસુરિયું|ઢાંકપીછોડો|ઘોર નિદ્રા|ભીનું સંકેલ|આંખ આડા કાન|\?\!|\!\?)'
 
-PLATFORM = re.compile(r'(summarized by ai|may make mistakes|check important info|\bnews\s*:|ai summary|read more|also read|see also)', re.I)
 def strip_platform(x):
     """Drop platform boilerplate glued in front of a story sentence ('Summarized by AI; it may make mistakes.',
-    'Check important info Jamnagar News : ...'): keep only the text after the last such marker. Empty if nothing is left."""
-    x = x or ''
-    hits = list(PLATFORM.finditer(x))
-    if hits:
-        x = x[hits[-1].end():]
-        x = re.sub(r'^[\s:;,.-]+', '', x)
-    return x.strip()
+    'Check important info Jamnagar News : ...'). Empty if nothing is left."""
+    from gujarati_text import strip_news_boilerplate
+    return strip_news_boilerplate(x or '')
 
 
 def spoken_clean(x):

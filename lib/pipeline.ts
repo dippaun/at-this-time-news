@@ -21,7 +21,7 @@ import { brandForFrame, type FrameBrand } from './brand';
 import { remotePull, remotePush, remoteRunLog } from './remote';
 import { syncAds, adBandDataUri, AD_BAND } from './ads';
 import { richCaption, backfillRichCaptions } from './caption';
-import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
+import { sanitizeHeadline, sanitizePosterText, stripNewsBoilerplate } from './gujarati-text';
 import { MAX_NEWS_AGE_HOURS, MAX_NEWS_AGE_MS, isFreshNews, skipReason } from './news-age';
 /** v2 templates show the ad band through the sponsor strip slot (same 1080x170 band as v3). */
 const withAd = (st: WorkspaceSettings, ad: string | null): WorkspaceSettings => (ad ? { ...st, sponsorUrl: ad, sponsorH: AD_BAND.post.h } : st);
@@ -88,8 +88,8 @@ export async function frameDataForPost(p: any): Promise<FrameData & { points?: s
     rates: normTpl(p.template) === 'mandi' ? ratesForPost(p) : yardRates(p),
     tag: (p.tag && loadKeywords().find((x) => x.key === p.tag)?.gu) || '',
     breaking: Date.now() - Number(p.published_at || 0) < 3 * 3600e3 && Number(p.score) >= 8,
-    points: Array.isArray(fl.cap?.points) ? fl.cap.points.map((x: any) => noEmoji(String(x))) : [],
-    body: Array.isArray(fl.cap?.body) ? fl.cap.body.map((x: any) => noEmoji(String(x))) : [],
+    points: Array.isArray(fl.cap?.points) ? fl.cap.points.map((x: any) => noEmoji(String(x))).filter(Boolean) : [],
+    body: Array.isArray(fl.cap?.body) ? fl.cap.body.map((x: any) => noEmoji(String(x))).filter(Boolean) : [],
     slide2: fl.slide2 || null,
   };
 }
@@ -194,6 +194,9 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
     if (e.description && !it.description) it.description = e.description;
     d.prepare('UPDATE items SET image_url=?, description=? WHERE id=?').run(isKalavadItem(it) ? (it.image_url || '') : (it.image_url || ''), it.description || '', it.id);
   }
+  it.title = sanitizeHeadline(it.title) || it.title;
+  it.description = sanitizePosterText(it.description || '', { collapse: false });
+  if (it.body) it.body = sanitizePosterText(it.body, { collapse: false });
   const lang = langOverride || ws.settings.language;
   const s = await summarize(it, lang, { provider: ws.settings.aiProvider, geminiModel: ws.settings.geminiModel, claudeModel: ws.settings.model }, wsId);
   const now = Date.now();
@@ -228,7 +231,7 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   // re-rendered poster loses its promotion footer until the next ads sync (and stays without it if that sync does not run).
   let flagsOut = flags;
   if (existing?.flags) { try { const prev = JSON.parse(existing.flags || '{}'); if (prev.ad || prev.adOff || prev.slide2) flagsOut = JSON.stringify({ ...JSON.parse(flags), ...(prev.ad ? { ad: prev.ad } : {}), ...(prev.adOff ? { adOff: true } : {}), ...(prev.slide2 ? { slide2: prev.slide2 } : {}) }); } catch { /* keep new flags */ } }
-  const caption = rich ? rich.caption : brandCaption(ws.settings, s.headline, tpl, it, s.score, tpl === 'mandi' && s.yard ? `${s.yard} બજાર ભાવ` : '');
+  const caption = stripNewsBoilerplate(rich ? rich.caption : brandCaption(ws.settings, s.headline, tpl, it, s.score, tpl === 'mandi' && s.yard ? `${s.yard} બજાર ભાવ` : ''));
   const tagsJson = JSON.stringify(rich ? rich.parts.hashtags : s.hashtags);
   if (existing) {
     d.prepare(`UPDATE posts SET headline=?, summary=?, caption=?, keywords=?, hashtags=?, category=?, focus=?, score=?, lang=?, summarizer=?, model=?, template=?, flags=?, rev=rev+1, updated_at=? WHERE id=?`)

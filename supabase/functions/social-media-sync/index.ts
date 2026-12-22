@@ -9,6 +9,7 @@ import * as F from './fetchers.js';
 import * as A from './apify.js';
 import * as K from './kalavad-filter.js';
 import { MAX_NEWS_AGE_HOURS, isFreshNews, skipReason } from '../_shared/news-age.ts';
+import { sanitizeHeadline, sanitizePosterText, stripNewsBoilerplate } from '../_shared/gujarati-text.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -236,7 +237,7 @@ async function runScan(results: Result[], trigger: string, by: string | null) {
 // Creates the stories + posts rows RIGHT AWAY (ids from private.mandi_share_seq, like the admin mandi drafts): status 'draft', our wording in Gujarati,
 // the item's photo (or video thumbnail) copied into our Storage. The source account / page is never named in the post; the source link stays in
 // stories.link (admin only). The admin draws Slide 1 + 2 live in the AT THIS TIME MEDIA frame with the post's DB promotion, so it shows in Drafts at once.
-const strip = (t: string) => String(t || '').replace(/https?:\/\/\S+/g, ' ').replace(/[#@][\w\u0A80-\u0AFF_.]+/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+const strip = (t: string) => sanitizePosterText(stripNewsBoilerplate(String(t || '').replace(/https?:\/\/\S+/g, ' ').replace(/[#@][\w\u0A80-\u0AFF_.]+/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()), { collapse: false });
 async function ogImage(url: string): Promise<string | null> {
   try {
     if (!/^https:\/\//.test(url) || /google\.[a-z.]+\/maps|maps\.app\.goo/.test(url)) return null;
@@ -250,8 +251,8 @@ type Rewritten = { headline: string; summary: string; points: string[]; location
 async function rewrite(text: string, place: string): Promise<Rewritten> {
   const key = await vaultKey('gemini_api_key', 'GEMINI_API_KEY'), ckey = await vaultKey('anthropic_api_key', 'ANTHROPIC_API_KEY');
   const clean = strip(text);
-  const fallback = () => { const lines = clean.split(/\n+/).map((x) => x.trim()).filter(Boolean); const head = (lines.find((x) => x.length >= 12) || lines[0] || '').slice(0, 110);
-    return { headline: head, summary: lines.filter((x) => x !== head).join(' ').slice(0, 420) || head, points: [] as string[], location: place || 'કાલાવડ', hashtags: [] as string[], model: 'extractive' as string }; };
+  const fallback = () => { const lines = clean.split(/\n+/).map((x) => sanitizePosterText(x.trim())).filter(Boolean); const head = sanitizeHeadline(lines.find((x) => x.length >= 12) || lines[0] || '').slice(0, 110);
+    return { headline: head, summary: sanitizePosterText(lines.filter((x) => x !== head).join(' ').slice(0, 420) || head), points: [] as string[], location: place || 'કાલાવડ', hashtags: [] as string[], model: 'extractive' as string }; };
   if ((!key && !ckey) || clean.length < 8) return fallback();
   const prompt = 'You are the senior Gujarati news editor of the AT THIS TIME KALAVAD news page (Kalavad taluka, Jamnagar district, Gujarat, India). Rewrite the social-media post / lead below as a short, factual local news item. '
     + 'LANGUAGE: crisp, natural, newspaper-standard Gujarati in Gujarati script only; no Hindi words or Devanagari, no Hinglish, no English words except proper names that have no Gujarati form; no emojis. '
@@ -265,10 +266,10 @@ async function rewrite(text: string, place: string): Promise<Rewritten> {
   const okText = (t: string) => !/[\u0900-\u0A7F\u0B00-\u0DFF]/.test(t) && (digits(t).match(/\d+(?:[.,]\d+)?/g) || []).every((n) => srcNums.has(n.replace(/,/g, '')) || Number(n.replace(/,/g, '')) <= 10);
   const accept = (o: any) => {
     if (!o?.headline || !o?.summary) return null;
-    const pts: string[] = (Array.isArray(o.points) ? o.points : []).map((x: any) => strip(String(x)).slice(0, 160)).filter((x: string) => x && okText(x)).slice(0, 4);
+    const pts: string[] = (Array.isArray(o.points) ? o.points : []).map((x: any) => sanitizePosterText(strip(String(x))).slice(0, 160)).filter((x: string) => x && okText(x)).slice(0, 4);
     if (!okText(o.headline + ' ' + o.summary)) return null;
-    return { headline: strip(o.headline).slice(0, 120), summary: strip(o.summary).slice(0, 700), points: pts,
-      location: strip(o.location || place || 'કાલાવડ').slice(0, 40) || 'કાલાવડ', hashtags: (Array.isArray(o.hashtags) ? o.hashtags : []).map((x: any) => String(x).replace(/[#\s]/g, '')).filter(Boolean).slice(0, 8) };
+    return { headline: sanitizeHeadline(strip(o.headline)).slice(0, 120), summary: sanitizePosterText(strip(o.summary)).slice(0, 700), points: pts,
+      location: sanitizePosterText(strip(o.location || place || 'કાલાવડ')).slice(0, 40) || 'કાલાવડ', hashtags: (Array.isArray(o.hashtags) ? o.hashtags : []).map((x: any) => String(x).replace(/[#\s]/g, '')).filter(Boolean).slice(0, 8) };
   };
   if (ckey) { // primary writer: Claude
     for (let k = 0; k < 2; k++) { const c = await claudeJson(ckey, prompt); const ok = c && accept(c.json); if (ok) return { ...ok, model: c!.model }; if (!c) break; }

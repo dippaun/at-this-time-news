@@ -208,16 +208,16 @@ const STOP = new Set(('a an the of in on at to for from by with and or is are wa
   'છે અને માં ના ની નું નો ને થી પર એ આ તે કે શું હતી હતો હતું છતાં માટે સાથે પણ જ તો રહ્યા રહી રહ્યો બાદ દ્વારા કર્યું કરી કર્યો કરવા થયો થઈ થયા સુધી હવે વધુ').split(/\s+/));
 
 function extractive(it: In, lang: 'en' | 'gu'): Summary {
-  const clean = it.title.replace(/\s+[-|–]\s+[^-|–]+$/, '').trim();
+  const clean = sanitizeHeadline(it.title).replace(/\s+[-|–]\s+[^-|–]+$/, '').trim();
   // Gujarati portals often write "Headline: sub-headline" — split it for a tighter frame
   const parts = clean.split(/:\s*/);
   const split = parts.length >= 2 && parts[0].length >= 15 && parts.slice(1).join(': ').length >= 15;
   const head = split ? parts[0] : clean;
   const headline = head.length > 95 ? head.slice(0, 92).replace(/\s+\S*$/, '') + '…' : head;
   const gu = (x: string) => /[\u0A80-\u0AFF]/.test(x);
-  const desc = it.description && gu(it.description) === gu(clean) ? it.description : '';
-  const sentences = desc.split(/(?<=[.!?।])\s+/).map((s) => s.trim())
-    .filter((s) => s.length > 25 && !clean.startsWith(s.slice(0, 30)) && !/follow|read more|click here|subscribe|appeared first|ફોલો કરો/i.test(s));
+  const desc = it.description && gu(it.description) === gu(clean) ? sanitizePosterText(it.description) : '';
+  const sentences = desc.split(/(?<=[.!?।])\s+/).map((s) => sanitizePosterText(s.trim()))
+    .filter((s) => s.length > 25 && !clean.startsWith(s.slice(0, 30)) && !/follow|read more|click here|subscribe|appeared first|ફોલો કરો|summarized by ai|check important info/i.test(s));
   let summary = [split ? parts.slice(1).join(': ') + '.' : '', ...sentences].filter(Boolean).slice(0, 3).join(' ');
   if (summary.length > 320) summary = summary.slice(0, 317).replace(/\s+\S*$/, '') + '…';
   if (!summary) summary = split ? parts.slice(1).join(': ') : clean;

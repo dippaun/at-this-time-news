@@ -10,6 +10,7 @@ import { mentions, isNoise, type Keyword } from './keywords';
 import { kalavadQueries } from './kalavad';
 import { kvGet, kvSet } from './db';
 import { MAX_NEWS_AGE_HOURS, isFreshNews } from './news-age';
+import { sanitizeHeadline, sanitizePosterText } from './gujarati-text';
 
 export type Mention = { via: string; title: string; link: string; description: string; publisher: string; image: string; published: number };
 export type SourceReport = { source: string; ok: boolean; found: number; error?: string };
@@ -18,7 +19,7 @@ const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Geck
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', textNodeName: '#text', processEntities: true, htmlEntities: true });
 const txt = (v: any): string => (v == null ? '' : typeof v === 'object' ? String(Array.isArray(v) ? txt(v[0]) : v['#text'] ?? '') : String(v));
-const strip = (s: string) => (s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
+const strip = (s: string) => sanitizePosterText((s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim());
 
 async function get(url: string, ms = 20000, headers: Record<string, string> = {}) {
   const ac = new AbortController();
@@ -44,7 +45,7 @@ async function rss(url: string, via: string, defaultPublisher = ''): Promise<Men
     let link = txt(it.link).trim();
     const bing = link.match(/[?&]url=([^&]+)/); if (via === 'bing' && bing) link = decodeURIComponent(bing[1]);
     const gn = link.includes('news.google.com');
-    return { via, title, link, description: gn ? '' : strip(txt(it.description)).slice(0, 1200), publisher, image: '', published: Date.parse(txt(it.pubDate)) || 0 };
+    return { via, title: sanitizeHeadline(title) || title, link, description: gn ? '' : strip(txt(it.description)).slice(0, 1200), publisher, image: '', published: Date.parse(txt(it.pubDate)) || 0 };
   });
 }
 
