@@ -86,7 +86,7 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
       select p.*,
              s.title as story_title, s.excerpt as story_excerpt, s.body as story_body,
              s.link as story_link, s.publisher as story_publisher, s.image_url as story_image_url,
-             s.published_at as story_published_at, s.place as story_place, s.tag as story_tag
+             s.published_at as story_published_at, s.place as story_place, s.tag as story_tag, s.kalavad as story_kalavad
       from public.posts p
       left join public.stories s on s.id = p.story_id
       where p.id = ${postId}
