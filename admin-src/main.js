@@ -112,7 +112,7 @@ const can = { edit: () => ['admin', 'editor'].includes(S.me?.role), admin: () =>
 // "Share mandi rates" panel: its own lazy bundle (satori + fonts are ~2 MB, loaded only on the Mandi page)
 const MS_URL = new URL('mandi-share.js?v=ms3', import.meta.url).href;
 async function mandiShare(el, o) { if (!el) return; try { const m = await import(/* @vite-ignore */ MS_URL); m.mountMandiShare(el, { sb, esc, toast, can, lang: () => lang, brand: { handle: '@at_this_time_kalavad' }, ...o }); } catch (e) { console.error('mandi share', e); el.innerHTML = ''; } }
-let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, callAI }));   // select posts -> reel request
+let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, callAI, callAturBridge }));   // select posts -> reel request
 let VAL = null; const val = () => (VAL ||= validationModule({ sb, esc, ic, toast, L: () => lang }));   // news validation analyzer (no-content tab)
 let AD = null; let PROMO = null; const promo = () => (PROMO ||= promoModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Include promotion (per-post ad)
 let SM = null; const social = () => (SM ||= socialModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Social Media tab (tracked accounts + keywords)
@@ -554,66 +554,10 @@ const VIEWS = {
   },
 
   async reels(v, live) {
-    const { data } = await sb.from('reels').select('*').order('created_at', { ascending: false }); if (!live()) return;
-    const ed = can.edit(); const R = rm(); const rows = data || [];
-    v.innerHTML = `<div id="rq"></div><div class="reels">${rows.map((r) => {
-      const cap = r.caption || R.defaultCaption(r.title || r.tag);
-      return `<div class="panel reel ${r.hidden ? 'dim' : ''}" data-reelcard="${esc(r.tag)}"><div class="rv" data-url="${esc(r.url)}" data-poster="${esc(r.poster || '')}" style="background-image:url('${esc(r.poster || '')}')"><span class="tag">REEL 9:16</span><div class="play"><span><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span></div></div>
-        <div class="reel-b"><b class="gu reel-t">${esc(r.title || r.tag)}</b><small class="muted mono">${fmt(r.created_at)} · ${(r.story_ids || []).length} stories</small>
-        <div class="row rq-actions">
-          ${ed ? `<button type="button" class="btn sm" data-gedit="${esc(r.tag)}">✎ ${lang === 'gu' ? 'ફેરફાર' : 'Edit'}</button>` : ''}
-          <button type="button" class="btn sm" data-gcopy="${esc(r.tag)}">${lang === 'gu' ? 'કૅપ્શન કૉપિ' : 'Copy'}</button>
-          <button type="button" class="btn sm" data-gshare="${esc(r.tag)}">${lang === 'gu' ? 'શેર' : 'Share'}</button>
-          <a class="btn sm" href="${esc(r.url)}" download="${esc(r.tag)}.mp4" target="_blank" rel="noopener">${ic('ext')} MP4</a>
-          <button type="button" class="btn sm" data-gig="${esc(r.tag)}">IG</button>
-          ${ed ? `<button type="button" class="btn sm" data-hide="${esc(r.tag)}" data-v="${r.hidden ? '0' : '1'}">${esc(r.hidden ? t('show') : t('hide'))}</button>` : ''}
-        </div>
-        ${ed ? `<div class="rq-edit" data-geditbox="${esc(r.tag)}" hidden>
-          <label><span class="lt">${lang === 'gu' ? 'શીર્ષક' : 'Title'}</span><input type="text" class="gu" data-gtitle maxlength="100" value="${esc(r.title || '')}"></label>
-          <label><span class="lt" style="display:flex;justify-content:space-between;align-items:center"><span>${lang === 'gu' ? 'Instagram કૅપ્શન' : 'Instagram caption'}</span><button type="button" class="btn sm" data-gai="${esc(r.tag)}">✨ AI</button></span><textarea rows="4" class="gu" data-gcap>${esc(cap)}</textarea></label>
-          <label><span class="lt">${lang === 'gu' ? 'એન્કર સ્ક્રિપ્ટ' : 'Anchor script'}</span><textarea rows="4" class="gu" data-gscr>${esc(r.script || '')}</textarea></label>
-          <div class="row" style="justify-content:flex-end"><button type="button" class="btn sm primary" data-gsave="${esc(r.tag)}">${esc(t('save'))}</button></div>
-        </div>` : ''}
-        </div></div>`;
-    }).join('') || `<div class="empty big">${esc(t('noData'))}</div>`}</div>`;
-    $$('.rv', v).forEach((el) => el.addEventListener('click', () => {
-      $$('.rv video', v).forEach((x) => { x.pause(); x.remove(); }); $$('.rv .play', v).forEach((p) => (p.style.display = ''));
-      const vid = document.createElement('video'); vid.src = el.dataset.url; if (el.dataset.poster) vid.poster = el.dataset.poster;
-      vid.controls = true; vid.autoplay = true; vid.playsInline = true; vid.preload = 'metadata';
-      vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
-      el.appendChild(vid); $('.play', el).style.display = 'none'; vid.play().catch(() => {});
-    }));
-    const byTag = Object.fromEntries(rows.map((r) => [r.tag, r]));
-    const capOf = (tag) => { const bx = $(`[data-geditbox="${CSS.escape(tag)}"]`, v); const ta = bx && $('[data-gcap]', bx); return ta ? ta.value.trim() : (byTag[tag]?.caption || R.defaultCaption(byTag[tag]?.title || tag)); };
-    $$('[data-gedit]', v).forEach((b) => (b.onclick = () => { const bx = $(`[data-geditbox="${CSS.escape(b.dataset.gedit)}"]`, v); if (bx) bx.hidden = !bx.hidden; }));
-    $$('[data-gcopy]', v).forEach((b) => (b.onclick = async () => { await R.copyText(capOf(b.dataset.gcopy)); toast('✓ ' + (lang === 'gu' ? 'કૅપ્શન કૉપિ થયું' : 'Caption copied')); }));
-    $$('[data-gshare]', v).forEach((b) => (b.onclick = () => { const r = byTag[b.dataset.gshare]; if (r) R.shareReel({ title: r.title || r.tag, caption: capOf(r.tag), url: r.url }); }));
-    $$('[data-gig]', v).forEach((b) => (b.onclick = async () => { await R.copyText(capOf(b.dataset.gig)); toast(lang === 'gu' ? 'ડેમો: કૅપ્શન કૉપિ થયું છે. Instagram ઓટો-પબ્લિશિંગ હજુ જોડાયેલું નથી — MP4 ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Demo: caption copied. Direct Instagram publishing is not connected yet — download the MP4 and post it.', 'info'); }));
-    let gv = 0;
-    $$('[data-gai]', v).forEach((b) => (b.onclick = async () => {
-      const tag = b.dataset.gai, bx = $(`[data-geditbox="${CSS.escape(tag)}"]`, v); if (!bx) return;
-      b.disabled = true;
-      try {
-        const res = await callAI({ mode: 'reel_caption', title: $('[data-gtitle]', bx).value.trim(), script: $('[data-gscr]', bx).value.trim(), variant: gv++ });
-        if (res?.caption) { $('[data-gcap]', bx).value = res.caption; toast('✓ AI'); }
-        else toast(res?.message || res?.error || 'AI error', 'err');
-      } catch (e) { toast(e?.message || 'AI error', 'err'); }
-      b.disabled = false;
-    }));
-    $$('[data-gsave]', v).forEach((b) => (b.onclick = async () => {
-      const tag = b.dataset.gsave, bx = $(`[data-geditbox="${CSS.escape(tag)}"]`, v); if (!bx) return;
-      b.disabled = true;
-      const upd = { title: $('[data-gtitle]', bx).value.trim(), caption: $('[data-gcap]', bx).value.trim(), script: $('[data-gscr]', bx).value.trim() };
-      const { error } = await sb.from('reels').update(upd).eq('tag', tag);
-      b.disabled = false;
-      if (error) return toast(error.message, 'err');
-      await sb.from('reel_requests').update(upd).eq('tag', tag);
-      const card = $(`[data-reelcard="${CSS.escape(tag)}"]`, v);
-      if (card) $('.reel-t', card).textContent = upd.title || tag;
-      toast('✓ ' + t('save'));
-    }));
-    R.panel($('#rq', v), live);
-    $$('[data-hide]', v).forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('reels').update({ hidden: b.dataset.v === '1' }).eq('tag', b.dataset.hide); if (error) return toast(error.message, 'err'); renderView(); }));
+    const R = rm();
+    v.innerHTML = `<div id="rq"></div><div id="reel-gallery"></div>`;
+    await R.panel($('#rq', v), live); if (!live()) return;
+    await R.gallery($('#reel-gallery', v), live);
   },
 
   ads: (v, live) => ads().view(v, live),

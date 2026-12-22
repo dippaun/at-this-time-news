@@ -1,29 +1,41 @@
-// "Make reel from selected posts" + full Reels tab Edit / AI Caption / Share / Re-render controls.
+// "Make reel from selected posts" + full Reels tab management with post-level parity.
 export function reelMaker(ctx) {
-  const { sb, $, $$, esc, toast, ic, can, L, fmt, ago, callAI } = ctx;
+  const { sb, $, $$, esc, toast, ic, can, L, fmt, ago, callAI, callAturBridge } = ctx;
   const MAX = 8;
+  const DEFAULT_AD = 7;
   const tx = {
     gu: { sel: 'પસંદ', make: 'રીલ બનાવો', clear: 'સાફ કરો', order: 'રીલનો ક્રમ', title: 'રીલનું શીર્ષક', titlePh: 'કાલાવડ સમાચાર બુલેટિન', submit: 'રીલ બનાવવા મોકલો',
-      hint: 'AI રિપોર્ટર આ જ ક્રમમાં દરેક સમાચાર વાંચશે. ઉપર/નીચે ખસેડી ક્રમ બદલો.', sent: 'રીલ કતારમાં મૂકી — સ્ટેટસ રીલ્સ પેજ પર', max: `વધુમાં વધુ ${MAX} પોસ્ટ`,
+      hint: 'AI રિપોર્ટર આ જ ક્રમમાં દરેક સમાચાર વાંચશે. ઉપર/નીચે ખસેડી અથવા ખેંચીને ક્રમ બદલો.', sent: 'રીલ કતારમાં મૂકી — સ્ટેટસ રીલ્સ પેજ પર', max: `વધુમાં વધુ ${MAX} પોસ્ટ`,
       myReels: 'પસંદ કરેલી પોસ્ટની રીલ્સ', queued: 'કતારમાં', dispatched: 'શરૂ થાય છે', rendering: 'બની રહી છે', ready: 'તૈયાર', failed: 'નિષ્ફળ', cancelled: 'રદ',
       cancel: 'રદ કરો', dl: 'ડાઉનલોડ', run: 'લૉગ', stories: 'સમાચાર', eta: 'સામાન્ય રીતે 10–20 મિનિટ', mend: 'અંતે આજના બજાર ભાવ (end card) જોડો', mendHint: 'ફક્ત અસલી ભાવ · ભાવ ન હોય તો કંઈ ઉમેરાશે નહીં', none: 'હજુ કોઈ વિનંતી નથી. ઉપર “રીલ બનાવો” પર ક્લિક કરો અથવા ડ્રાફ્ટ કતારમાંથી પોસ્ટ પસંદ કરો.', pick: 'પોસ્ટ પસંદ કરો',
-      edit: 'ફેરફાર', close: 'બંધ', caption: 'Instagram કૅપ્શન', script: 'એન્કર સ્ક્રિપ્ટ (ગુજરાતી)', customScript: 'કસ્ટમ એન્કર સ્ક્રિપ્ટ (વૈકલ્પિક)', customScriptPh: 'ખાલી રાખો તો AI જાતે સ્ક્રિપ્ટ બનાવશે; લખશો તો આ જ ગુજરાતી સ્ક્રિપ્ટ વંચાશે (સમાચાર વચ્ચે --- મૂકો)',
-      aiCap: 'AI કૅપ્શન', aiWorking: 'AI લખી રહ્યું છે…', save: 'સેવ કરો', saved: 'સેવ થયું', rerender: 'નવી સ્ક્રિપ્ટથી ફરી બનાવો', rerenderSent: 'નવી સ્ક્રિપ્ટ સાથે રીલ કતારમાં મૂકી',
-      copyCap: 'કૅપ્શન કૉપિ', copied: 'કૅપ્શન કૉપિ થયું', share: 'શેર', igPost: 'Instagram પોસ્ટ',
+      edit: 'ફેરફાર', close: 'બંધ', caption: 'Instagram કૅપ્શન', script: 'ગુજરાતી વૉઇસઓવર સ્ક્રિપ્ટ', customScript: 'કસ્ટમ એન્કર સ્ક્રિપ્ટ (વૈકલ્પિક)', customScriptPh: 'ખાલી રાખો તો AI જાતે સ્ક્રિપ્ટ બનાવશે; લખશો તો આ જ ગુજરાતી સ્ક્રિપ્ટ વંચાશે (સમાચાર વચ્ચે --- મૂકો)',
+      aiCap: 'AI કૅપ્શન', aiScr: 'AI સ્ક્રિપ્ટ', aiWorking: 'AI લખી રહ્યું છે…', save: 'સેવ કરો', saved: 'સેવ થયું', rerender: 'ફરી બનાવો', rerenderSent: 'નવી સ્ક્રિપ્ટ અને ક્રમ સાથે રીલ કતારમાં મૂકી',
+      copyCap: 'કૅપ્શન કૉપિ', copied: 'કૅપ્શન કૉપિ થયું', share: 'શેર', igPost: 'Instagram પર અપલોડ',
       igStub: 'ડેમો: રીલ અને કૅપ્શન તૈયાર (કૅપ્શન કૉપિ થયું છે). Instagram ઓટો-પબ્લિશિંગ હજુ જોડાયેલું નથી — MP4 ડાઉનલોડ કરીને પોસ્ટ કરો.',
-      pickPosts: 'સમાચાર પસંદ કરો (1–8)', noCap: 'કૅપ્શન ખાલી છે' },
+      pickPosts: 'સમાચાર પસંદ કરો (1–8)', noCap: 'કૅપ્શન ખાલી છે',
+      promo: 'જાહેરાત / પ્રમોશન', promoHint: 'પસંદ કરેલી જાહેરાત Supabaseમાં સેવ થાય છે અને આગલી રીલ રેન્ડર વખતે લાગે છે.', nonePromo: 'પ્રમોશન નહીં', defPromo: 'ડિફૉલ્ટ · Atur જીરુ',
+      draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', published: 'પ્રકાશિત', archived: 'આર્કાઇવ', toDraft: 'ડ્રાફ્ટમાં પાછું', markReady: 'તૈયાર માર્ક', markPublished: 'પ્રકાશિત માર્ક', archive: 'આર્કાઇવ', restore: 'પાછી લાવો', del: 'કાઢી નાખો',
+      deepWait: 'Deep તમારી રીલ તૈયાર કરી રહ્યા છે / અપડેટ ટૂંક સમયમાં', deepAudio: 'Deep ઓડિયો + રીલ બનાવી દે?', deepCopy: 'Deep લખાણ બનાવી દે?', deepCap: 'Deep કૅપ્શન બનાવી દે?', deepUpd: 'Deep અપડેટ કરી દે?',
+      gallery: 'તૈયાર રીલ્સ', reorderReels: 'રીલનો ક્રમ', moveUp: 'ઉપર', moveDn: 'નીચે', confirmDel: 'આ રીલ કાઢી નાખીએ?', noPosts: 'આ રીલની પોસ્ટ મળી નથી — ફરી બનાવવા પોસ્ટ જોઈએ',
+      hide: 'છુપાવો', show: 'બતાવો' },
     en: { sel: 'selected', make: 'Make reel', clear: 'Clear', order: 'Reel order', title: 'Reel title', titlePh: 'Kalavad news bulletin', submit: 'Send to the reel maker',
-      hint: 'The AI reporter reads the stories in exactly this order. Move them up/down to change it.', sent: 'Reel queued — follow it on the Reels page', max: `Up to ${MAX} posts`,
+      hint: 'The AI reporter reads the stories in exactly this order. Move them up/down or drag to change it.', sent: 'Reel queued — follow it on the Reels page', max: `Up to ${MAX} posts`,
       myReels: 'Reels from selected posts', queued: 'Queued', dispatched: 'Starting', rendering: 'Rendering', ready: 'Ready', failed: 'Failed', cancelled: 'Cancelled',
       cancel: 'Cancel', dl: 'Download', run: 'Log', stories: 'stories', eta: 'usually 10–20 min', mend: "Add today's mandi rates at the end", mendHint: 'real rates only · nothing is added if none are available', none: 'No requests yet. Click “Make reel” above or select posts in Drafts.', pick: 'Select post',
-      edit: 'Edit', close: 'Close', caption: 'Instagram caption', script: 'Anchor script (Gujarati)', customScript: 'Custom anchor script (optional)', customScriptPh: 'Leave blank for AI script; if entered, the anchor narrates this exact Gujarati text (separate stories with ---)',
-      aiCap: 'AI Caption', aiWorking: 'AI writing…', save: 'Save', saved: 'Saved', rerender: 'Re-render with edited script', rerenderSent: 'Re-render queued with your edited script',
-      copyCap: 'Copy caption', copied: 'Caption copied', share: 'Share', igPost: 'Post to Instagram',
+      edit: 'Edit', close: 'Close', caption: 'Instagram caption', script: 'Gujarati voiceover script', customScript: 'Custom anchor script (optional)', customScriptPh: 'Leave blank for AI script; if entered, the anchor narrates this exact Gujarati text (separate stories with ---)',
+      aiCap: 'AI Caption', aiScr: 'AI Script', aiWorking: 'AI writing…', save: 'Save', saved: 'Saved', rerender: 'Recreate reel', rerenderSent: 'Re-render queued with your script and story order',
+      copyCap: 'Copy caption', copied: 'Caption copied', share: 'Share', igPost: 'Upload to Instagram',
       igStub: 'Demo: reel & caption ready (caption copied). Direct Instagram publishing is not connected yet — download the MP4 and post it.',
-      pickPosts: 'Pick stories (1–8)', noCap: 'Caption is empty' },
+      pickPosts: 'Pick stories (1–8)', noCap: 'Caption is empty',
+      promo: 'Ad / promotion', promoHint: 'The chosen ad is saved in Supabase and applied the next time this reel is rendered.', nonePromo: 'No promotion', defPromo: 'Default · Atur જીરુ',
+      draft: 'Draft', approved: 'Ready', published: 'Published', archived: 'Archived', toDraft: 'Back to draft', markReady: 'Mark ready', markPublished: 'Mark published', archive: 'Archive', restore: 'Restore', del: 'Delete',
+      deepWait: 'Deep is preparing your reel / updates soon', deepAudio: 'Deep, make the audio + reel?', deepCopy: 'Deep, write the script?', deepCap: 'Deep, write the caption?', deepUpd: 'Deep, apply the update?',
+      gallery: 'Finished reels', reorderReels: 'Reel order', moveUp: 'Up', moveDn: 'Down', confirmDel: 'Delete this reel?', noPosts: 'No posts found for this reel — recreate needs the source posts',
+      hide: 'Hide', show: 'Show' },
   };
   const t = (k) => tx[L()][k] ?? tx.en[k] ?? k;
   const sel = new Map();
+  let campaigns = [];
 
   const defaultCaption = (title, heads = []) => {
     const b = heads.filter(Boolean).map((h) => `▪️ ${h}`).join('\n');
@@ -100,7 +112,7 @@ export function reelMaker(ctx) {
       $('#rsubmit', m).onclick = async (e) => {
         e.target.disabled = true;
         const cs = ($('#rscript', m).value || '').trim();
-        const payload = { post_ids: list.map((s) => s.id), title: ($('#rtitle', m).value || '').trim() || t('titlePh'), mandi_endcard: !!$('#rmend', m).checked, custom_script: cs || null };
+        const payload = { post_ids: list.map((s) => s.id), title: ($('#rtitle', m).value || '').trim() || t('titlePh'), mandi_endcard: !!$('#rmend', m).checked, custom_script: cs || null, ad_campaign_id: DEFAULT_AD, promo_mode: 'default' };
         const { error } = await sb.from('reel_requests').insert(payload);
         if (error) { e.target.disabled = false; return toast(error.message, 'err'); }
         sel.clear(); bar(); close(); toast(t('sent'));
@@ -140,146 +152,438 @@ export function reelMaker(ctx) {
     paint();
   }
 
-  // Reels page: live status of requests + Edit / AI Caption / Share / Re-render controls
+  async function loadCampaigns() {
+    const { data } = await sb.rpc('promo_campaigns');
+    campaigns = Array.isArray(data) ? data : [];
+    if (!campaigns.length) {
+      const { data: rows } = await sb.from('ad_campaigns').select('id, advertiser, is_builtin, is_default, band_reel_url, status').eq('status', 'active').order('id');
+      campaigns = rows || [];
+    }
+    return campaigns;
+  }
+
+  const storyIdsOf = (r) => (Array.isArray(r.story_ids) ? r.story_ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const postIdsOf = (r) => (Array.isArray(r.post_ids) ? r.post_ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+
+  async function resolvePosts(row) {
+    let ids = postIdsOf(row);
+    const stories = storyIdsOf(row);
+    if (!ids.length && stories.length) {
+      const { data } = await sb.from('posts').select('id, story_id, headline').in('story_id', stories).order('id', { ascending: false });
+      const byStory = {};
+      (data || []).forEach((p) => { if (!byStory[p.story_id]) byStory[p.story_id] = p; });
+      ids = stories.map((sid) => byStory[sid]?.id).filter(Boolean);
+    }
+    if (!ids.length) return [];
+    const { data: posts } = await sb.from('posts').select('id, story_id, headline').in('id', ids);
+    const byId = Object.fromEntries((posts || []).map((p) => [p.id, p]));
+    return ids.map((id) => byId[id] || { id, headline: `#${id}` });
+  }
+
+  async function headlinesFor(row, posts) {
+    if (posts?.length) return posts.map((p) => p.headline).filter(Boolean);
+    const ids = storyIdsOf(row);
+    if (!ids.length) return [];
+    const { data } = await sb.from('stories').select('id, title').in('id', ids);
+    const byId = Object.fromEntries((data || []).map((s) => [s.id, s.title]));
+    return ids.map((id) => byId[id]).filter(Boolean);
+  }
+
+  function promoChoice(row) {
+    if (row.promo_mode === 'none') return 'none';
+    if (row.promo_mode === 'campaign' && row.ad_campaign_id) return String(row.ad_campaign_id);
+    return 'default';
+  }
+
+  function promoHtml(row, ed) {
+    const cur = promoChoice(row);
+    const opts = [`<option value="default" ${cur === 'default' ? 'selected' : ''}>${esc(t('defPromo'))}</option>`]
+      .concat(campaigns.filter((c) => Number(c.id) !== DEFAULT_AD).map((c) => `<option value="${c.id}" ${cur === String(c.id) ? 'selected' : ''}>${esc(c.advertiser)}</option>`))
+      .concat([`<option value="none" ${cur === 'none' ? 'selected' : ''}>${esc(t('nonePromo'))}</option>`]);
+    const picked = cur === 'none' ? null : campaigns.find((c) => String(c.id) === (cur === 'default' ? String(DEFAULT_AD) : cur)) || campaigns.find((c) => Number(c.id) === DEFAULT_AD);
+    return `<div class="reel-promo">
+      <label><span class="lt">${esc(t('promo'))}</span>
+        <select data-rpromo ${ed ? '' : 'disabled'}>${opts.join('')}</select></label>
+      ${picked?.band_reel_url ? `<img class="reel-band" src="${esc(picked.band_reel_url)}" alt="">` : ''}
+      <p class="muted small">${esc(t('promoHint'))}</p>
+    </div>`;
+  }
+
+  function orderHtml(items, ed, kind) {
+    if (!items.length) return '';
+    return `<div class="reel-order"><span class="lt">${esc(t('order'))}</span>
+      <ol class="rorder" data-rorder="${esc(kind)}">${items.map((s, i) => `<li draggable="${ed ? 'true' : 'false'}" data-oid="${s.id || s.story_id || i}">
+        <span class="num">${i + 1}</span><span class="gu h">${esc(s.headline || s.title || `#${s.id}`)}</span>
+        ${ed ? `<span class="mv"><button type="button" class="btn sm" data-up="${i}" ${i ? '' : 'disabled'} aria-label="${esc(t('moveUp'))}">↑</button>
+          <button type="button" class="btn sm" data-dn="${i}" ${i < items.length - 1 ? '' : 'disabled'} aria-label="${esc(t('moveDn'))}">↓</button></span>` : ''}
+      </li>`).join('')}</ol></div>`;
+  }
+
+  function deepHtml(ed) {
+    if (!ed) return '';
+    return `<div class="atur-studio" data-atur-box>
+      <div class="atur-hdr"><span>⚡ Deep Live Studio</span><em class="atur-st" data-atur-st></em></div>
+      <input type="text" class="atur-note" data-atur-note placeholder="${L() === 'gu' ? 'નોંધ (દા.ત. નવી સ્ક્રિપ્ટ / જાહેરાત)…' : 'Optional note…'}" aria-label="Deep note">
+      <div class="atur-btns">
+        <button type="button" class="btn xs" data-atur="make_audio_video">${esc(t('deepAudio'))}</button>
+        <button type="button" class="btn xs" data-atur="update_copy">${esc(t('deepCopy'))}</button>
+        <button type="button" class="btn xs" data-atur="reel_caption">${esc(t('deepCap'))}</button>
+        <button type="button" class="btn xs" data-atur="custom">${esc(t('deepUpd'))}</button>
+      </div>
+      <div class="deep-load" data-deep-load hidden><span class="spin on"></span><b>${esc(t('deepWait'))}</b></div>
+    </div>`;
+  }
+
+  function editorHtml(row, cap, scr, posts, ed) {
+    return `<div class="rq-edit reel-manage">
+      <label><span class="lt">${esc(t('title'))}</span><input type="text" class="gu" data-ftitle maxlength="100" value="${esc(row.title || '')}" placeholder="${esc(t('titlePh'))}" ${ed ? '' : 'readonly'}></label>
+      ${orderHtml(posts, ed, 'stories')}
+      <label><span class="lt" style="display:flex;justify-content:space-between;align-items:center"><span>${esc(t('caption'))}</span>${ed ? `<span class="row"><button type="button" class="btn sm" data-rai>✨ ${esc(t('aiCap'))}</button></span>` : ''}</span><textarea rows="5" class="gu" data-fcap ${ed ? '' : 'readonly'}>${esc(cap)}</textarea></label>
+      <label><span class="lt" style="display:flex;justify-content:space-between;align-items:center"><span>${esc(t('script'))}</span>${ed ? `<button type="button" class="btn sm" data-rais>✨ ${esc(t('aiScr'))}</button>` : ''}</span><textarea rows="6" class="gu" data-fscr placeholder="${esc(t('customScriptPh'))}" ${ed ? '' : 'readonly'}>${esc(scr)}</textarea></label>
+      ${promoHtml(row, ed)}
+      ${deepHtml(ed)}
+      ${ed ? `<div class="row reel-savebar">
+        <button type="button" class="btn sm primary" data-rsave>${esc(t('save'))}</button>
+        <button type="button" class="btn sm" data-rrerender>${ic('reels')} ${esc(t('rerender'))}</button>
+      </div>` : ''}
+    </div>`;
+  }
+
+  function readEditor(card) {
+    return {
+      title: ($('[data-ftitle]', card)?.value || '').trim(),
+      caption: ($('[data-fcap]', card)?.value || '').trim(),
+      script: ($('[data-fscr]', card)?.value || '').trim(),
+      promo: $('[data-rpromo]', card)?.value || 'default',
+    };
+  }
+
+  function promoFields(choice) {
+    if (choice === 'none') return { promo_mode: 'none', ad_campaign_id: null };
+    if (choice === 'default') return { promo_mode: 'default', ad_campaign_id: DEFAULT_AD };
+    return { promo_mode: 'campaign', ad_campaign_id: Number(choice) };
+  }
+
+  async function persistReel(tag, upd) {
+    const { error } = await sb.from('reels').update(upd).eq('tag', tag);
+    if (error) throw error;
+    await sb.from('reel_requests').update(upd).eq('tag', tag);
+  }
+
+  async function persistRequest(id, upd) {
+    const { error } = await sb.from('reel_requests').update(upd).eq('id', id);
+    if (error) throw error;
+  }
+
+  function bindOrder(card, items, onChange) {
+    const list = $('[data-rorder]', card); if (!list) return;
+    const swap = (i, j) => { if (j < 0 || j >= items.length) return; [items[i], items[j]] = [items[j], items[i]]; onChange(items); };
+    $$('[data-up]', list).forEach((b) => (b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1)));
+    $$('[data-dn]', list).forEach((b) => (b.onclick = () => swap(+b.dataset.dn, +b.dataset.dn + 1)));
+    let dragI = null;
+    $$('li', list).forEach((li, i) => {
+      li.addEventListener('dragstart', () => { dragI = i; li.classList.add('drag'); });
+      li.addEventListener('dragend', () => { dragI = null; li.classList.remove('drag'); });
+      li.addEventListener('dragover', (e) => e.preventDefault());
+      li.addEventListener('drop', (e) => { e.preventDefault(); if (dragI === null || dragI === i) return; const [moved] = items.splice(dragI, 1); items.splice(i, 0, moved); onChange(items); });
+    });
+  }
+
+  async function queueRegen(row, card, posts) {
+    const ed = readEditor(card);
+    const ids = (posts || []).map((p) => p.id).filter(Boolean);
+    if (!ids.length) throw new Error(t('noPosts'));
+    const promo = promoFields(ed.promo);
+    const payload = {
+      post_ids: ids,
+      title: ed.title || row.title || t('titlePh'),
+      mandi_endcard: row.mandi_endcard !== false,
+      custom_script: ed.script || null,
+      caption: ed.caption || null,
+      script: ed.script || null,
+      ...promo,
+    };
+    const { error } = await sb.from('reel_requests').insert(payload);
+    if (error) throw error;
+  }
+
+  async function sendDeep(card, row, action) {
+    const stEl = $('[data-atur-st]', card);
+    const load = $('[data-deep-load]', card);
+    const note = ($('[data-atur-note]', card)?.value || '').trim();
+    const ed = readEditor(card);
+    $$('[data-atur]', card).forEach((b) => (b.disabled = true));
+    if (stEl) { stEl.textContent = 'Sending…'; stEl.className = 'atur-st busy'; }
+    if (load) load.hidden = false;
+    try {
+      if (row.tag) await persistReel(row.tag, { title: ed.title, caption: ed.caption, script: ed.script, custom_script: ed.script || null, ...promoFields(ed.promo) }).catch(() => {});
+      if (row.id && !row.tag) await persistRequest(row.id, { title: ed.title, caption: ed.caption, script: ed.script, custom_script: ed.script || null, ...promoFields(ed.promo) }).catch(() => {});
+      if (action === 'reel_caption' && callAI) {
+        const res = await callAI({ mode: 'reel_caption', title: ed.title, script: ed.script, headlines: (row._heads || []), variant: Date.now() % 1000 });
+        if (res?.caption && $('[data-fcap]', card)) $('[data-fcap]', card).value = res.caption;
+      } else if (action === 'update_copy' && callAI) {
+        const res = await callAI({ mode: 'reel_script', title: ed.title, script: ed.script, headlines: (row._heads || []), variant: Date.now() % 1000 });
+        if (res?.script && $('[data-fscr]', card)) $('[data-fscr]', card).value = res.script;
+      }
+      if (callAturBridge) {
+        await callAturBridge({
+          action: action === 'reel_caption' ? 'update_copy' : action,
+          reel_tag: row.tag || null,
+          reel_request_id: row.id || null,
+          post_id: (row._posts || [])[0]?.id || null,
+          story_id: storyIdsOf(row)[0] || null,
+          caption: $('[data-fcap]', card)?.value || ed.caption,
+          script: $('[data-fscr]', card)?.value || ed.script,
+          ad_campaign_id: promoFields(ed.promo).ad_campaign_id,
+          note: note || undefined,
+        });
+      }
+      if (action === 'make_audio_video' || action === 'custom') {
+        try { await queueRegen(row, card, row._posts || []); } catch { /* Deep request is already logged */ }
+      }
+      if (stEl) { stEl.textContent = 'Queued ✓'; stEl.className = 'atur-st ok'; }
+      toast(t('deepWait'), 'ok');
+    } catch (err) {
+      if (stEl) { stEl.textContent = 'Failed'; stEl.className = 'atur-st err'; }
+      toast('Deep error: ' + (err?.message || err), 'err');
+    } finally {
+      $$('[data-atur]', card).forEach((b) => (b.disabled = false));
+      if (load) setTimeout(() => { if (load.isConnected) load.hidden = true; }, 2400);
+    }
+  }
+
+  function bindEditor(card, row, posts, reload) {
+    row._posts = posts;
+    bindOrder(card, posts, async (next) => {
+      row._posts = next;
+      const ids = next.map((p) => p.id);
+      const sids = next.map((p) => p.story_id).filter(Boolean);
+      try {
+        if (row.tag) await persistReel(row.tag, { post_ids: ids, story_ids: sids });
+        else if (row.id) await persistRequest(row.id, { post_ids: ids });
+        toast('✓ ' + t('saved'));
+        reload();
+      } catch (e) { toast(e.message, 'err'); }
+    });
+    $('[data-rpromo]', card)?.addEventListener('change', async (e) => {
+      const fields = promoFields(e.target.value);
+      try {
+        if (row.tag) {
+          const { error } = await sb.rpc('set_reel_promo', { p_tag: row.tag, p_choice: e.target.value });
+          if (error) await persistReel(row.tag, fields);
+        } else if (row.id) await persistRequest(row.id, fields);
+        Object.assign(row, fields);
+        toast('✓ ' + t('saved'));
+      } catch (err) { toast(err.message, 'err'); }
+    });
+    $('[data-rsave]', card)?.addEventListener('click', async (b) => {
+      const btn = b.currentTarget; btn.disabled = true;
+      const ed = readEditor(card);
+      const upd = { title: ed.title, caption: ed.caption, script: ed.script, custom_script: ed.script || null, ...promoFields(ed.promo) };
+      try {
+        if (row.tag) await persistReel(row.tag, upd);
+        if (row.id) await persistRequest(row.id, upd);
+        toast('✓ ' + t('saved'));
+      } catch (e) { toast(e.message, 'err'); }
+      btn.disabled = false;
+    });
+    $('[data-rrerender]', card)?.addEventListener('click', async (b) => {
+      const btn = b.currentTarget; btn.disabled = true;
+      try {
+        const ed = readEditor(card);
+        if (row.tag) await persistReel(row.tag, { title: ed.title, caption: ed.caption, script: ed.script, custom_script: ed.script || null, ...promoFields(ed.promo) });
+        await queueRegen(row, card, row._posts || posts);
+        toast('✓ ' + t('rerenderSent'));
+        reload();
+      } catch (e) { toast(e.message, 'err'); btn.disabled = false; }
+    });
+    let aiVar = 0;
+    $('[data-rai]', card)?.addEventListener('click', async (b) => {
+      const btn = b.currentTarget; btn.disabled = true; const orig = btn.textContent; btn.textContent = t('aiWorking');
+      try {
+        const ed = readEditor(card);
+        const res = await callAI({ mode: 'reel_caption', title: ed.title, script: ed.script, headlines: row._heads || [], variant: aiVar++ });
+        if (res?.caption) { $('[data-fcap]', card).value = res.caption; toast('✓ ' + t('aiCap')); }
+        else toast(res?.message || res?.error || 'AI error', 'err');
+      } catch (e) { toast(e?.message || 'AI error', 'err'); }
+      btn.disabled = false; btn.textContent = orig;
+    });
+    $('[data-rais]', card)?.addEventListener('click', async (b) => {
+      const btn = b.currentTarget; btn.disabled = true; const orig = btn.textContent; btn.textContent = t('aiWorking');
+      try {
+        const ed = readEditor(card);
+        const res = await callAI({ mode: 'reel_script', title: ed.title, script: ed.script, headlines: row._heads || [], variant: aiVar++ });
+        if (res?.script) { $('[data-fscr]', card).value = res.script; toast('✓ ' + t('aiScr')); }
+        else toast(res?.message || res?.error || 'AI error', 'err');
+      } catch (e) { toast(e?.message || 'AI error', 'err'); }
+      btn.disabled = false; btn.textContent = orig;
+    });
+    $$('[data-atur]', card).forEach((btn) => btn.addEventListener('click', () => sendDeep(card, row, btn.dataset.atur)));
+  }
+
   async function panel(el, live) {
     if (!el) return;
+    await loadCampaigns();
     const { data, error } = await sb.from('reel_requests').select('*').order('created_at', { ascending: false }).limit(12);
     if (!live() || error) { if (error) el.innerHTML = ''; return; }
     const rows = data || [];
-    const ids = [...new Set(rows.flatMap((r) => r.post_ids || []))];
-    const heads = {};
-    if (ids.length) { const { data: ps } = await sb.from('posts').select('id, headline').in('id', ids); (ps || []).forEach((p) => (heads[p.id] = p.headline)); }
+    const packed = [];
+    for (const r of rows) {
+      const posts = await resolvePosts(r);
+      const heads = await headlinesFor(r, posts);
+      packed.push({ r, posts, heads });
+    }
     if (!live()) return;
     const step = { queued: 1, dispatched: 2, rendering: 3, ready: 4, failed: 4, cancelled: 4 };
     const ed = can.edit();
-    el.innerHTML = `<div class="panel rq"><div class="rq-h"><b>${ic('reels')} ${esc(t('myReels'))}</b><div class="row">${ed ? `<button type="button" class="btn sm primary" id="rm-create-btn">${ic('plus')} ${esc(t('make'))}</button>` : ''}<a class="btn sm" href="#/drafts">${esc(t('pick'))}</a></div></div>
-      ${rows.length ? rows.map((r) => {
-        const cap = r.caption || defaultCaption(r.title, (r.post_ids || []).map((id) => heads[id]));
-        const scr = r.script || r.custom_script || '';
+    el.innerHTML = `<div class="panel rq"><div class="rq-h"><b>${ic('reels')} ${esc(t('myReels'))}</b><div class="row">${ed ? `<button type="button" class="btn sm primary" id="rm-create-btn">${ic('reels')} ${esc(t('make'))}</button>` : ''}<a class="btn sm" href="#/drafts">${esc(t('pick'))}</a></div></div>
+      ${packed.length ? packed.map(({ r, posts, heads }) => {
+        const cap = r.caption || defaultCaption(r.title, heads);
+        const scr = r.custom_script || r.script || '';
         return `<div class="rq-i st-${esc(r.status)}" data-rqcard="${r.id}">
         <div class="rq-v">${r.status === 'ready' && r.url ? `<video src="${esc(r.url)}" poster="${esc(r.poster || '')}" controls playsinline webkit-playsinline preload="metadata"></video>` : `<div class="rq-ph"><span class="spin ${['queued', 'dispatched', 'rendering'].includes(r.status) ? 'on' : ''}"></span></div>`}</div>
         <div class="rq-b"><div class="row"><span class="chip st-${r.status === 'ready' ? 'approved' : r.status === 'failed' || r.status === 'cancelled' ? 'rejected' : 'draft'}">${esc(t(r.status))}</span><small class="muted mono">#${r.id} · ${fmt(r.created_at)}${r.duration ? ` · ${Math.round(r.duration)}s` : ''}</small></div>
           <b class="gu rq-title">${esc(r.title || tx.gu.titlePh)}</b>
           <div class="rq-steps">${[1, 2, 3, 4].map((k) => `<i class="${step[r.status] >= k ? 'on' : ''} ${r.status === 'failed' && k === 4 ? 'bad' : ''}"></i>`).join('')}</div>
           <small class="muted">${esc(r.status === 'failed' ? (r.error || '') : (r.progress || ''))}${['queued', 'dispatched', 'rendering'].includes(r.status) ? ` · ${ago(r.created_at)}` : ''}</small>
-          <ol class="rq-list gu">${(r.post_ids || []).map((id) => `<li>${esc(heads[id] || `#${id}`)}</li>`).join('')}</ol>
           <div class="row rq-actions">
             ${r.status === 'ready' && r.url ? `
-              ${ed ? `<button type="button" class="btn sm" data-redit="${r.id}">✎ ${esc(t('edit'))}</button>` : ''}
               <button type="button" class="btn sm" data-rcopy="${r.id}">${esc(t('copyCap'))}</button>
               <button type="button" class="btn sm" data-rshare="${r.id}">${esc(t('share'))}</button>
               <a class="btn sm primary" href="${esc(r.url)}" download="kalavad-reel-${r.id}.mp4" target="_blank" rel="noopener">${ic('ext')} ${esc(t('dl'))} MP4</a>
-              <button type="button" class="btn sm" data-rig="${r.id}">${esc(t('igPost'))}</button>
+              <button type="button" class="btn sm ig" data-rig="${r.id}">${ic('ig')} ${esc(t('igPost'))}</button>
             ` : ''}
             ${r.run_url ? `<a class="btn sm" href="${esc(r.run_url)}" target="_blank" rel="noopener">${esc(t('run'))}</a>` : ''}
             ${r.status === 'queued' && ed ? `<button type="button" class="btn sm" data-rcancel="${r.id}">${esc(t('cancel'))}</button>` : ''}
           </div>
-          ${ed && r.status === 'ready' ? `<div class="rq-edit" data-reditbox="${r.id}" hidden>
-            <label><span class="lt">${esc(t('title'))}</span><input type="text" class="gu" data-ftitle maxlength="100" value="${esc(r.title || '')}" placeholder="${esc(t('titlePh'))}"></label>
-            <label><span class="lt" style="display:flex;justify-content:space-between;align-items:center"><span>${esc(t('caption'))}</span><button type="button" class="btn sm" data-rai="${r.id}">✨ ${esc(t('aiCap'))}</button></span><textarea rows="5" class="gu" data-fcap>${esc(cap)}</textarea></label>
-            <label><span class="lt">${esc(t('script'))}</span><textarea rows="5" class="gu" data-fscr placeholder="${esc(t('customScriptPh'))}">${esc(scr)}</textarea></label>
-            <div class="row" style="justify-content:flex-end;gap:8px;flex-wrap:wrap">
-              <button type="button" class="btn sm primary" data-rsave="${r.id}">${esc(t('save'))}</button>
-              ${(r.post_ids || []).length ? `<button type="button" class="btn sm" data-rrerender="${r.id}">${ic('reels')} ${esc(t('rerender'))}</button>` : ''}
-            </div>
-          </div>` : ''}
+          ${editorHtml(r, cap, scr, posts, ed)}
         </div></div>`;
       }).join('') : `<p class="muted">${esc(t('none'))}</p>`}</div>`;
 
     $('#rm-create-btn', el)?.addEventListener('click', () => openCreateFromReels(() => panel(el, live)));
-
-    const byId = Object.fromEntries(rows.map((r) => [String(r.id), r]));
+    const byId = Object.fromEntries(packed.map(({ r, posts, heads }) => [String(r.id), Object.assign(r, { _posts: posts, _heads: heads })]));
     const curCapOf = (id) => {
-      const box = $(`[data-reditbox="${id}"]`, el);
-      const ta = box && $('[data-fcap]', box);
+      const card = $(`[data-rqcard="${id}"]`, el);
+      const ta = card && $('[data-fcap]', card);
       if (ta) return ta.value.trim();
       const r = byId[String(id)];
-      return (r?.caption || defaultCaption(r?.title, (r?.post_ids || []).map((pid) => heads[pid]))).trim();
+      return (r?.caption || defaultCaption(r?.title, r?._heads || [])).trim();
     };
-
-    $$('[data-redit]', el).forEach((b) => (b.onclick = () => {
-      const box = $(`[data-reditbox="${b.dataset.redit}"]`, el);
-      if (!box) return;
-      box.hidden = !box.hidden;
-      b.textContent = box.hidden ? `✎ ${t('edit')}` : `✕ ${t('close')}`;
-    }));
-
+    packed.forEach(({ r, posts }) => {
+      const card = $(`[data-rqcard="${r.id}"]`, el);
+      if (card) bindEditor(card, byId[String(r.id)], posts, () => panel(el, live));
+    });
     $$('[data-rcopy]', el).forEach((b) => (b.onclick = async () => {
       const c = curCapOf(b.dataset.rcopy);
       if (!c) return toast(t('noCap'), 'err');
       await copyText(c); toast('✓ ' + t('copied'));
     }));
-
     $$('[data-rshare]', el).forEach((b) => (b.onclick = () => {
       const r = byId[b.dataset.rshare]; if (!r) return;
       shareReel({ title: r.title || t('titlePh'), caption: curCapOf(r.id), url: r.url });
     }));
-
     $$('[data-rig]', el).forEach((b) => (b.onclick = async () => {
       const c = curCapOf(b.dataset.rig);
       if (c) await copyText(c);
       toast(t('igStub'), 'info');
     }));
-
-    let aiVar = 0;
-    $$('[data-rai]', el).forEach((b) => (b.onclick = async () => {
-      const id = b.dataset.rai, r = byId[id];
-      const box = $(`[data-reditbox="${id}"]`, el); if (!box || !callAI) return;
-      b.disabled = true; const orig = b.textContent; b.textContent = t('aiWorking');
-      try {
-        const res = await callAI({
-          mode: 'reel_caption',
-          title: $('[data-ftitle]', box).value.trim() || r?.title || '',
-          script: $('[data-fscr]', box).value.trim() || r?.script || '',
-          headlines: (r?.post_ids || []).map((pid) => heads[pid]).filter(Boolean),
-          variant: aiVar++,
-        });
-        if (res?.caption) { $('[data-fcap]', box).value = res.caption; toast('✓ ' + t('aiCap')); }
-        else toast(res?.message || res?.error || 'AI error', 'err');
-      } catch (e) { toast(e?.message || 'AI error', 'err'); }
-      b.disabled = false; b.textContent = orig;
-    }));
-
-    $$('[data-rsave]', el).forEach((b) => (b.onclick = async () => {
-      const id = Number(b.dataset.rsave), r = byId[String(id)];
-      const box = $(`[data-reditbox="${id}"]`, el); if (!box) return;
-      b.disabled = true;
-      const upd = {
-        title: $('[data-ftitle]', box).value.trim(),
-        caption: $('[data-fcap]', box).value.trim(),
-        script: $('[data-fscr]', box).value.trim(),
-      };
-      const { error: e1 } = await sb.from('reel_requests').update(upd).eq('id', id);
-      if (e1) { b.disabled = false; return toast(e1.message, 'err'); }
-      if (r?.tag) await sb.from('reels').update({ title: upd.title || r.title, caption: upd.caption, script: upd.script }).eq('tag', r.tag);
-      const card = $(`[data-rqcard="${id}"]`, el);
-      if (card) $('.rq-title', card).textContent = upd.title || tx.gu.titlePh;
-      Object.assign(r, upd);
-      b.disabled = false; toast('✓ ' + t('saved'));
-    }));
-
-    $$('[data-rrerender]', el).forEach((b) => (b.onclick = async () => {
-      const id = Number(b.dataset.rrerender), r = byId[String(id)];
-      const box = $(`[data-reditbox="${id}"]`, el); if (!box || !r) return;
-      b.disabled = true;
-      const title = $('[data-ftitle]', box).value.trim() || r.title || '';
-      const custom_script = $('[data-fscr]', box).value.trim();
-      const { error: er } = await sb.from('reel_requests').insert({
-        post_ids: r.post_ids,
-        title,
-        mandi_endcard: r.mandi_endcard !== false,
-        custom_script: custom_script || null,
-      });
-      b.disabled = false;
-      if (er) return toast(er.message, 'err');
-      toast('✓ ' + t('rerenderSent'));
-      panel(el, live);
-    }));
-
     $$('[data-rcancel]', el).forEach((b) => (b.onclick = async () => { const { error: er } = await sb.from('reel_requests').update({ status: 'cancelled' }).eq('id', b.dataset.rcancel); if (er) return toast(er.message, 'err'); panel(el, live); }));
     if (rows.some((r) => ['queued', 'dispatched', 'rendering'].includes(r.status))) setTimeout(() => { if (live() && el.isConnected) panel(el, live); }, 8000);
   }
 
+  async function gallery(el, live) {
+    if (!el) return;
+    await loadCampaigns();
+    const { data, error } = await sb.from('reels').select('*').order('sort_order', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false });
+    if (error) { el.innerHTML = `<div class="panel empty">${esc(error.message)}</div>`; return; }
+    if (!live()) return;
+    const rows = data || [];
+    const packed = [];
+    for (const r of rows) {
+      const posts = await resolvePosts(r);
+      const heads = await headlinesFor(r, posts);
+      packed.push({ r, posts, heads });
+    }
+    if (!live()) return;
+    const ed = can.edit();
+    el.innerHTML = `<div class="panel" style="margin-bottom:16px"><div class="ph"><h3>${esc(t('gallery'))}</h3><small class="muted">${esc(t('reorderReels'))}</small></div></div>
+      <div class="reels reel-manage-list">${packed.map(({ r, posts, heads }, idx) => {
+        const cap = r.caption || defaultCaption(r.title || r.tag, heads);
+        const scr = r.custom_script || r.script || '';
+        const st = r.status || 'approved';
+        return `<div class="panel reel ${r.hidden || st === 'archived' ? 'dim' : ''}" data-reelcard="${esc(r.tag)}">
+          <div class="rv" data-url="${esc(r.url)}" data-poster="${esc(r.poster || '')}" style="background-image:url('${esc(r.poster || '')}')"><span class="tag">REEL 9:16</span><div class="play"><span><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span></div></div>
+          <div class="reel-b">
+            <div class="row"><span class="chip st-${st === 'published' ? 'published' : st === 'draft' ? 'draft' : st === 'archived' ? 'rejected' : 'approved'}">${esc(t(st) || st)}</span>
+              <b class="gu reel-t">${esc(r.title || r.tag)}</b></div>
+            <small class="muted mono">${fmt(r.created_at)} · ${(storyIdsOf(r).length || posts.length)} ${esc(t('stories'))}</small>
+            <div class="row rq-actions">
+              ${ed ? `<button type="button" class="btn sm" data-gup="${esc(r.tag)}" ${idx ? '' : 'disabled'}>↑</button>
+                <button type="button" class="btn sm" data-gdn="${esc(r.tag)}" ${idx < packed.length - 1 ? '' : 'disabled'}>↓</button>` : ''}
+              <button type="button" class="btn sm" data-gcopy="${esc(r.tag)}">${esc(t('copyCap'))}</button>
+              <button type="button" class="btn sm" data-gshare="${esc(r.tag)}">${esc(t('share'))}</button>
+              <a class="btn sm" href="${esc(r.url)}" download="${esc(r.tag)}.mp4" target="_blank" rel="noopener">${ic('ext')} MP4</a>
+              <button type="button" class="btn sm ig" data-gig="${esc(r.tag)}">${ic('ig')} ${esc(t('igPost'))}</button>
+              ${ed && st !== 'approved' ? `<button type="button" class="btn sm ok" data-gst="${esc(r.tag)}" data-v="approved">${esc(t('markReady'))}</button>` : ''}
+              ${ed && st !== 'published' ? `<button type="button" class="btn sm" data-gst="${esc(r.tag)}" data-v="published">${esc(t('markPublished'))}</button>` : ''}
+              ${ed && st !== 'draft' ? `<button type="button" class="btn sm" data-gst="${esc(r.tag)}" data-v="draft">${esc(t('toDraft'))}</button>` : ''}
+              ${ed && st !== 'archived' ? `<button type="button" class="btn sm" data-gst="${esc(r.tag)}" data-v="archived">${esc(t('archive'))}</button>` : ''}
+              ${ed && st === 'archived' ? `<button type="button" class="btn sm" data-gst="${esc(r.tag)}" data-v="approved">${esc(t('restore'))}</button>` : ''}
+              ${ed ? `<button type="button" class="btn sm" data-hide="${esc(r.tag)}" data-v="${r.hidden ? '0' : '1'}">${esc(r.hidden ? t('show') : t('hide'))}</button>
+                <button type="button" class="btn sm danger" data-gdel="${esc(r.tag)}">${esc(t('del'))}</button>` : ''}
+            </div>
+            ${editorHtml(r, cap, scr, posts, ed)}
+          </div></div>`;
+      }).join('') || `<div class="empty big">${esc(t('none'))}</div>`}</div>`;
+
+    $$('.rv', el).forEach((node) => node.addEventListener('click', () => {
+      $$('.rv video', el).forEach((x) => { x.pause(); x.remove(); }); $$('.rv .play', el).forEach((p) => (p.style.display = ''));
+      const vid = document.createElement('video'); vid.src = node.dataset.url; if (node.dataset.poster) vid.poster = node.dataset.poster;
+      vid.controls = true; vid.autoplay = true; vid.playsInline = true; vid.preload = 'metadata';
+      vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
+      node.appendChild(vid); $('.play', node).style.display = 'none'; vid.play().catch(() => {});
+    }));
+
+    const byTag = Object.fromEntries(packed.map(({ r, posts, heads }) => [r.tag, Object.assign(r, { _posts: posts, _heads: heads })]));
+    packed.forEach(({ r, posts }) => {
+      const card = $(`[data-reelcard="${CSS.escape(r.tag)}"]`, el);
+      if (card) bindEditor(card, byTag[r.tag], posts, () => gallery(el, live));
+    });
+    const capOf = (tag) => {
+      const card = $(`[data-reelcard="${CSS.escape(tag)}"]`, el);
+      return ($('[data-fcap]', card)?.value || byTag[tag]?.caption || defaultCaption(byTag[tag]?.title || tag, byTag[tag]?._heads || [])).trim();
+    };
+    $$('[data-gcopy]', el).forEach((b) => (b.onclick = async () => { await copyText(capOf(b.dataset.gcopy)); toast('✓ ' + t('copied')); }));
+    $$('[data-gshare]', el).forEach((b) => (b.onclick = () => { const r = byTag[b.dataset.gshare]; if (r) shareReel({ title: r.title || r.tag, caption: capOf(r.tag), url: r.url }); }));
+    $$('[data-gig]', el).forEach((b) => (b.onclick = async () => { await copyText(capOf(b.dataset.gig)); toast(t('igStub'), 'info'); }));
+    $$('[data-gst]', el).forEach((b) => (b.onclick = async () => {
+      const status = b.dataset.v;
+      const hidden = status === 'archived';
+      const { error: er } = await sb.from('reels').update({ status, hidden }).eq('tag', b.dataset.gst);
+      if (er) return toast(er.message, 'err');
+      toast('✓ ' + t(status)); gallery(el, live);
+    }));
+    $$('[data-hide]', el).forEach((b) => b.addEventListener('click', async () => { const { error: er } = await sb.from('reels').update({ hidden: b.dataset.v === '1' }).eq('tag', b.dataset.hide); if (er) return toast(er.message, 'err'); gallery(el, live); }));
+    $$('[data-gdel]', el).forEach((b) => (b.onclick = async () => {
+      if (!confirm(t('confirmDel'))) return;
+      const { error: er } = await sb.from('reels').delete().eq('tag', b.dataset.gdel);
+      if (er) return toast(er.message, 'err');
+      toast('✓ ' + t('del')); gallery(el, live);
+    }));
+    const moveReel = async (tag, dir) => {
+      const i = packed.findIndex((x) => x.r.tag === tag); const j = i + dir;
+      if (i < 0 || j < 0 || j >= packed.length) return;
+      const a = packed[i].r, b = packed[j].r;
+      const ao = a.sort_order ?? i, bo = b.sort_order ?? j;
+      const { error: e1 } = await sb.from('reels').update({ sort_order: bo }).eq('tag', a.tag);
+      const { error: e2 } = await sb.from('reels').update({ sort_order: ao }).eq('tag', b.tag);
+      if (e1 || e2) return toast((e1 || e2).message, 'err');
+      gallery(el, live);
+    };
+    $$('[data-gup]', el).forEach((b) => (b.onclick = () => moveReel(b.dataset.gup, -1)));
+    $$('[data-gdn]', el).forEach((b) => (b.onclick = () => moveReel(b.dataset.gdn, 1)));
+  }
+
   window.addEventListener('hashchange', () => setTimeout(bar, 0));
-  return { box, bind, panel, bar, copyText, shareReel, defaultCaption };
+  return { box, bind, panel, gallery, bar, copyText, shareReel, defaultCaption };
 }

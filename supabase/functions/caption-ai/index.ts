@@ -18,7 +18,7 @@ const cors = (o: string | null) => ({
   'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
   'access-control-allow-methods': 'POST, OPTIONS', vary: 'origin',
 });
-const MODES = ['generate', 'expand', 'shorter', 'formal', 'hashtags', 'translate', 'reel_caption'];
+const MODES = ['generate', 'expand', 'shorter', 'formal', 'hashtags', 'translate', 'reel_caption', 'reel_script'];
 const LIMITS = { perMinute: 8, perHour: 60, globalPerMinute: 14 }; // per user / all users (the pipeline shares the same free Gemini quota)
 // expand / detailed: try the stronger flash models first, fall back to flash-lite (free-tier quota is per model)
 const STRONG = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', ...C.MODELS]; // Gemini fallback order when Claude is unavailable
@@ -40,7 +40,7 @@ Deno.serve(async (req) => {
   let b: any; try { b = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
   const mode = String(b.mode || 'generate');
   const postId = Number(b.post_id);
-  if (!MODES.includes(mode) || (mode !== 'reel_caption' && !Number.isInteger(postId))) return json({ error: 'bad request' }, 400);
+  if (!MODES.includes(mode) || (!['reel_caption', 'reel_script'].includes(mode) && !Number.isInteger(postId))) return json({ error: 'bad request' }, 400);
   const variant = Math.abs(Math.floor(Number(b.variant) || 0)) % 1000;
   const avoid: string[] = (Array.isArray(b.avoid) ? b.avoid : []).map((x: unknown) => String(x || '').slice(0, 3000)).filter(Boolean).slice(-3);
 
@@ -98,6 +98,47 @@ Return JSON: {"caption": "full Gujarati Instagram Reel caption"}`;
       return json({ mode: 'reel_caption', caption, model: r.model });
     } catch (e) {
       console.error('reel_caption error', String((e as Error).message).slice(0, 200));
+      return json({ error: 'ai_unavailable', message: 'AI is unavailable right now' }, 502);
+    }
+  }
+
+    if (mode === 'reel_script') {
+    const title = sanitizeReelCaption(String(b.title || 'કાલાવડ સમાચાર બુલેટિન').slice(0, 300));
+    const script = dedupeSpokenLines(stripFiller(String(b.script || '')).split(/(?<=[।.!?])\s+/)).join(' ').slice(0, 4000);
+    const heads = dedupeSpokenLines((Array.isArray(b.headlines) ? b.headlines : []).map((x: unknown) => stripFiller(String(x || '').slice(0, 200))).filter(Boolean)).slice(0, 8);
+    const village = findVillageName([title, script, ...heads].join(' '));
+    const [k1, k2] = await Promise.all([
+      sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'anthropic_api_key' limit 1`,
+      sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`,
+    ]);
+    const claudeKey = k1[0]?.k || Deno.env.get('ANTHROPIC_API_KEY') || '';
+    const key = k2[0]?.k || Deno.env.get('GEMINI_API_KEY') || '';
+    if (!claudeKey && !key) return json({ error: 'ai_unavailable', message: 'AI key not configured' }, 502);
+    const prompt = `You are the Gujarati news anchor writer for AT THIS TIME KALAVAD.
+Write a spoken Gujarati voiceover script for this Kalavad bulletin reel. The AI reporter will read it aloud.
+RULES:
+- Use ONLY facts from TITLE, HEADLINES, and SCRIPT below. Never invent facts, dates, or names.
+- Natural newsroom Gujarati, short spoken sentences, one story after another in the given headline order.
+- Separate stories with a line that is exactly ---
+- Never mention any newspaper, TV channel, website, social media page, source name, or third-party handle.
+- Never repeat the same headline or sentence twice. Strip filler such as "આ સિવાયની વધુ વિગતો ઉપલબ્ધ નથી."
+- ${village ? `Mention the village ${village} once.` : 'No village is named, so stay with કાલાવડ and never invent a ગામ.'}
+- Open with a short bulletin greeting and close with a short sign-off for એટ ધીસ ટાઈમ કાલાવડ.
+- Keep total length 400-1800 characters. Variant #${variant + 1}.
+TITLE: ${title}
+HEADLINES:
+${heads.map((h: string) => '- ' + h).join('\n') || '(none)'}
+SCRIPT:
+${script || '(none)'}
+Return JSON: {"script": "full Gujarati voiceover script"}`;
+    try {
+      const r = await C.aiJson({ claudeKey, key, prompt, schema: { type: 'object', properties: { script: { type: 'string' } }, required: ['script'] }, temperature: 0.6, maxTokens: 1800 });
+      const out = sanitizeReelCaption(C.scrubText(String(r.json.script || '').trim(), ''));
+      if (!out) return json({ error: 'ai_empty' }, 502);
+      await sql`insert into public.ai_calls (user_id, post_id, mode, model, chars) values (${u.user.id}, null, 'reel_script', ${r.model}, ${out.length})`.catch(() => {});
+      return json({ mode: 'reel_script', script: out, model: r.model });
+    } catch (e) {
+      console.error('reel_script error', String((e as Error).message).slice(0, 200));
       return json({ error: 'ai_unavailable', message: 'AI is unavailable right now' }, 502);
     }
   }
