@@ -9,6 +9,7 @@ import { radarModule } from './radar.js';
 import { socialModule } from './social.js';
 import { validationModule, isNC, tabFilter } from './validation.js';
 import { createPostModule } from './create-post.js';
+import { instagramPublish } from './instagram-publish.js';
 import { packSlide2, resolveSlide2, SLIDE2_FOOTER, SLIDE2_KICKER } from '../lib/slide2.mjs';
 import { fetchLastScan, paintScrapePill, scrapePillHTML } from './scrape-countdown.js';
 
@@ -36,7 +37,7 @@ const T = {
     lay1: '1 ફોટો', lay2: '2 ફોટા', lay3: '3 ફોટા', lay4: '4 ફોટા',
     slotN: 'ફોટો', slotChange: 'ફોટો બદલો', slotRemake: 'Deep ફોટો બનાવી દે?', slotSwap: 'ક્રમ બદલો', slotFocusX: 'આડું', slotFocusY: 'ઊભું', slotZoom: 'ઝૂમ', slotEmpty: 'હજુ ફોટો નથી',
     slidesLegend: '① ફોટો પોસ્ટર · ② વિગતવાર સમાચાર', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
-    regenFrame: 'ફ્રેમ ફરી બનાવો', regenText: 'લખાણ ફરી બનાવો', igDemo: 'Instagram પર પોસ્ટ (ડેમો)', headline: 'હેડલાઇન', summary: 'સારાંશ', caption: 'કૅપ્શન', hashtags: 'હેશટૅગ',
+    regenFrame: 'ફ્રેમ ફરી બનાવો', regenText: 'લખાણ ફરી બનાવો', igDemo: 'Instagram પર અપલોડ', headline: 'હેડલાઇન', summary: 'સારાંશ', caption: 'કૅપ્શન', hashtags: 'હેશટૅગ',
     s2Title: 'સ્લાઇડ 2 · વિગતવાર સમાચાર', s2Hint: 'અહીં લખો — જમણી બાજુ સ્લાઇડ 2 તરત બદલાશે.', s2Kicker: 'સ્લાઇડ 2 શીર્ષક', s2Head: 'સ્લાઇડ 2 હેડલાઇન', s2Points: 'મુદ્દા', s2Add: 'મુદ્દો ઉમેરો', s2Chips: 'કીવર્ડ ટૅગ', s2ChipsPh: 'કાલાવડ, ખેડૂત, ...', s2Footer: 'નીચેની લાઇન', s2Reset: 'મૂળ વિગત પાછી',
     deepPhoto: 'Deep ફોટો બનાવી દે?', deepCopy: 'Deep લખાણ બનાવી દે?', deepReel: 'Deep ઓડિયો + રીલ બનાવી દે?', deepUpdate: 'Deep અપડેટ કરી દે?',
     deepSent: 'વિનંતી Deep ને મોકલી દેવામાં આવી છે — Deep પોસ્ટ તૈયાર કરી રહ્યા છે, થોડી જ વારમાં અપડેટ થઈ જશે...',
@@ -68,7 +69,7 @@ const T = {
     lay1: '1 Photo', lay2: '2 Photos', lay3: '3 Photos', lay4: '4 Photos',
     slotN: 'Photo', slotChange: 'Change photo', slotRemake: 'Deep, make this photo?', slotSwap: 'Swap order', slotFocusX: 'Horizontal', slotFocusY: 'Vertical', slotZoom: 'Zoom', slotEmpty: 'No photo yet',
     slidesLegend: '① photo poster · ② detailed story', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
-    regenFrame: 'Regenerate frame', regenText: 'Regenerate text', igDemo: 'Post to Instagram (demo)', headline: 'Headline', summary: 'Summary', caption: 'Caption', hashtags: 'Hashtags',
+    regenFrame: 'Regenerate frame', regenText: 'Regenerate text', igDemo: 'Upload to Instagram', headline: 'Headline', summary: 'Summary', caption: 'Caption', hashtags: 'Hashtags',
     s2Title: 'Slide 2 · detailed story', s2Hint: 'Edit here — the Slide 2 preview updates at once.', s2Kicker: 'Slide 2 title', s2Head: 'Slide 2 headline', s2Points: 'Points', s2Add: 'Add point', s2Chips: 'Keyword tags', s2ChipsPh: 'Kalavad, farmer, ...', s2Footer: 'Footer line', s2Reset: 'Restore derived copy',
     deepPhoto: 'Deep ફોટો બનાવી દે?', deepCopy: 'Deep લખાણ બનાવી દે?', deepReel: 'Deep ઓડિયો + રીલ બનાવી દે?', deepUpdate: 'Deep અપડેટ કરી દે?',
     deepSent: 'Request sent to Deep — Deep is preparing the post and it will update shortly...',
@@ -132,14 +133,15 @@ const can = { edit: () => ['admin', 'editor'].includes(S.me?.role), admin: () =>
 // "Share mandi rates" panel: its own lazy bundle (satori + fonts are ~2 MB, loaded only on the Mandi page)
 const MS_URL = new URL('mandi-share.js?v=ms3', import.meta.url).href;
 async function mandiShare(el, o) { if (!el) return; try { const m = await import(/* @vite-ignore */ MS_URL); m.mountMandiShare(el, { sb, esc, toast, can, lang: () => lang, brand: { handle: '@at_this_time_kalavad' }, ...o }); } catch (e) { console.error('mandi share', e); el.innerHTML = ''; } }
-let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch }));   // select posts -> reel request
+let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch, openIgReel: (id, cap, extra) => ig().openReel(id, cap, extra) }));   // select posts -> reel request
 let VAL = null; const val = () => (VAL ||= validationModule({ sb, esc, ic, toast, L: () => lang }));   // news validation analyzer (no-content tab)
 let AD = null; let PROMO = null; const promo = () => (PROMO ||= promoModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Include promotion (per-post ad)
 let SM = null; const social = () => (SM ||= socialModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Social Media tab (tracked accounts + keywords)
 let RD = null; const radar = () => (RD ||= radarModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Google Location Traffic (local radar leads)
 const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, renderView: () => renderView(), openPost: (id) => openPost(id) }));   // Ads (footer campaigns)
 let LV = null; const lv = () => (LV ||= liveModule({ sb, $, $$, esc, ic, L: () => lang, timers: S.timers, onRefetch: () => refetchView() }));   // live-data bar: Refetch, last updated, no-news / scraper-down popup
-let CP = null; const cp = () => (CP ||= createPostModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, loadPhotoSafe }));   // Create Post tab
+let IG = null; const ig = () => (IG ||= instagramPublish({ sb, $, esc, toast, ic, can, L: () => lang, supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY }));   // manual Instagram Graph publish (dry-run unless confirmed + secrets)
+let CP = null; const cp = () => (CP ||= createPostModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, loadPhotoSafe, openIg: (id, cap) => ig().openPost(id, cap) }));   // Create Post tab
 const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
 
 // ---------- auth ----------
@@ -194,7 +196,7 @@ function mountShell() {
   const items = NAV.filter(allowed);
   const grp = (g) => `<div class="grp"><div class="lbl">${esc(t(g))}</div>${items.filter((n) => n.g === g).map((n) => `<a href="#/${n.k}" data-nav="${n.k}">${ic(n.k)}<span>${esc(t(n.k))}</span>${n.k === 'drafts' ? '<em id="nav-count"></em>' : ''}</a>`).join('')}</div>`;
   const acc = [[true, 'aRead'], [can.edit(), 'aApprove'], [can.admin(), 'aManage']].map(([on, k]) => `<li class="${on ? '' : 'no'}"><i></i>${esc(t(k))}</li>`).join('');
-  document.body.innerHTML = `<div id="toasts"></div><div id="modal"></div><div id="pal"></div><div class="scrim" id="scrim"></div>
+  document.body.innerHTML = `<div id="toasts"></div><div id="modal"></div><div id="ig-modal"></div><div id="pal"></div><div class="scrim" id="scrim"></div>
   <div class="app"><aside class="side" id="side">
       <div class="logo"><span class="mark">AT</span><div><b>AT THIS TIME KALAVAD</b><small>${esc(t('brandSub'))}</small></div></div>
       <nav>${['gNews', 'gData', 'gAdmin'].map(grp).join('')}</nav>
@@ -706,11 +708,16 @@ const VIEWS = {
       <form class="panel form" data-key="pipeline"><div class="ph"><h3><small>02</small>${esc(t('pipeline'))}</h3></div>
         <label><span class="lt">${lang === 'gu' ? 'દરેક રનમાં વધુમાં વધુ પોસ્ટ' : 'Max posts per run'}</span><input name="maxPerRun" type="number" min="1" max="30" value="${esc(p.maxPerRun ?? 6)}" ${dis}></label>
         <label><span class="lt">${lang === 'gu' ? 'ઓટો-મંજૂરી સ્કોર (0 = બંધ, કાલાવડ માટે હંમેશાં મેન્યુઅલ)' : 'Auto-approve score (0 = off; Kalavad always manual)'}</span><input name="autoApproveScore" type="number" min="0" max="100" value="${esc(p.autoApproveScore ?? 0)}" ${dis}></label>${lv().thresholdField(p.noNewsMinutes, dis)}${adm ? `<button class="btn primary">${esc(t('save'))}</button>` : ''}</form></div>
-      <div class="stack"><div class="panel"><div class="ph"><h3><small>03</small>Instagram</h3><span class="chip st-draft">DEMO</span></div><p class="muted">${lang === 'gu' ? 'સીધું પબ્લિશિંગ હજુ ડેમો છે. “તૈયાર” એટલે ફ્રેમ + કૅપ્શન ફાઇનલ — ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Direct publishing is stubbed (demo). “Ready” means frame + caption are final — download and post.'}</p></div>
+      <div class="stack"><div class="panel"><div class="ph"><h3><small>03</small>Instagram</h3><span class="chip st-draft" id="ig-set-badge">Locked / Dry-Run</span></div><p class="muted">${lang === 'gu' ? 'સીધું પબ્લિશિંગ લૉક છે. અપલોડ ફક્ત પુષ્ટિ મોડલ પછી થાય છે. લાઇવ માટે INSTAGRAM_IG_USER_ID, INSTAGRAM_ACCESS_TOKEN અને INSTAGRAM_LIVE_ENABLED=true જોઈએ.' : 'Direct publishing stays locked / dry-run. Uploads happen only after the confirmation modal. Live mode needs INSTAGRAM_IG_USER_ID, INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_LIVE_ENABLED=true.'}</p><p class="muted small" id="ig-set-miss"></p></div>
       <div class="panel"><div class="ph"><h3><small>04</small>${esc(t('sources'))}</h3><a href="#/watcher" class="link">${esc(t('watcher'))} →</a></div><p class="muted">${lang === 'gu' ? 'સ્રોત ચાલુ/બંધ હવે “વૉચર હેલ્થ” પેજ પર છે.' : 'Source on/off switches now live on the Watcher health page.'}</p></div></div></div>`;
     $$('form[data-key]', v).forEach((fm) => fm.addEventListener('submit', async (e) => { e.preventDefault(); const fd = Object.fromEntries(new FormData(fm)); const key = fm.dataset.key;
       const value = { ...(S_[key] || {}), ...Object.fromEntries(Object.entries(fd).map(([k, x]) => [k, key === 'pipeline' ? Number(x) : x])) };
       const { error } = await sb.from('app_settings').update({ value }).eq('key', key); if (error) return toast(error.message, 'err'); delete S.cache.handle; toast('✓ ' + t('queued')); window.dispatchEvent(new Event('att-live-recheck')); }));
+    ig().call({ action: 'status' }).then((st) => {
+      const badge = $('#ig-set-badge'); const miss = $('#ig-set-miss');
+      if (badge) { badge.textContent = st.configured ? 'Live Ready (@atthistime_kalavad)' : 'Locked / Dry-Run'; badge.className = 'chip ' + (st.configured ? 'st-approved' : 'st-draft'); }
+      if (miss) miss.textContent = (st.missing || []).length ? ('Missing: ' + st.missing.join(', ')) : 'Graph API v21.0 · official Meta publishing';
+    }).catch(() => {});
   },
 };
 
@@ -1028,7 +1035,7 @@ async function openPost(id) {
       openPost(id); return;
     }
     toast('✓ ' + t('queued')); openPost(id); }));
-  $('[data-ig]')?.addEventListener('click', () => toast(lang === 'gu' ? 'ડેમો: 2 સ્લાઇડનો કેરોસેલ તૈયાર (① ફોટો પોસ્ટર ② વિગતવાર સમાચાર). Instagram પબ્લિશિંગ હજુ જોડાયેલું નથી — ફ્રેમ ડાઉનલોડ કરી પોસ્ટ કરો.' : 'Demo: 2-slide carousel ready (① photo poster ② detailed story). Instagram publishing is not connected yet — download the frames and post them.', 'info'));
+  $('[data-ig]')?.addEventListener('click', () => ig().openPost(id, $('textarea[name=caption]')?.value || p.caption));
 }
 
 // ---------- AI લખો: Supabase Edge Function `caption-ai` (JWT + editor/admin role + rate limit; the Gemini key never reaches the browser) ----------
@@ -1399,6 +1406,7 @@ function onKey(e) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); return; }
   if ($('#pal .pal')) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+  if (ig().isOpen()) { if (e.key === 'Escape') { ig().close(); return; } return; }
   if ($('#modal .sheet')) {
     if (e.key === 'Escape') { closeModal(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { $('#pf')?.requestSubmit(); e.preventDefault(); return; }

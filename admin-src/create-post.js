@@ -2,7 +2,7 @@
 // Pick 1 / 2 / 3 photos, upload each slot to post-media, preview Slide 1 + Slide 2 live, then save as draft or publish as-is.
 const PF_URL = new URL('poster-frame.js?v=pf10', import.meta.url).href;
 
-export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoSafe }) {
+export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoSafe, openIg }) {
   const T = {
     gu: {
       title: 'નવી પોસ્ટ બનાવો', lead: 'તમારી પોતાની પોસ્ટ બનાવો — ફોટો અપલોડ કરો, લખાણ લખો, અને સામાન્ય પોસ્ટ જેવી જ સ્લાઇડ 1 અને વિગતવાર સમાચાર જુઓ.',
@@ -11,10 +11,10 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
       slot: 'ફોટો', upload: 'ફોટો અપલોડ કરો', change: 'ફોટો બદલો', headline: 'હેડલાઇન', location: 'ગામ / સ્થળ', locPh: 'કાલાવડ',
       body: 'વિગતવાર સમાચાર (સ્લાઇડ 2)', caption: 'કૅપ્શન', hashtags: 'હેશટૅગ', promo: 'જાહેરાત / પ્રમોશન બેન્ડ',
       def: 'ડિફોલ્ટ · Atur જીરુ', none: 'પ્રમોશન નહીં', preview: 'લાઇવ પોસ્ટર', slide1: '① ફોટો પોસ્ટર', slide2: '② વિગતવાર સમાચાર',
-      draft: 'ડ્રાફ્ટમાં સેવ', publish: 'જેમ છે તેમ પ્રકાશિત કરો', dl1: 'સ્લાઇડ 1 ડાઉનલોડ', dl2: 'સ્લાઇડ 2 ડાઉનલોડ', ig: 'Instagram પર પોસ્ટ (ડેમો)',
+      draft: 'ડ્રાફ્ટમાં સેવ', publish: 'જેમ છે તેમ પ્રકાશિત કરો', dl1: 'સ્લાઇડ 1 ડાઉનલોડ', dl2: 'સ્લાઇડ 2 ડાઉનલોડ', ig: 'Instagram પર અપલોડ',
       needEdit: 'આ માટે એડિટર કે એડમિન રોલ જોઈએ', needHead: 'હેડલાઇન લખો', needBody: 'વિગતવાર સમાચાર લખો', needPhoto: 'પસંદ કરેલા બધા ફોટો અપલોડ કરો',
       uploading: 'અપલોડ થઈ રહ્યું છે…', saved: 'ડ્રાફ્ટ સેવ થયો', published: 'પોસ્ટ મંજૂર · આગામી સાયકલમાં પોર્ટલ પર',
-      igStub: 'ડેમો: 2 સ્લાઇડનો કેરોસેલ તૈયાર (① ફોટો પોસ્ટર ② વિગતવાર સમાચાર). Instagram પબ્લિશિંગ હજુ જોડાયેલું નથી — ફ્રેમ ડાઉનલોડ કરી પોસ્ટ કરો.',
+      igStub: 'પહેલા પોસ્ટ સેવ કરો, પછી પુષ્ટિ મોડલમાં Instagram અપલોડ કરો.',
       openDraft: 'ડ્રાફ્ટ કતારમાં જુઓ', asIs: 'લખાણ જેમ છે તેમ જ પોસ્ટ થશે — AI તેને બદલશે નહીં.',
       mBad: 'ફોટો ઓછામાં ઓછો 400×240 હોવો જોઈએ', mBig: 'ફાઇલ ખૂબ મોટી (મહત્તમ 50MB)', mType: 'માત્ર JPG/PNG/WebP ફોટો',
     },
@@ -25,10 +25,10 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
       slot: 'Image', upload: 'Upload photo', change: 'Change photo', headline: 'Headline', location: 'Village / location', locPh: 'Kalavad',
       body: 'Detailed story (Slide 2)', caption: 'Caption', hashtags: 'Hashtags', promo: 'Ad / promo band',
       def: 'Default · Atur જીરુ', none: 'No promotion', preview: 'Live poster', slide1: '① photo poster', slide2: '② detailed story',
-      draft: 'Save as Draft', publish: 'Publish As-Is', dl1: 'Download Slide 1', dl2: 'Download Slide 2', ig: 'Post to Instagram (demo)',
+      draft: 'Save as Draft', publish: 'Publish As-Is', dl1: 'Download Slide 1', dl2: 'Download Slide 2', ig: 'Upload to Instagram',
       needEdit: 'Needs the editor or admin role', needHead: 'Write a headline', needBody: 'Write the detailed story', needPhoto: 'Upload every chosen photo slot',
       uploading: 'Uploading…', saved: 'Draft saved', published: 'Post approved · goes to the portal on the next cycle',
-      igStub: 'Demo: 2-slide carousel ready (① photo poster ② detailed story). Instagram publishing is not connected yet — download the frames and post them.',
+      igStub: 'Save the post first, then confirm in the Instagram upload modal.',
       openDraft: 'Open in Drafts', asIs: 'The copy is posted as written — AI will not rewrite it.',
       mBad: 'Image must be at least 400×240', mBig: 'File too large (max 50 MB)', mType: 'Only JPG/PNG/WebP photos',
     },
@@ -192,11 +192,12 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
       st.promo = r.value; $$('.promo-opt', root).forEach((x) => x.classList.toggle('on', x.dataset.v === st.promo)); schedulePreview(root);
     }));
     const save = async (status) => {
-      if (!can.edit()) return toast(t('needEdit'), 'err');
-      if (!st.headline.trim()) return toast(t('needHead'), 'err');
-      if (!st.body.trim()) return toast(t('needBody'), 'err');
-      if (!photosReady()) return toast(t('needPhoto'), 'err');
+      if (!can.edit()) { toast(t('needEdit'), 'err'); return false; }
+      if (!st.headline.trim()) { toast(t('needHead'), 'err'); return false; }
+      if (!st.body.trim()) { toast(t('needBody'), 'err'); return false; }
+      if (!photosReady()) { toast(t('needPhoto'), 'err'); return false; }
       const btns = $$('.cp-actions .btn', root); btns.forEach((b) => (b.disabled = true));
+      let ok = false;
       try {
         await composeSlides(); paintPreview(root);
         const stamp = Date.now().toString(36);
@@ -215,14 +216,22 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
         const msg = status === 'approved' ? t('published') : t('saved');
         toast('✓ ' + msg);
         const el = $('#cp-msg', root); if (el) el.innerHTML = `✓ ${esc(msg)} · <a class="link" href="#/drafts?open=${data.post_id}">${esc(t('openDraft'))} →</a>`;
+        ok = true;
       } catch (e) { toast(e.message || e, 'err'); }
       btns.forEach((b) => (b.disabled = false));
+      return ok;
     };
     $('#cp-draft', root)?.addEventListener('click', () => save('draft'));
     $('#cp-pub', root)?.addEventListener('click', () => save('approved'));
     $('#cp-dl1', root)?.addEventListener('click', async () => { if (!slide1Blob) await composeSlides(); downloadBlob(slide1Blob, 'kalavad-slide-1.jpg'); });
     $('#cp-dl2', root)?.addEventListener('click', async () => { if (!slide2Blob) await composeSlides(); downloadBlob(slide2Blob, 'kalavad-slide-2.jpg'); });
-    $('#cp-ig', root)?.addEventListener('click', () => toast(t('igStub'), 'info'));
+    $('#cp-ig', root)?.addEventListener('click', async () => {
+      const saved = await save(st.status === 'approved' ? 'approved' : 'draft');
+      if (!saved || !st.postId) return;
+      const cap = [st.caption.trim(), tagsOf().join(' ')].filter(Boolean).join('\n\n');
+      if (openIg) openIg(st.postId, cap || st.caption);
+      else toast(t('igStub'), 'info');
+    });
     schedulePreview(root);
   }
 
