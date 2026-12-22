@@ -16,6 +16,7 @@ import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, writeJpeg, imageUsable, isYtThumb
 import { fetchWithTimeout, sha, resolveGoogleNews } from './fetcher';
 import { readArticle } from './article';
 import { generateImage, batchPrompts, isGenericPrompt, cleanContext } from './imagegen';
+import { applyKalavadRefPhoto, generateKalavadRefPhoto } from './kalavad-photo';
 import { photoGate, gateKindForSrc, gateCounters } from './photogate';
 import { SUBJECTS, storySubjects, commonsRelevance, colourTone, storyIsHistorical, archivalPhoto, imageBasisProblem } from './relevance';
 import { westernStockReject } from './india-photo';
@@ -150,18 +151,26 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     // relevance: a stored photo with no basis in the story (irrelevant / archival Commons photo, B&W archival photo) is replaced through the chain
     const basisBad = have && !yt && !isCard && !!imageBasisProblem(it);
     if (basisBad && !gateBad) badRows.push(it);
-    if (have && !generic && !isCard && !yt && !gateBad && !basisBad) { res.ok++; continue; }
+    const kalavad = it.tag === 'kalavad';
+    const publisherKalavad = kalavad && have && ['publisher', 'commons', 'youtube', 'remote'].includes(String(it.image_src || ''));
+    if (publisherKalavad) { /* Kalavad drafts never keep a third-party publisher / Commons photo */ }
+    else if (have && !generic && !isCard && !yt && !gateBad && !basisBad) { res.ok++; continue; }
     if (generic) res.generic++;
     // fast stages (a, b, c): cheap, retried at most every 12h for items that already have something
     // a branded card left behind by an irrelevant / archival photo gets the Commons / publisher stages again every run (cheap), not once per 12 h
     const cardAfterCommons = isCard && /^commons:/i.test(String(it.image_prompt || ''));
-    if (Date.now() < deadline && (!have || cardAfterCommons || retryGate(`imgfast:${it.id}`, 12))) {
+    if (!kalavad && Date.now() < deadline && (!have || cardAfterCommons || retryGate(`imgfast:${it.id}`, 12))) {
       const own = await ownPhoto(it).catch(() => null);
       if (own) { setImage(it, own.url, own.src); res.fixedFast++; res.ok++; log(wsId, 'info', `Image (${own.src}) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); continue; }
       const cm = await commonsPhoto(it, text).catch(() => null);
       if (cm) { setImage(it, cm.url, 'commons', cm.credit); res.fixedFast++; res.ok++; log(wsId, 'info', `Image (commons) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); continue; }
     }
-    if (!have || generic || isCard || yt || gateBad || basisBad) todoAi.push({ it, have, generic, isCard, yt, gateBad, basisBad });
+    if (kalavad && Date.now() < deadline && (!have || publisherKalavad || isCard || yt || retryGate(`imgref:${it.id}`, 6))) {
+      const ref = await generateKalavadRefPhoto({ headline: it.headline || it.title, summary: it.description || '', body: it.body || it.description || '', postId: it.post_id }).catch(() => null);
+      if (ref) { applyKalavadRefPhoto(it, ref); res.ai++; res.ok++; log(wsId, 'info', `Reference photo (${ref.beat || 'ai-ref'}) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); continue; }
+      if (publisherKalavad && (await headlineCard(it, wsId).catch(() => false))) { res.cards++; res.ok++; continue; }
+    }
+    if (!have || generic || isCard || yt || gateBad || basisBad || publisherKalavad) todoAi.push({ it, have, generic, isCard, yt, gateBad, basisBad });
   }
   // (d) story-specific AI images: missing first, then generic ones, then cards (upgrade), capped + throttled
   const rank = (x: any) => (!x.have ? 0 : x.isCard ? 1 : x.yt || x.gateBad || x.basisBad ? 1 : 2); // missing, then headline cards, then generic stock-scene images
@@ -172,6 +181,11 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     const prompts = await batchPrompts(batch.map(({ it }) => ({ id: it.id, title: noEmoji(it.headline || it.title), focus: it.focus, category: it.category, text: cleanContext(it.body || it.description).slice(0, 500) }))).catch(() => ({} as Record<number, string>));
     for (const { it, have } of batch) {
       if (Date.now() > deadline) break;
+      if (it.tag === 'kalavad') {
+        const ref = await generateKalavadRefPhoto({ headline: it.headline || it.title, summary: it.description || '', body: it.body || it.description || '', postId: it.post_id }).catch(() => null);
+        if (ref) { applyKalavadRefPhoto(it, ref); res.ai++; if (!have) res.ok++; log(wsId, 'info', `Reference photo (${ref.beat || 'ai-ref'}) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); }
+        continue;
+      }
       const prompt = (prompts[it.id] && !isGenericPrompt(prompts[it.id]) && prompts[it.id]) || storyPrompt(it);
       const specific = !!(prompts[it.id] && !isGenericPrompt(prompts[it.id]));
       const gen = await generateImage(it.id, prompt, it.title, `|${sha(prompt).slice(0, 6)}`, { text: `${it.headline || ''} ${it.title} ${cleanContext(it.body || it.description)}`, specific }).catch(() => null);

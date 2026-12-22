@@ -30,7 +30,7 @@ const OCR_BUDGET_MS = Number(process.env.GATE_OCR_BUDGET_MS || 150000);
 export const gateKindForSrc = (src?: string | null): GateKind | null => {
   const s = String(src || '');
   if (s === 'card' || s.startsWith('admin') || s === 'override') return null;
-  return ['pollinations', 'gemini', 'generated'].includes(s) ? 'ai' : 'real';
+  return ['pollinations', 'gemini', 'generated', 'ai-ref'].includes(s) ? 'ai' : 'real';
 };
 
 function sharpness(file: string): number | null {

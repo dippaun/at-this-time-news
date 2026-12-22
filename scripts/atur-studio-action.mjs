@@ -16,7 +16,7 @@ import { createRequire } from 'module';
 import {
   callAturBridge,
   renderAndUploadPosters,
-  uploadPhotoBytes,
+  generateKalavadRefPhoto,
   sanitizePublicGujarati,
 } from './atur-bridge-client.mjs';
 import { renderPosterTemplate, renderPosterDetail } from '../lib/poster-template.mjs';
@@ -27,9 +27,7 @@ process.env.POSTER_MODE = 'template';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const require = createRequire(path.join(root, 'package.json'));
 const jiti = require('jiti')(path.join(root, 'scripts', 'x.cjs'), { interopDefault: true });
-const { resolvePosterPhoto, stockPhotoQueries, usablePhoto } = jiti(path.join(root, 'lib', 'poster-photo.ts'));
-const { englishVisualQueries } = jiti(path.join(root, 'lib', 'photo-translate.ts'));
-const { indiaAnchorQuery } = jiti(path.join(root, 'lib', 'india-photo.ts'));
+const { usablePhoto } = jiti(path.join(root, 'lib', 'poster-photo.ts'));
 
 const args = process.argv.slice(2);
 const argVal = (flag, def = null) => {
@@ -63,28 +61,17 @@ async function downloadCleanPhoto(url) {
 }
 
 async function resolvePhotoForPost(post, customQuery, customUrl) {
-  if (customUrl) {
-    return { bytes: await downloadCleanPhoto(customUrl), via: 'custom-url', detail: customUrl.slice(0, 120) };
+  if (customUrl && /\/storage\/v1\/object\/public\/post-media\//.test(customUrl)) {
+    return { bytes: await downloadCleanPhoto(customUrl), via: 'custom-url', detail: customUrl.slice(0, 120), url: customUrl };
   }
-  const log = [];
-  if (customQuery) {
-    const tq = await englishVisualQueries(customQuery, '').catch(() => null);
-    const queries = [...(tq?.queries || []), indiaAnchorQuery(customQuery)].filter(Boolean);
-    const hit = await stockPhotoQueries(queries, log, tq?.geo ?? false);
-    if (hit) return hit;
-  }
-  const cands = [post.story_image_url].filter(Boolean);
-  return await resolvePosterPhoto(
-    {
-      article: { candidates: cands, referer: post.story_link || undefined },
-      link: post.story_link || undefined,
-      keywords: `${post.category || ''} ${post.location || ''}`,
-      allowFlux: false,
-      headline: post.headline || post.story_title || '',
-      summary: post.summary || post.story_excerpt || '',
-    },
-    log
-  );
+  const generated = await generateKalavadRefPhoto({
+    headline: customQuery || post.headline || post.story_title || '',
+    summary: post.summary || post.story_excerpt || '',
+    body: post.story_body || post.summary || '',
+    postId: post.id || POST_ID,
+  });
+  if (generated) return { bytes: generated.bytes, via: generated.via, detail: generated.beat || 'ai-ref', url: generated.url };
+  return null;
 }
 
 
@@ -401,13 +388,13 @@ async function main() {
       photoBytes: resolved?.bytes || null,
     });
     // Store the photo itself too (CORS-enabled post-media URL) so the admin's live Slide 1 draws it.
-    const photoUrl = resolved?.bytes ? await uploadPhotoBytes(resolved.bytes, slug).catch(() => null) : null;
+    const photoUrl = resolved?.url || null;
     const upd = await callAturBridge({
       op: 'update_post',
       post_id: POST_ID,
       frame_url: posters.frame_url,
       slides: [posters.slide2_url],
-      story_image_url: photoUrl || PHOTO_URL || undefined,
+      story_image_url: photoUrl || undefined,
     });
     const summaryNote = `Photo updated (${resolved ? resolved.via : 'branded-frame'}) -> ${posters.frame_url}`;
     if (REQUEST_ID) await callAturBridge({ op: 'update_request', request_id: REQUEST_ID, status: 'done', result_note: summaryNote }).catch(() => {});
@@ -429,7 +416,7 @@ async function main() {
       publishedAt: pubAt,
       photoBytes: resolved?.bytes || null,
     });
-    const photoUrl = resolved?.bytes && !post.story_image_url ? await uploadPhotoBytes(resolved.bytes, slug).catch(() => null) : null;
+    const photoUrl = resolved?.url && !/\/storage\/v1\/object\/public\/post-media\/ai\/ref-/.test(post.story_image_url || '') ? resolved.url : null;
     const upd = await callAturBridge({
       op: 'update_post',
       post_id: POST_ID,

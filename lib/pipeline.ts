@@ -9,6 +9,7 @@ import { renderPostV3, renderReelV3, renderDetailV3, hasRealImage } from './rend
 import { designFor, DEFAULT_DESIGN, type Design } from './design';
 import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
+import { applyKalavadRefPhoto, generateKalavadRefPhoto, isKalavadItem } from './kalavad-photo';
 import { runImageJobs } from './imagefix';
 import { validateStory, applyValidation } from './validator';
 import { refreshRates } from './mandi';
@@ -180,18 +181,33 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
     const art = await enrichItem(it);
     if (art.text.length > (it.description || '').length) it.description = art.text.slice(0, 3500);
   }
-  if (!it.image_url || !it.description) {
+  if (!it.description || (!isKalavadItem(it) && !it.image_url)) {
     const e = await enrichFromPage(it.link);
-    if (e.image && !it.image_url) it.image_url = e.image;
+    if (!isKalavadItem(it) && e.image && !it.image_url) it.image_url = e.image;
     if (e.description && !it.description) it.description = e.description;
-    d.prepare('UPDATE items SET image_url=?, description=? WHERE id=?').run(it.image_url || '', it.description || '', it.id);
+    d.prepare('UPDATE items SET image_url=?, description=? WHERE id=?').run(isKalavadItem(it) ? (it.image_url || '') : (it.image_url || ''), it.description || '', it.id);
   }
   const lang = langOverride || ws.settings.language;
   const s = await summarize(it, lang, { provider: ws.settings.aiProvider, geminiModel: ws.settings.geminiModel, claudeModel: ws.settings.model }, wsId);
   const now = Date.now();
-  // Image everywhere: publisher photo (cached locally) else AI-generated from the story.
-  const img = await ensureItemImage(it, s.imagePrompt || fallbackScene(it.focus, s.category, `${s.headline} ${it.title}`), !!s.imagePrompt);
-  if (img && img.via !== 'publisher' && img.via !== 'local') log(wsId, 'info', `Generated image (${img.via}) for "${s.headline.slice(0, 50)}"`);
+  // Kalavad drafts never keep a third-party publisher photo: generate a new reference-grounded Gujarat photo via media-ai.
+  let img: { url: string; via: string } | null = null;
+  if (isKalavadItem(it)) {
+    const existingPost = d.prepare('SELECT id FROM posts WHERE item_id=?').get(itemId) as any;
+    const ref = await generateKalavadRefPhoto({
+      headline: s.headline || it.title, summary: s.summary || it.description || '', body: it.body || it.description || '',
+      postId: existingPost?.id, apply: false,
+    });
+    if (ref) { applyKalavadRefPhoto(it, ref); img = { url: ref.local, via: 'ai-ref' }; log(wsId, 'info', `Reference photo (${ref.beat || 'ai-ref'}) for "${s.headline.slice(0, 50)}"`); }
+    else {
+      d.prepare("UPDATE items SET image_url='', image_src='' WHERE id=?").run(it.id);
+      it.image_url = '';
+      log(wsId, 'warn', `Reference photo unavailable for "${s.headline.slice(0, 50)}"; branded frame will be used`);
+    }
+  } else {
+    img = await ensureItemImage(it, s.imagePrompt || fallbackScene(it.focus, s.category, `${s.headline} ${it.title}`), !!s.imagePrompt);
+    if (img && img.via !== 'publisher' && img.via !== 'local') log(wsId, 'info', `Generated image (${img.via}) for "${s.headline.slice(0, 50)}"`);
+  }
   const hasImage = !!(await loadImageDataUri(it.image_url));
   const tpl = pickTemplate({ ...it, title: `${it.title} ${s.headline}` }, s, hasImage, ws.settings.template);
   // Kalavad stories: rich Instagram caption (hook, story, key points, mandi, CTA, location, 15-25 hashtags) from the FULL article text

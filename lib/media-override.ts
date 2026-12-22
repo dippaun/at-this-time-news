@@ -82,7 +82,7 @@ export async function applyMediaOverride(postId: number, mo: MediaOverride | nul
   const { local, video } = await fetchFiles(p.item_id, { ...mo, kind });
   const orig = cur?.orig || { image_url: p.image_url || '', image_src: p.image_src || '', media: p.media ?? null };
   const media = JSON.stringify(kind === 'video' ? { images: [local], videos: [video] } : { images: [local], videos: [] });
-  const src = mo.source === 'ai' ? 'admin-ai' : 'admin';
+  const src = mo.source === 'ai' || mo.source === 'ai-ref' ? 'admin-ai' : 'admin';
   d.prepare('UPDATE items SET image_url=?, image_src=?, media=?, image_fail=0 WHERE id=?').run(local, src, media, p.item_id);
   fl.media = { url: mo.url, at: String(mo.at || ''), kind, source: mo.source || 'upload', local, video, orig } satisfies Applied;
   bump();

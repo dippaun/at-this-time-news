@@ -271,6 +271,9 @@ const POSTS = new Map();   // id -> latest post row, so a slide that fails to lo
 const detailSlide = (p) => (p.slides || []).find((u) => /-s4\.jpg/.test(u)) || (p.frame_url ? p.frame_url.replace(/(-v\d+)\.jpg$/, '$1-s4.jpg') : null);
 /** The photo the poster should carry when the pipeline has not re-rendered it yet (a replaced photo), else null. */
 const overridePhoto = (p) => { const mo = p.media_override; if (!mo || !mo.url) return null; return mo.kind === 'video' ? mo.poster || null : mo.url; };
+/** Drafts may only show an editor-chosen override or a generated ai-ref / post-media photo. Never a raw third-party story.image_url. */
+const ownDraftPhoto = (u) => !!u && /\/storage\/v1\/object\/public\/post-media\//.test(u) && !/\/storage\/v1\/object\/public\/social-media\//.test(u);
+const draftPhoto = (p) => overridePhoto(p) || (ownDraftPhoto(p?.story?.image_url) ? p.story.image_url : null);
 function postVideoHtml(p) {
   const url = p?.video_url || (p?.media_override?.kind === 'video' ? p.media_override.url : '');
   if (!url) return '';
@@ -293,7 +296,7 @@ const isDyn = (p) => !!p && !/^mandi/.test(p.template || '') && p.story?.kalavad
 const DYN_BLANK = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><rect width="1080" height="1350" fill="#D9D9D9"/><rect y="610" width="1080" height="740" fill="#DF0909"/><rect x="46" y="84" width="988" height="1000" rx="40" fill="#fff"/><rect x="105" y="190" width="890" height="420" rx="18" fill="#ECECEC"/></svg>');
 const dynCache = new Map(); let dynChain = Promise.resolve();
 const dynQueue = (fn) => { const r = dynChain.then(fn); dynChain = r.catch(() => {}); return r; };
-const dynPhoto = (p, img) => (img?.dataset.photo !== undefined ? img.dataset.photo || null : overridePhoto(p) || p.story?.image_url || null);
+const dynPhoto = (p, img) => (img?.dataset.photo !== undefined ? img.dataset.photo || null : draftPhoto(p));
 function drawDyn(p, n, band, photoUrl) {
   const when = p.story?.published_at || p.created_at, loc = p.location || p.story?.place || 'કાલાવડ';
   const k = [p.id, n, p.headline, n === 2 ? (p.summary || '') + (p.story?.body || '') : photoUrl, band || '-', loc, when].join('|');
@@ -838,7 +841,7 @@ async function openPost(id) {
     const { data, error } = await sb.from('posts').update(upd).eq('id', id).select('id'); if (error) return toast(error.message, 'err'); if (!data?.length) return toast(t('editorNeeded'), 'err');
     try {
       const pend = previewPhotos.get(id)?.();
-      if (pend) { await sb.from('posts').update({ media_override: { url: pend, kind: 'image', source: 'ai' } }).eq('id', id); if (S.curPost?.story) S.curPost.media_override = { url: pend, kind: 'image', source: 'ai' }; }
+      if (pend) { await sb.from('posts').update({ media_override: { url: pend, kind: 'image', source: 'ai-ref' } }).eq('id', id); if (S.curPost?.story) S.curPost.media_override = { url: pend, kind: 'image', source: 'ai-ref' }; }
       Object.assign(S.curPost, upd);
       await saveSlide1(id, pend || currentSlidePhoto(id), upd.headline);
     } catch (e) { console.warn('slide 1 save on save', e); }
@@ -851,7 +854,7 @@ async function openPost(id) {
       try {
         const pend = previewPhotos.get(id)?.();
         const hl = $('textarea[name=headline]')?.value.trim() || undefined;
-        if (pend) { await sb.from('posts').update({ media_override: { url: pend, kind: 'image', source: 'ai' } }).eq('id', id); S.curPost.media_override = { url: pend, kind: 'image', source: 'ai' }; }
+        if (pend) { await sb.from('posts').update({ media_override: { url: pend, kind: 'image', source: 'ai-ref' } }).eq('id', id); S.curPost.media_override = { url: pend, kind: 'image', source: 'ai-ref' }; }
         const saved = await saveSlide1(id, pend || currentSlidePhoto(id), hl);
         toast('✓ સ્લાઇડ 1 ફરી બની અને સેવ થઈ');
       } catch (e) { toast('✓ ' + t('queued')); }
@@ -939,7 +942,7 @@ function mediaPanel(p) {
     <div class="ai-s" id="m-s" ${mo ? '' : 'hidden'}>${mo ? mediaState(p) : ''}</div></div>`;
 }
 const mediaState = (p) => { const mo = p.media_override; if (!mo) return ''; const pend = p.media_applied !== mo.at;
-  return `<span class="chip ${pend ? 'st-draft' : 'st-approved'}">${pend ? '⏳' : '✓'} ${esc(pend ? t('mPending') : t('mApplied'))}</span><span class="mut">${esc(mo.source === 'ai' ? 'AI' : mo.kind === 'video' ? 'video' : 'upload')}</span>`; };
+  return `<span class="chip ${pend ? 'st-draft' : 'st-approved'}">${pend ? '⏳' : '✓'} ${esc(pend ? t('mPending') : t('mApplied'))}</span><span class="mut">${esc(mo.source === 'ai' || mo.source === 'ai-ref' ? 'AI' : mo.kind === 'video' ? 'video' : 'upload')}</span>`; };
 async function callAturBridge(body) {
   const { data: { session } } = await sb.auth.getSession();
   if (!session?.access_token) throw new Error('Not signed in');
@@ -994,7 +997,7 @@ async function saveSlide1(id, photoUrl, headline) {
   const cur = POSTS.get(id); if (cur) cur.frame_url = url; if (S.curPost?.id === id) S.curPost.frame_url = url;
   return url;
 }
-const currentSlidePhoto = (id) => { const p = { ...(POSTS.get(id) || {}), ...(S.curPost?.id === id ? S.curPost : {}) }; return overridePhoto(p) || p.story?.image_url || null; };
+const currentSlidePhoto = (id) => { const p = { ...(POSTS.get(id) || {}), ...(S.curPost?.id === id ? S.curPost : {}) }; return draftPhoto(p); };
 function showSlide1(id, src) {
   $$(`#modal .trk img[data-dyn="1"][data-post="${id}"], .pcard[data-id="${id}"] img[data-dyn="1"], .dm[data-id="${id}"] img[data-dyn="1"]`).forEach((im) => { im.src = src; im.dataset.painted = 'saved'; });
 }
@@ -1006,7 +1009,7 @@ function bindMedia(id, p) {
   const lock = (on) => { busy = on; $$('button, input', box).forEach((x) => (x.disabled = on)); box.classList.toggle('busy', on); };
   const slide1 = async (url) => { const c = $('#car'); const img = $('.trk img', c);
     $$('.pcard[data-id="' + id + '"] img[data-dyn="1"], .dm[data-id="' + id + '"] img[data-dyn="1"]').forEach((im) => { const pp = POSTS.get(id); if (pp && S.curPost?.id === id) Object.assign(pp, S.curPost); void repaint(im, { photo: url || '' }); });
-    if (img?.dataset.dyn) { POSTS.set(id, { ...p, ...S.curPost }); await repaint(img, { photo: url || (p.story?.image_url || '') }); const tr0 = $('.trk', c); if (tr0) tr0.style.transform = 'translateX(0)'; return; }   // url = the new photo, framed into the poster; null = back to the current poster
+    if (img?.dataset.dyn) { POSTS.set(id, { ...p, ...S.curPost }); await repaint(img, { photo: url || (draftPhoto(p) || '') }); const tr0 = $('.trk', c); if (tr0) tr0.style.transform = 'translateX(0)'; return; }   // url = the new photo, framed into the poster; null = back to the current poster
     if (img && url) { POSTS.set(id, { ...p, ...S.curPost }); img.loading = 'eager'; img.dataset.reframe = url; img.dataset.post = String(id); delete img.dataset.rfBusy; img.classList.remove('broken'); hydrateReframes(c); }
     else if (img) { img.removeAttribute('data-reframe'); delete img.dataset.recovered; delete img.dataset.rfBusy; img.src = p.frame_url || PENDING_FRAME; img.classList.remove('broken'); } const tr = $('.trk', c); if (tr) tr.style.transform = 'translateX(0)'; $$('.dots i', c).forEach((d, j) => d.classList.toggle('on', j === 0)); c?.classList.remove('replaced'); void c?.offsetWidth; c?.classList.add('replaced'); };
   const save = async (mo, msg) => {
@@ -1017,7 +1020,7 @@ function bindMedia(id, p) {
     const ph = mo ? (mo.kind === 'video' ? mo.poster || null : mo.url) : null;
     slideBlobUrls.delete(id);
     await slide1(ph);
-    try { const saved = await saveSlide1(id, ph || (S.curPost.story?.image_url || null)); showSlide1(id, slideBlobUrls.get(id)); say(`${mediaState(S.curPost) || ''}<span>${esc(msg)} · સ્લાઇડ 1 સેવ થઈ</span>`, 'ok'); }
+    try { const saved = await saveSlide1(id, ph || draftPhoto(S.curPost)); showSlide1(id, slideBlobUrls.get(id)); say(`${mediaState(S.curPost) || ''}<span>${esc(msg)} · સ્લાઇડ 1 સેવ થઈ</span>`, 'ok'); }
     catch (e) { console.warn('slide 1 save', e); }
     say(`${mediaState(S.curPost) || `<span class="chip st-draft">⏳ ${esc(t('pendingSync'))}</span>`}<span>${esc(msg)}</span>`, 'ok');
     toast('✓ ' + msg, 'ok', { label: t('undo'), fn: async () => { const r = await sb.from('posts').update({ media_override: before }).eq('id', id).select('id'); if (!r.error) { toast('↺', 'info'); openPost(id); } } });
@@ -1062,9 +1065,9 @@ function bindMedia(id, p) {
       lock(false);
       previewUrl = j.url;
       try { await slide1(j.url); } catch (e) { console.warn('slide 1 preview', e); }
-      $('[data-m=use]', pv).addEventListener('click', async () => { lock(true); try { previewUrl = null; await save({ url: j.url, kind: 'image', source: 'ai', prompt: String(j.prompt || '').slice(0, 300) }, t('mSaved')); pv.hidden = true; pv.innerHTML = ''; } catch (e) { fail(e); } finally { lock(false); } });
+      $('[data-m=use]', pv).addEventListener('click', async () => { lock(true); try { previewUrl = null; await save({ url: j.url, kind: 'image', source: j.source || 'ai-ref', prompt: String(j.prompt || '').slice(0, 300) }, t('mSaved')); pv.hidden = true; pv.innerHTML = ''; } catch (e) { fail(e); } finally { lock(false); } });
       $('[data-m=again]', pv).addEventListener('click', remake);
-      $('[data-m=keep]', pv).addEventListener('click', () => { pv.hidden = true; pv.innerHTML = ''; previewUrl = null; const back = overridePhoto(S.curPost) || S.curPost.story?.image_url || null; if (back) slide1(back); else { const im = $('#car .trk img'); if (im) { delete im.dataset.photo; delete im.dataset.painted; void paintDyn(im); } } });
+      $('[data-m=keep]', pv).addEventListener('click', () => { pv.hidden = true; pv.innerHTML = ''; previewUrl = null; const back = draftPhoto(S.curPost); if (back) slide1(back); else { const im = $('#car .trk img'); if (im) { delete im.dataset.photo; delete im.dataset.painted; void paintDyn(im); } } });
     } catch (e) { clearInterval(timer); pv.hidden = true; pv.innerHTML = ''; fail(e); lock(false); }
   };
   $('#m-ai').addEventListener('click', remake);

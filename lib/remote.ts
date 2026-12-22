@@ -13,6 +13,7 @@ import { applyMediaOverride, repairMediaOverrides } from './media-override';
 import { sha, normTitle } from './fetcher';
 import { classify } from './classify';
 import { ensureMedia, LOCAL_PREFIX } from './media';
+import { isAiRefUrl, isOwnPostMedia } from './kalavad-photo';
 
 const URL_ = process.env.SUPABASE_SYNC_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/pipeline-sync';
 const SITE = (process.env.PUBLIC_SITE_URL || 'https://dippaun.github.io/at-this-time-news').replace(/\/$/, '');
@@ -113,7 +114,6 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
         const cap = String(sm.caption || '').replace(/[#@][\w\u0A80-\u0AFF_.]+/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[ \t]+/g, ' ').trim();
         const title = (cap.split(/\n/).map((x: string) => x.trim()).find((x: string) => x.length >= 12) || cap).slice(0, 180);
         if (!title || !sm.permalink) throw new Error('social item has no text');
-        if (!sm.image_url) throw new Error('social item has no image');
         const link = String(sm.permalink);
         const videoUrl = String(sm.video_url || '');
         let item = d.prepare('SELECT id FROM items WHERE ws_id=? AND link_hash=?').get(wsId, sha(link)) as any;
@@ -121,11 +121,11 @@ export async function remotePull(wsId: number, deps: { renderPost: (id: number) 
           const c = classify(title, cap, 'general');
           const info = d.prepare(`INSERT OR IGNORE INTO items (ws_id, source_id, link_hash, title_hash, title, link, description, publisher, image_url, lang, published_at, fetched_at, category, focus, priority, tag, via, kscore, kprimary)
             VALUES (?,NULL,?,?,?,?,?,'',?,?,?,?,?,?,?,'kalavad','social',60,1)`)
-            .run(wsId, sha(link), sha(normTitle(title) + ':social' + sm.id), title, link, cap.slice(0, 4000), String(sm.image_url), /[\u0A80-\u0AFF]/.test(cap) ? 'gu' : 'en', sm.posted_at ? Date.parse(sm.posted_at) : Date.now(), Date.now(), c.category, c.focus, 40 + c.priority);
+            .run(wsId, sha(link), sha(normTitle(title) + ':social' + sm.id), title, link, cap.slice(0, 4000), '', /[\u0A80-\u0AFF]/.test(cap) ? 'gu' : 'en', sm.posted_at ? Date.parse(sm.posted_at) : Date.now(), Date.now(), c.category, c.focus, 40 + c.priority);
           item = { id: Number(info.lastInsertRowid) };
         }
         if (item?.id && /^https:\/\//.test(videoUrl)) {
-          d.prepare('UPDATE items SET media=? WHERE id=?').run(JSON.stringify({ images: [String(sm.image_url)], videos: [videoUrl] }), item.id);
+          d.prepare('UPDATE items SET media=? WHERE id=?').run(JSON.stringify({ images: [], videos: [videoUrl] }), item.id);
         }
         if (!item?.id) throw new Error('could not queue the social post as a story');
         await deps.createPostForItem(wsId, item.id);
@@ -172,17 +172,17 @@ async function importInstantDraft(wsId: number, p: any): Promise<boolean> {
   const d = db();
   const title = String(p.headline || p.story_title || '').trim();
   if (!title) throw new Error('draft has no headline');
-  const poster = String(p.video_poster || p.story_image || '');
+  const poster = String(p.media_override?.url || p.video_poster || p.story_image || '');
   let image = poster;
-  if (poster && /^https:\/\//.test(poster)) {
+  if (poster && /^https:\/\//.test(poster) && (isAiRefUrl(poster) || isOwnPostMedia(poster) || p.media_override?.source === 'ai-ref')) {
     const file = await ensureMedia(poster);
     if (file) image = LOCAL_PREFIX + path.basename(file);
-    else if (p.video_kind === 'youtube' && p.video_url) {
-      // YouTube thumbs are normally skipped; keep the https poster so the portal can still play the video.
-      image = poster;
-    }
+  } else if (p.video_kind === 'youtube' && p.video_url) {
+    image = poster && isOwnPostMedia(poster) ? poster : '';
+  } else if (poster && !isOwnPostMedia(poster) && !isAiRefUrl(poster)) {
+    image = '';
   }
-  if (!image) throw new Error('draft has no poster image');
+  if (!image && !(p.video_url)) throw new Error('draft has no generated poster image');
   const itemId = Number(p.story_id) || Number(p.id);
   const link = 'kalavad-draft:' + p.id; // public portal must never expose the original social permalink
   const published = p.story_published_at ? Date.parse(p.story_published_at) : Date.now();
@@ -190,7 +190,7 @@ async function importInstantDraft(wsId: number, p: any): Promise<boolean> {
   const media = JSON.stringify({ images: image ? [image] : [], videos });
   d.prepare(`INSERT OR REPLACE INTO items (id, ws_id, source_id, link_hash, title_hash, title, link, description, publisher, image_url, lang, published_at, fetched_at, category, focus, priority, processed, tag, via, kscore, kprimary, kplace, place, body, media, image_src)
     VALUES (?,?,NULL,?,?,?,?,?,'',?,'gu',?,?,?,?,?,1,'kalavad','social-draft',80,1,?,?,?,?,?)`)
-    .run(itemId, wsId, sha(link), sha(normTitle(title) + ':draft' + p.id), title, link, String(p.summary || p.story_excerpt || '').slice(0, 4000), image, published, Date.now(), p.category || 'general', p.focus || 'local', 80, String(p.location || p.story_place || 'કાલાવડ'), String(p.location || p.story_place || 'કાલાવડ'), String(p.story_body || p.summary || '').slice(0, 6000), media, image.startsWith('/api/media/') ? 'publisher' : 'remote');
+    .run(itemId, wsId, sha(link), sha(normTitle(title) + ':draft' + p.id), title, link, String(p.summary || p.story_excerpt || '').slice(0, 4000), image, published, Date.now(), p.category || 'general', p.focus || 'local', 80, String(p.location || p.story_place || 'કાલાવડ'), String(p.location || p.story_place || 'કાલાવડ'), String(p.story_body || p.summary || '').slice(0, 6000), media, image.startsWith('/api/media/') ? (p.media_override?.source === 'ai-ref' || isAiRefUrl(poster) ? 'ai-ref' : 'admin') : 'remote');
   const status = p.status === 'published' ? 'published' : 'approved';
   d.prepare(`INSERT OR REPLACE INTO posts (id, ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus, score, lang, template, status, summarizer, rev, created_at, updated_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
@@ -209,7 +209,8 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
   const items = d.prepare("SELECT * FROM items WHERE ws_id=? AND ((tag='kalavad' AND kprimary=1) OR id IN (SELECT item_id FROM posts WHERE ws_id=?)) ORDER BY id DESC LIMIT 900").all(wsId, wsId) as any[];
   for (const p of posts) if (!items.some((i) => i.id === p.item_id)) itemIds.delete(p.item_id);
   const stories = items.map((i) => ({
-    id: i.id, title: i.title, excerpt: String(i.description || i.body || '').slice(0, 700), body: String((i.body && i.body.length > String(i.description || '').length ? i.body : i.description) || '').slice(0, 6000), link: i.link, publisher: i.publisher, image_url: pub(i.image_url),
+    id: i.id, title: i.title, excerpt: String(i.description || i.body || '').slice(0, 700), body: String((i.body && i.body.length > String(i.description || '').length ? i.body : i.description) || '').slice(0, 6000), link: i.link, publisher: i.publisher,
+    image_url: i.tag === 'kalavad' ? (isAiRefUrl(i.image_orig) || isOwnPostMedia(i.image_orig) ? i.image_orig : (i.image_src === 'ai-ref' || i.image_src === 'card' || String(i.image_src || '').startsWith('admin') ? pub(i.image_url) : null)) : pub(i.image_url),
     published_at: ts(i.published_at), tag: i.tag || '', place: i.place || i.kplace || '', kalavad: i.tag === 'kalavad' && i.kprimary === 1 && i.processed !== 3, kscore: i.kscore || 0,
     focus: i.focus, category: i.category, via: i.via || '', public_url: i.tag === 'kalavad' && i.kprimary === 1 ? `${SITE}/kalavad/story/${i.id}/` : `${SITE}/story/${i.id}/`,
   }));

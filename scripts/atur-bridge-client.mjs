@@ -144,6 +144,29 @@ export function sanitizePublicGujarati(text) {
     .trim());
 }
 
+/** Call media-ai in service mode: generate a new Gujarat photo from the private reference bank. Never uses article/publisher photos. */
+export async function generateKalavadRefPhoto({ headline, summary = '', body = '', postId = null, variant = 0 } = {}) {
+  const secret = process.env.KALAVAD_SYNC_SECRET || '';
+  if (secret.length < 32 || !headline) return null;
+  const url = process.env.MEDIA_AI_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/media-ai';
+  try {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-sync-secret': secret },
+      body: JSON.stringify({ headline, summary, body, post_id: postId || undefined, variant, apply: !!postId }),
+      signal: AbortSignal.timeout(120000),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j?.url) return null;
+    const img = await fetch(j.url, { signal: AbortSignal.timeout(30000) });
+    if (!img.ok) return null;
+    const bytes = Buffer.from(await img.arrayBuffer());
+    return { url: j.url, bytes, beat: j.beat || '', via: j.source || 'ai-ref', prompt: j.prompt || '' };
+  } catch {
+    return null;
+  }
+}
+
 /** Store a resolved photo (article / stock bytes) in the public, CORS-enabled 'post-media' bucket so the Kalavad Admin
  *  browser can draw it into Slide 1 (stories.image_url). Returns the public URL, or null. */
 export async function uploadPhotoBytes(bytes, slug, dryRun = false) {
