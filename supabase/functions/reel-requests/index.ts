@@ -1,6 +1,8 @@
 // reel-requests: pipeline side of "Make reel from selected posts" (admin -> public.reel_requests).
 // Auth: header `x-sync-secret`, checked (constant time) against the SHA-256 in private.sync_secret (same secret as pipeline-sync).
 // Actions:  claim          -> oldest queued request becomes 'dispatched'; returns {id, story_ids (in the chosen order), title, post_ids, mandi_endcard, custom_script}
+//           get_script     -> {id} -> {custom_script}
+//           get_bundle     -> {id} -> live stories, posts and mandi_rates for that reel request (includes Supabase-only 5000000xxx rows)
 //           sign_upload    -> {tag, file: 'reel.mp4'|'poster.jpg'} -> returns signed Supabase Storage upload URL + public video/mp4 URL
 //           mirror_release -> {tag, request_id?, caption?, script?} -> copies GitHub Release reel.mp4 + poster.jpg into Supabase Storage reels/<tag>/ and updates DB URLs
 //           status         -> {id, status: rendering|ready|failed, progress?, run_url?, url?, poster?, tag?, duration?, caption?, script?, error?}
@@ -52,8 +54,55 @@ Deno.serve(async (req) => {
     if (body.action === 'get_script') {
       const id = Number(body.id);
       if (!id) return json({ error: 'bad id' }, 400);
-      const [q] = await sql`select custom_script from public.reel_requests where id = ${id}`;
-      return json({ ok: true, custom_script: q?.custom_script || '' });
+      const [q] = await sql`select custom_script, title from public.reel_requests where id = ${id}`;
+      return json({ ok: true, custom_script: q?.custom_script || '', title: q?.title || '' });
+    }
+
+    if (body.action === 'get_bundle') {
+      const id = Number(body.id);
+      if (!id) return json({ error: 'bad id' }, 400);
+      const [q] = await sql`select id, post_ids, story_ids, title, custom_script, mandi_endcard, status
+                            from public.reel_requests where id = ${id}`;
+      if (!q) return json({ error: 'not found' }, 404);
+      const storyIds = (Array.isArray(q.story_ids) ? q.story_ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
+      const postIds = (Array.isArray(q.post_ids) ? q.post_ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
+      const stories = storyIds.length
+        ? await sql`select id, title, excerpt, body, link, publisher, image_url, published_at, tag, place, kalavad, kscore, focus, category, via, public_url
+                    from public.stories where id = any(${storyIds}::bigint[])`
+        : [];
+      const postsById = postIds.length
+        ? await sql`select id, story_id, headline, summary, caption, hashtags, keywords, category, focus, lang, template, score, status, keyword, location,
+                           frame_url, reel_frame_url, slides, media_override
+                    from public.posts where id = any(${postIds}::bigint[])`
+        : [];
+      const postsByStory = storyIds.length
+        ? await sql`select id, story_id, headline, summary, caption, hashtags, keywords, category, focus, lang, template, score, status, keyword, location,
+                           frame_url, reel_frame_url, slides, media_override
+                    from public.posts where story_id = any(${storyIds}::bigint[]) order by id desc`
+        : [];
+      const seenPosts = new Set();
+      const posts = [...postsById, ...postsByStory].filter((p: any) => {
+        const k = String(p.id);
+        if (seenPosts.has(k)) return false;
+        seenPosts.add(k);
+        return true;
+      });
+      const byStory = new Map(stories.map((s: any) => [Number(s.id), s]));
+      const orderedStories = storyIds.map((sid) => byStory.get(sid)).filter(Boolean);
+      const mandi = await sql`select yard, date::text as date, commodity, min_price, max_price, modal_price, unit, arrival, source
+                              from public.mandi_rates
+                              where coalesce(source, '') <> ''
+                              order by date desc
+                              limit 1500`;
+      return json({
+        ok: true,
+        request: { id: q.id, post_ids: postIds, story_ids: storyIds, title: q.title || '', custom_script: q.custom_script || '', mandi_endcard: q.mandi_endcard !== false, status: q.status },
+        stories: orderedStories,
+        posts,
+        mandi_rates: mandi,
+        custom_script: q.custom_script || '',
+        title: q.title || '',
+      });
     }
 
     if (body.action === 'sign_upload') {
