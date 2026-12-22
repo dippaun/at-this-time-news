@@ -332,13 +332,20 @@ Deno.serve(async (req) => {
 
   const postId = body.post_id != null && body.post_id !== '' ? String(body.post_id).slice(0, 64) : null;
   const storyId = body.story_id != null && body.story_id !== '' ? String(body.story_id).slice(0, 64) : null;
+  const reelTag = body.reel_tag != null && String(body.reel_tag).trim() ? String(body.reel_tag).trim().slice(0, 80) : null;
+  const reelRequestId = Number(body.reel_request_id);
+  const reelReq = Number.isInteger(reelRequestId) && reelRequestId > 0 ? reelRequestId : null;
   const note = body.note != null && String(body.note).trim() ? String(body.note).trim().slice(0, 1000) : null;
   const voice = body.voice ? String(body.voice).slice(0, 64) : 'kanika';
   const format = body.format ? String(body.format).slice(0, 64) : '9:16';
+  const caption = body.caption != null ? String(body.caption).slice(0, 4000) : null;
+  const script = body.script != null ? String(body.script).slice(0, 8000) : null;
+  const adCampaignId = Number(body.ad_campaign_id);
+  const adId = Number.isInteger(adCampaignId) && adCampaignId > 0 ? adCampaignId : null;
 
   const [inserted] = await sql`
-    insert into public.atur_requests (action, post_id, story_id, note, status, requested_by)
-    values (${action}, ${postId}, ${storyId}, ${note}, 'queued', ${u.user.id})
+    insert into public.atur_requests (action, post_id, story_id, note, status, requested_by, reel_tag, reel_request_id)
+    values (${action}, ${postId}, ${storyId}, ${note}, 'queued', ${u.user.id}, ${reelTag}, ${reelReq})
     returning id, created_at`;
 
   const requestId = String(inserted.id);
@@ -347,6 +354,11 @@ Deno.serve(async (req) => {
     action,
     post_id: postId,
     story_id: storyId,
+    reel_tag: reelTag,
+    reel_request_id: reelReq,
+    caption,
+    script,
+    ad_campaign_id: adId,
     note,
     voice,
     format,

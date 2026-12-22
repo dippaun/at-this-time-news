@@ -139,7 +139,10 @@ Deno.serve(async (req) => {
           insert into public.reels (tag, url, poster, title, story_ids, created_at, synced_at)
           select tag, url, poster, title, coalesce(story_ids,'[]'), created_at, now() from jsonb_to_recordset(${tx.json(reels)}::jsonb)
             as x(tag text, url text, poster text, title text, story_ids jsonb, created_at timestamptz)
-          on conflict (tag) do update set url = excluded.url, poster = excluded.poster, title = excluded.title, story_ids = excluded.story_ids, synced_at = now()`;
+          on conflict (tag) do update set url = excluded.url, poster = excluded.poster,
+            title = case when public.reels.edited_at is not null then public.reels.title else excluded.title end,
+            story_ids = case when public.reels.edited_at is not null then public.reels.story_ids else excluded.story_ids end,
+            synced_at = now()`;
         if (mandi.length) {
           await tx`
             insert into public.mandi_rates (yard, date, commodity, min_price, max_price, modal_price, unit, arrival, source, synced_at)

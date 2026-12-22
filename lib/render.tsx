@@ -50,7 +50,6 @@ export type FrameData = {
   photos?: ({ src: string; fx?: number; fy?: number; zoom?: number } | null)[]; photoCount?: number;
   kicker?: string; hook?: string; // v3: short yellow kicker + punchy white hook (AI split of the headline)
   breaking?: boolean; tag?: string; // tag: place/keyword label (e.g. કાલાવડ) shown in the pill
-  photos?: (string | null)[]; // custom posts: 1-3 Slide 1 photos
 };
 export type DigestStory = { headline: string; summary: string; image: string | null; category: string };
 
