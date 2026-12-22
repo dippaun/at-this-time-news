@@ -17,9 +17,12 @@ fs.mkdirSync(FRAME_CACHE, { recursive: true });
 const keepFrames = new Set();
 
 const write = (rel, buf) => { const f = path.join(OUT, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, buf); };
-async function get(url, tries = 3) {
+const PAGE_TIMEOUT_MS = Number(process.env.EXPORT_PAGE_TIMEOUT_MS || 30000);
+const PAGE_TRIES = Number(process.env.EXPORT_PAGE_TRIES || 3);
+const CRAWL_BUDGET_MS = Number(process.env.EXPORT_CRAWL_BUDGET_MS || 8 * 60e3);
+async function get(url, tries = 3, timeoutMs = 120000, app = APP) {
   for (let i = 0; i < tries; i++) {
-    try { const r = await fetch(APP + url, { signal: AbortSignal.timeout(120000) }); return r; } catch (e) { if (i === tries - 1) throw e; await new Promise((r) => setTimeout(r, 2000)); }
+    try { const r = await fetch(app + url, { signal: AbortSignal.timeout(timeoutMs) }); return r; } catch (e) { if (i === tries - 1) throw e; await new Promise((r) => setTimeout(r, 1000 * (i + 1))); }
   }
 }
 const toJpg = (png, out) => { const tmp = out + '.png'; fs.writeFileSync(tmp, png); execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', tmp, '-q:v', '2', out]); fs.rmSync(tmp); };
@@ -35,13 +38,17 @@ try { for (const w of JSON.parse(fs.readFileSync(path.join(DATA, 'remote-config.
 for (const raw of (process.env.WATCH_KEYWORDS_EXTRA || '').split(',').map((x) => x.trim()).filter(Boolean)) enqueue(`/tag/${encodeURIComponent(slug(raw))}/`);
 
 const LINK_RE = new RegExp(`${BASE.replace(/\//g, '\\/')}(\\/[^"'\\\\\\s)<>#?]*)`, 'g');
-let n404 = 0;
-while (queue.length) {
-  const p = queue.shift();
-  const r = await get(BASE + p);
-  if (!r.ok) { console.warn('page', p, r.status); n404++; continue; }
-  const html = await r.text();
-  write(path.join(p, 'index.html'), html);
+const CRAWL_POOL = [];
+for (const u of (process.env.APP_POOL || APP).split(',').map((x) => x.trim()).filter(Boolean)) {
+  const h = await fetch(u + BASE + '/api/health/', { signal: AbortSignal.timeout(5000) }).catch(() => null);
+  if (h?.ok) CRAWL_POOL.push(u); else console.warn('crawl server not available, skipped:', u);
+}
+if (!CRAWL_POOL.length) CRAWL_POOL.push(APP);
+const CRAWL_WORKERS = Math.max(1, Number(process.env.EXPORT_CRAWL_WORKERS || CRAWL_POOL.length));
+const CRITICAL = new Set(['/', '/kalavad/']);
+let crawlRr = 0, n404 = 0, nFail = 0, crawled = 0;
+const crawlStarted = Date.now();
+function collectLinks(html) {
   for (const m of html.matchAll(LINK_RE)) {
     const u = m[1];
     if (u.startsWith('/_next/') || u.startsWith('/api/')) continue;
@@ -50,7 +57,51 @@ while (queue.length) {
     if (/^\/(story\/\d+|kalavad(\/story\/\d+)?|section\/[a-z]+|city\/[a-z]+|tag\/[^/]+)?\/?$/.test(u)) enqueue(u.endsWith('/') ? u : u + '/');
   }
 }
-console.log(`pages: ${pages.size} (${n404} failed)`);
+async function crawlOne(p) {
+  if (Date.now() - crawlStarted > CRAWL_BUDGET_MS) throw new Error(`crawl budget ${CRAWL_BUDGET_MS}ms exceeded at ${p} (${crawled}/${pages.size} done, ${queue.length} queued)`);
+  const t0 = Date.now();
+  let r, lastErr;
+  for (let i = 0; i < PAGE_TRIES; i++) {
+    const app = CRAWL_POOL[crawlRr++ % CRAWL_POOL.length];
+    try { r = await get(BASE + p, 1, PAGE_TIMEOUT_MS, app); lastErr = null; break; }
+    catch (e) { lastErr = e; console.warn(`page ${p} try ${i + 1}/${PAGE_TRIES} via ${app}: ${e.message}`); if (i < PAGE_TRIES - 1) await new Promise((ok) => setTimeout(ok, 1000 * (i + 1))); }
+  }
+  if (!r) {
+    nFail++;
+    console.error(`page ${p} failed after ${PAGE_TRIES} tries (${Date.now() - t0}ms): ${lastErr?.message}`);
+    if (CRITICAL.has(p)) throw lastErr;
+    return;
+  }
+  const ms = Date.now() - t0;
+  if (ms > 5000) console.warn(`slow page ${p} ${ms}ms`);
+  if (!r.ok) { console.warn('page', p, r.status); n404++; return; }
+  const html = await r.text();
+  write(path.join(p, 'index.html'), html);
+  collectLinks(html);
+}
+await new Promise((resolve, reject) => {
+  let active = 0, settled = false;
+  const pump = () => {
+    if (settled) return;
+    while (active < CRAWL_WORKERS && queue.length) {
+      const p = queue.shift();
+      active++;
+      crawlOne(p).then(() => {
+        active--; crawled++;
+        if (crawled % 25 === 0 || (!queue.length && !active)) console.log(`crawl ${crawled}/${pages.size} queued=${queue.length} failed=${nFail} 404=${n404} ${Date.now() - crawlStarted}ms`);
+        pump();
+      }).catch((e) => { if (!settled) { settled = true; reject(e); } });
+    }
+    if (!active && !queue.length && !settled) { settled = true; resolve(); }
+  };
+  pump();
+});
+if (nFail) console.warn(`crawl skipped ${nFail} non-critical pages after retries`);
+if (!fs.existsSync(path.join(OUT, 'index.html')) || !fs.existsSync(path.join(OUT, 'kalavad', 'index.html'))) {
+  console.error('critical pages missing from export: / and /kalavad/ are required');
+  process.exit(1);
+}
+console.log(`pages: ${pages.size} (${n404} failed, ${nFail} skipped)`);
 
 // Every post (public pages + the Supabase admin panel) must have its frame and image in the site, not only the ones the crawled pages list.
 let manifest = null;

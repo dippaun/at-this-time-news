@@ -77,6 +77,7 @@ const g = globalThis as any;
 function init(db: Database.Database) {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
+  db.pragma('busy_timeout = 8000');
   db.exec(`
   CREATE TABLE IF NOT EXISTS workspaces (id INTEGER PRIMARY KEY, name TEXT NOT NULL, slug TEXT UNIQUE, settings TEXT NOT NULL, created_at INTEGER);
   CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','editor','viewer')), created_at INTEGER);
@@ -86,6 +87,7 @@ function init(db: Database.Database) {
   CREATE INDEX IF NOT EXISTS idx_items_pub ON items(ws_id, published_at DESC);
   CREATE TABLE IF NOT EXISTS posts (id INTEGER PRIMARY KEY, ws_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, item_id INTEGER REFERENCES items(id) ON DELETE CASCADE, headline TEXT, summary TEXT, caption TEXT, keywords TEXT, hashtags TEXT, category TEXT, focus TEXT, score REAL, lang TEXT, template TEXT, status TEXT DEFAULT 'pending', summarizer TEXT, model TEXT, image_path TEXT, reel_path TEXT, rev INTEGER DEFAULT 1, created_at INTEGER, updated_at INTEGER);
   CREATE INDEX IF NOT EXISTS idx_posts_ws ON posts(ws_id, status, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_posts_item ON posts(item_id);
   CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY, ws_id INTEGER, ts INTEGER, level TEXT, msg TEXT);
   CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, ws_id INTEGER, trigger TEXT, started_at INTEGER, finished_at INTEGER, fetched INTEGER DEFAULT 0, new_items INTEGER DEFAULT 0, posts INTEGER DEFAULT 0, status TEXT, error TEXT);
   CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
@@ -98,6 +100,7 @@ function init(db: Database.Database) {
   if (!cols.includes('flags')) db.exec("ALTER TABLE posts ADD COLUMN flags TEXT DEFAULT '{}'");
   const icols = (db.prepare('PRAGMA table_info(items)').all() as any[]).map((c) => c.name);
   for (const [c, t] of [['image_orig', "TEXT DEFAULT ''"], ['image_src', "TEXT DEFAULT ''"], ['image_prompt', "TEXT DEFAULT ''"], ['image_fail', 'INTEGER DEFAULT 0'], ['tag', "TEXT DEFAULT ''"], ['via', "TEXT DEFAULT ''"], ['kscore', 'INTEGER DEFAULT 0'], ['kprimary', 'INTEGER'], ['kreason', "TEXT DEFAULT ''"], ['kplace', "TEXT DEFAULT ''"], ['place', "TEXT DEFAULT ''"], ['body', "TEXT DEFAULT ''"], ['media', "TEXT DEFAULT ''"], ['reel_state', "TEXT DEFAULT ''"], ['reel_at', 'INTEGER DEFAULT 0'], ['kdone', 'INTEGER DEFAULT 0']]) if (!icols.includes(c)) db.exec(`ALTER TABLE items ADD COLUMN ${c} ${t}`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_items_kalavad ON items(ws_id, tag, kprimary, published_at DESC)');
   const rcols = (db.prepare('PRAGMA table_info(mandi_rates)').all() as any[]).map((c) => c.name);
   if (!rcols.includes('source')) db.exec("ALTER TABLE mandi_rates ADD COLUMN source TEXT DEFAULT ''");
   if (!rcols.includes('arrival')) db.exec("ALTER TABLE mandi_rates ADD COLUMN arrival TEXT DEFAULT ''");
