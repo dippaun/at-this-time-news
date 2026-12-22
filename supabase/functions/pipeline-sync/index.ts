@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
     if (body.action === 'pull') {
       let posts;
       try {
-        posts = await sql`select p.id, p.status, p.headline, p.summary, p.caption, p.hashtags, p.media_override, p.validation, p.admin_version,
+        posts = await sql`select p.id, p.status, p.headline, p.summary, p.caption, p.hashtags, p.media_override, p.validation, p.admin_version, p.slide2,
             p.video_url, p.video_kind, p.video_poster, p.location, p.story_id, p.keyword,
             s.title as story_title, s.excerpt as story_excerpt, s.body as story_body, s.image_url as story_image, s.published_at as story_published_at,
             s.place as story_place, s.link as story_link, s.kalavad as story_kalavad, s.video_url as story_video_url, s.video_kind as story_video_kind

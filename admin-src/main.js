@@ -8,6 +8,7 @@ import { liveModule } from './live.js';
 import { radarModule } from './radar.js';
 import { socialModule } from './social.js';
 import { validationModule, isNC, tabFilter } from './validation.js';
+import { packSlide2, resolveSlide2, SLIDE2_FOOTER, SLIDE2_KICKER } from '../lib/slide2.mjs';
 
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_hRulDCaEc1J9Xwly0dbDxg_Ji_aM8ZB'; // public by design
@@ -30,6 +31,10 @@ const T = {
     mPending: 'નવો ફોટો લાગુ થઈ રહ્યો છે · ફ્રેમ ~5–10 મિનિટમાં', mApplied: 'તમારો પસંદ કરેલો ફોટો આ પોસ્ટ પર છે', mBad: 'ફોટો ઓછામાં ઓછો 400×240 હોવો જોઈએ (બહુ લાંબી પટ્ટી નહીં)', mBig: 'ફાઇલ ખૂબ મોટી (મહત્તમ 50MB)', mType: 'માત્ર JPG/PNG/WebP ફોટો અથવા MP4/MOV/WebM વીડિયો',
     mUploading: 'અપલોડ થઈ રહ્યું છે…', mReverted: 'મૂળ ફોટો પાછો લાવ્યો', mSaved: 'સેવ થયું · પાઇપલાઇન ફ્રેમ અને રીલ ફરી બનાવશે', mPreview: 'AI ફોટો પ્રિવ્યૂ', mHint: 'પોસ્ટ સ્લાઇડ 1, રીલ અને ભવિષ્યની રીલમાં વપરાશે. ફોટા ગ્રામીણ ગુજરાત / ભારતના રહે.', slidesLegend: '① ફોટો પોસ્ટર · ② વિગતવાર સમાચાર', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
     regenFrame: 'ફ્રેમ ફરી બનાવો', regenText: 'લખાણ ફરી બનાવો', igDemo: 'Instagram પર પોસ્ટ (ડેમો)', headline: 'હેડલાઇન', summary: 'સારાંશ', caption: 'કૅપ્શન', hashtags: 'હેશટૅગ',
+    s2Title: 'સ્લાઇડ 2 · વિગતવાર સમાચાર', s2Hint: 'અહીં લખો — જમણી બાજુ સ્લાઇડ 2 તરત બદલાશે.', s2Kicker: 'સ્લાઇડ 2 શીર્ષક', s2Head: 'સ્લાઇડ 2 હેડલાઇન', s2Points: 'મુદ્દા', s2Add: 'મુદ્દો ઉમેરો', s2Chips: 'કીવર્ડ ટૅગ', s2ChipsPh: 'કાલાવડ, ખેડૂત, ...', s2Footer: 'નીચેની લાઇન', s2Reset: 'મૂળ વિગત પાછી',
+    deepPhoto: 'Deep ફોટો બનાવી દે?', deepCopy: 'Deep લખાણ બનાવી દે?', deepReel: 'Deep ઓડિયો + રીલ બનાવી દે?', deepUpdate: 'Deep અપડેટ કરી દે?',
+    deepSent: 'વિનંતી Deep ને મોકલી દેવામાં આવી છે — Deep પોસ્ટ તૈયાર કરી રહ્યા છે, થોડી જ વારમાં અપડેટ થઈ જશે...',
+    deepDone: 'Deep એ પોસ્ટ અપડેટ કરી દીધી.', deepFail: 'Deep વિનંતી પૂરી ન થઈ.', deepNews: 'Deep તાજા સમાચાર લાવી રહ્યા છે...',
     kalavadOnly: 'ફક્ત કાલાવડ', search: 'શોધો…', viewOnly: 'ફક્ત જોવાની પરવાનગી', pendingSync: 'આગામી સાયકલમાં પોર્ટલ પર (≤ 10 મિનિટ)', synced: 'પોર્ટલ સાથે સિંક',
     draftsWaiting: 'મંજૂરીની રાહમાં', approvedToday: 'આજે મંજૂર', reelsKpi: 'રીલ્સ', lastSync: 'છેલ્લો સિંક', latestRates: 'મંડી ભાવ', recent: 'તાજેતરની પ્રવૃત્તિ', onDeck: 'હવે પછી', published2: 'પ્રકાશિત', rejected2: 'નામંજૂર', stories: 'સમાચાર', srcOk: 'સ્રોત ઠીક',
     openPortal: 'પોર્ટલ', villages: 'કાલાવડ તાલુકાનાં ગામ', addVillage: 'ગામ ઉમેરો', watchKw: 'વધારાના કીવર્ડ', addKw: 'કીવર્ડ ઉમેરો', en: 'અંગ્રેજી નામ', gu: 'ગુજરાતી નામ',
@@ -54,6 +59,10 @@ const T = {
     mPending: 'Applying new media · frame updates in ~5–10 min', mApplied: 'Your chosen media is on this post', mBad: 'Image must be at least 400×240 (not a thin strip)', mBig: 'File too large (max 50 MB)', mType: 'Only JPG/PNG/WebP photos or MP4/MOV/WebM videos',
     mUploading: 'Uploading…', mReverted: 'Original photo restored', mSaved: 'Saved · the pipeline re-renders the frames and reel', mPreview: 'AI photo preview', mHint: 'Used for post slide 1, the reel frame and future reels. Photos stay rural Gujarat / India.', slidesLegend: '① photo poster · ② detailed story', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
     regenFrame: 'Regenerate frame', regenText: 'Regenerate text', igDemo: 'Post to Instagram (demo)', headline: 'Headline', summary: 'Summary', caption: 'Caption', hashtags: 'Hashtags',
+    s2Title: 'Slide 2 · detailed story', s2Hint: 'Edit here — the Slide 2 preview updates at once.', s2Kicker: 'Slide 2 title', s2Head: 'Slide 2 headline', s2Points: 'Points', s2Add: 'Add point', s2Chips: 'Keyword tags', s2ChipsPh: 'Kalavad, farmer, ...', s2Footer: 'Footer line', s2Reset: 'Restore derived copy',
+    deepPhoto: 'Deep ફોટો બનાવી દે?', deepCopy: 'Deep લખાણ બનાવી દે?', deepReel: 'Deep ઓડિયો + રીલ બનાવી દે?', deepUpdate: 'Deep અપડેટ કરી દે?',
+    deepSent: 'Request sent to Deep — Deep is preparing the post and it will update shortly...',
+    deepDone: 'Deep updated the post.', deepFail: 'The Deep request did not finish.', deepNews: 'Deep is fetching the latest news...',
     kalavadOnly: 'Kalavad only', search: 'Search…', viewOnly: 'View-only access', pendingSync: 'Goes to the portal on the next cycle (≤ 10 min)', synced: 'In sync with portal',
     draftsWaiting: 'Drafts waiting', approvedToday: 'Approved today', reelsKpi: 'Reels', lastSync: 'Last sync', latestRates: 'Mandi rates', recent: 'Recent activity', onDeck: 'On deck', published2: 'Published', rejected2: 'Rejected', stories: 'Stories', srcOk: 'Sources healthy',
     openPortal: 'Portal', villages: 'Kalavad taluka villages', addVillage: 'Add village', watchKw: 'Extra watch keywords', addKw: 'Add keyword', en: 'English name', gu: 'Gujarati name',
@@ -186,6 +195,7 @@ function mountShell() {
         <div class="top-r"><div class="tc"><small>IST</small><span id="clock">${tick()}</span></div>
           <button class="cmdk" id="cmdk" aria-label="command palette">${ic('search')}<span>${esc(t('cmdHint'))}</span><span class="kbd">Ctrl K</span></button>
           ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Deep તાજા સમાચાર લાવો</span></button>` : ''}<a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
+      <div id="atur-fetch-host"></div>
       ${lv().barHTML()}
       <div class="ticker" id="ticker"><div class="onair"><i></i>ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
       <section id="view" class="view"></section></main></div>
@@ -196,12 +206,16 @@ function mountShell() {
   $('#atur-fetch')?.addEventListener('click', async () => {
     const btn = $('#atur-fetch'); if (!btn || btn.disabled) return;
     btn.disabled = true; const sp = $('span', btn); const orig = sp ? sp.textContent : '';
-    if (sp) sp.textContent = 'Deep ને મોકલી રહ્યા છીએ…';
+    if (sp) sp.textContent = lang === 'gu' ? 'Deep ને મોકલી રહ્યા છીએ…' : 'Sending to Deep…';
+    paintAturBanner($('#atur-fetch-host'), { id: 'pending', action: 'fetch_news', status: 'queued' });
     try {
-      await callAturBridge({ action: 'fetch_news' });
-      toast('Sent to Deep — pulling latest genuine news live into Kalavad Admin', 'ok');
+      const j = await callAturBridge({ action: 'fetch_news' });
+      if (j.request_id) aturWatch.seen.set(j.request_id, { id: j.request_id, action: 'fetch_news', status: 'queued' });
+      startAturWatch();
+      toast(t('deepSent'), 'ok');
     } catch (e) {
-      toast('Deep error: ' + (e?.message || e), 'err');
+      paintAturBanner($('#atur-fetch-host'), { id: 'err', action: 'fetch_news', status: 'failed', result_note: e?.message || String(e) });
+      toast(t('deepFail') + ' ' + (e?.message || e), 'err');
     } finally {
       if (sp) sp.textContent = orig; btn.disabled = false;
     }
@@ -210,6 +224,7 @@ function mountShell() {
   S.timers.push(setInterval(refreshBadges, 60000));
   refreshBadges(); loadTicker(); renderView(); lv().mount();
   S.timers.push(setInterval(() => { if (['dashboard', 'watcher'].includes(S.route) && !$('#modal')?.innerHTML) refetchView(); }, 60000));   // read-only tabs also refresh themselves every 60s
+  void hydrateAtur(document);
 }
 const openDrawer = () => { $('#side')?.classList.add('open'); $('#scrim')?.classList.add('on'); };
 const closeDrawer = () => { $('#side')?.classList.remove('open'); $('#scrim')?.classList.remove('on'); };
@@ -299,13 +314,13 @@ const dynQueue = (fn) => { const r = dynChain.then(fn); dynChain = r.catch(() =>
 const dynPhoto = (p, img) => (img?.dataset.photo !== undefined ? img.dataset.photo || null : draftPhoto(p));
 function drawDyn(p, n, band, photoUrl) {
   const when = p.story?.published_at || p.created_at, loc = p.location || p.story?.place || 'કાલાવડ';
-  const k = [p.id, n, p.headline, n === 2 ? (p.summary || '') + (p.story?.body || '') : photoUrl, band || '-', loc, when].join('|');
+  const k = [p.id, n, p.headline, n === 2 ? JSON.stringify([p.summary || '', p.story?.body || '', p._s2 !== undefined ? p._s2 : p.slide2 || null, p.caption_parts || null, p.keywords || [], p.keyword || '']) : photoUrl, band || '-', loc, when].join('|');
   if (dynCache.has(k)) return dynCache.get(k);
   const job = dynQueue(async () => {
     const m = await import(/* @vite-ignore */ PF_URL);
     const blob = n === 1
       ? await m.composeAtm({ photo: photoUrl ? await loadPhotoSafe(photoUrl) : null, headline: p.headline, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle })
-      : await m.composeAtmDetail({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, tag: p.keyword, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle });
+      : await m.composeAtmDetail({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, tag: p.keyword, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle, slide2: p._s2 !== undefined ? p._s2 : p.slide2, caption_parts: p.caption_parts });
     return URL.createObjectURL(blob);
   });
   dynCache.set(k, job); job.catch(() => dynCache.delete(k)); return job;
@@ -367,7 +382,7 @@ async function recoverSlide(img) {
   img.src = PENDING_FRAME; img.dataset.recovered = 'pending';   // never fall back to the raw photo
 }
 /** The new photo inside the post's own poster frame (client-side, see poster-frame.js). Returns a blob: URL, or null (caller keeps the placeholder). */
-const PF_URL = new URL('poster-frame.js?v=pf6', import.meta.url).href;
+const PF_URL = new URL('poster-frame.js?v=pf7', import.meta.url).href;
 const KALAVAD_BRAND = { brandName: 'AT THIS TIME', brandTag: 'KALAVAD', handle: '@at_this_time_kalavad' };
 const GU_DAYS = ['રવિવાર', 'સોમવાર', 'મંગળવાર', 'બુધવાર', 'ગુરુવાર', 'શુક્રવાર', 'શનિવાર'];
 /** The poster's date line (lib/render.tsx dateLine): dd/mm/yyyy + Gujarati weekday, IST, of the story's publish time. */
@@ -416,12 +431,24 @@ function reframe(p, photoUrl, baseHint) {
 }
 /** Draft editor: slide 1 is redrawn in the browser with the SAME layout as the server poster (lib/atm-layout.mjs), so the promotion
  *  picked under "Promotion" and headline edits show at once. The deployed poster follows on the next pipeline run. Mandi / Jasdan posts keep their own poster. */
-function livePreview(p) {
+function livePreview(p, carApi) {
   const car = $('#car'), imgs = car ? $$('.trk img[data-dyn]', car) : [];
   if (!imgs.length) return { band() {} };
   let timer = 0;
   const chip = () => { if (!$('.live-chip', car)) car.insertAdjacentHTML('beforeend', '<span class="live-chip">' + esc(t('livePv')) + '</span>'); };
-  $('textarea[name=headline]')?.addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => imgs.forEach((im) => repaint(im, { hl: e.target.value })), 350); });
+  const bump = (fn) => { clearTimeout(timer); timer = setTimeout(fn, 280); };
+  const syncPost = () => {
+    const cur = POSTS.get(p.id) || p;
+    cur.headline = $('textarea[name=headline]')?.value ?? cur.headline;
+    cur.summary = $('textarea[name=summary]')?.value ?? cur.summary;
+    if ($('#s2box')) cur._s2 = readSlide2Form();
+    POSTS.set(p.id, cur); if (S.curPost?.id === p.id) Object.assign(S.curPost, cur);
+    return cur;
+  };
+  $('textarea[name=headline]')?.addEventListener('input', () => bump(() => { syncPost(); imgs.forEach((im) => repaint(im, { hl: $('textarea[name=headline]').value })); }));
+  $('textarea[name=summary]')?.addEventListener('input', () => bump(() => { const cur = syncPost(); if (!cur.slide2 && cur._s2 === undefined) { carApi?.go?.(1); imgs.filter((im) => im.dataset.dyn === '2').forEach((im) => repaint(im)); } }));
+  $('#s2box')?.addEventListener('input', () => bump(() => { syncPost(); carApi?.go?.(1); imgs.filter((im) => im.dataset.dyn === '2').forEach((im) => { delete im.dataset.hl; repaint(im); }); }));
+  $('#s2box')?.addEventListener('focusin', () => carApi?.go?.(1));
   chip();
   // the promotion picked under "Promotion": both slides repaint at once with that band; the grid cards get it too (promo().setBand)
   return { band(b) { imgs.forEach((im) => repaint(im, { band: b || '' })); } };
@@ -452,6 +479,7 @@ function bindCarousel(root, onTap) {
   const end = () => { if (x0 === null) return; tr.classList.remove('drag'); const w = root.clientWidth || 300; if (moved && Math.abs(dx) > w * .15) go(i + (dx < 0 ? 1 : -1)); else go(i); const was = moved; x0 = null; if (!was && onTap) onTap(); };
   root.addEventListener('pointerup', end); root.addEventListener('pointercancel', () => { x0 = null; tr.classList.remove('drag'); go(i); });
   go(0);
+  return { go };
 }
 const cnav = () => `<button class="cnav l" data-car="-1" aria-label="prev">${ic('left')}</button><button class="cnav r" data-car="1" aria-label="next">${ic('right')}</button>`;
 function miniPost(p) { if (isDyn(p)) { POSTS.set(p.id, p); return `<div class="dm" data-id="${p.id}"><img src="${DYN_BLANK}" data-dyn="1" data-post="${p.id}" alt=""><div class="cap gu">${esc(p.headline)}</div></div>`; }
@@ -545,7 +573,7 @@ const VIEWS = {
       if (error) throw error; if (!live()) return;
       S.list = data.map((p) => p.id); await Promise.all([promo().loadBadges(S.list).catch(() => {}), promo().loadBands(S.list).catch(() => {})]); if (!S.list.includes(S.sel)) S.sel = S.list[0] ?? null;
       $('#plist', v).innerHTML = data.length ? data.map(postCard).join('') : `<div class="empty big">${esc(t('noData'))}</div>`;
-      $$('.pcard', v).forEach(bindCard); rm().bind(v); selectCard(S.sel, false); hydrateDyn(v);
+      $$('.pcard', v).forEach(bindCard); rm().bind(v); selectCard(S.sel, false); hydrateDyn(v); void hydrateAtur(v);
       const om = location.hash.match(/[?&]open=(\d+)/); if (om) { history.replaceState(null, '', '#/drafts'); openPost(Number(om[1])); }   // 'Open in Drafts' from Social Media / Google Location Traffic
       if (can.edit() && !localStorage.getItem('att-railhint')) { $('.rail', v)?.classList.add('hint'); localStorage.setItem('att-railhint', '1'); }
     }
@@ -716,10 +744,10 @@ function postCard(p) {
         <div class="atur-hdr"><span>⚡ Deep Live Studio</span><em class="atur-st" data-atur-st></em></div>
         <input type="text" class="atur-note" data-atur-note placeholder="${lang === 'gu' ? 'નોંધ (દા.ત. tractor photo / 30s reel)…' : 'Optional note (e.g. tractor photo / 30s reel)…'}" aria-label="Deep note">
         <div class="atur-btns">
-          <button type="button" class="btn xs" data-atur="update_photo">Deep ફોટો</button>
-          <button type="button" class="btn xs" data-atur="update_copy">Deep લખાણ</button>
-          <button type="button" class="btn xs" data-atur="make_audio_video">Deep ઓડિયો + રીલ</button>
-          <button type="button" class="btn xs" data-atur="custom">Deep અપડેટ</button>
+          <button type="button" class="btn xs" data-atur="update_photo">${esc(t('deepPhoto'))}</button>
+          <button type="button" class="btn xs" data-atur="update_copy">${esc(t('deepCopy'))}</button>
+          <button type="button" class="btn xs" data-atur="make_audio_video">${esc(t('deepReel'))}</button>
+          <button type="button" class="btn xs" data-atur="custom">${esc(t('deepUpdate'))}</button>
         </div>
       </div>` : ''}</div>
     ${ed && !isNC(p) ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
@@ -745,16 +773,20 @@ function bindCard(card) {
       const storyId = card.dataset.storyId || null;
       const allBtns = $$('[data-atur]', aturBox);
       allBtns.forEach((b) => (b.disabled = true));
-      if (stEl) { stEl.textContent = 'Sending…'; stEl.className = 'atur-st busy'; }
+      if (stEl) { stEl.textContent = lang === 'gu' ? 'મોકલી રહ્યા છીએ…' : 'Sending…'; stEl.className = 'atur-st busy'; }
+      paintAturBanner(aturBox, { id: 'pending-' + id, action, post_id: String(id), status: 'queued' });
       try {
-        await callAturBridge({ action, post_id: id, story_id: storyId, note: note || undefined });
+        const j = await callAturBridge({ action, post_id: id, story_id: storyId, note: note || undefined });
         if (noteEl) noteEl.value = '';
-        if (stEl) { stEl.textContent = 'Queued ✓'; stEl.className = 'atur-st ok'; }
-        toast('Sent to Deep — updating live in Kalavad Admin', 'ok');
+        if (stEl) { stEl.textContent = lang === 'gu' ? 'કતારમાં' : 'Queued'; stEl.className = 'atur-st busy'; }
+        if (j.request_id) aturWatch.seen.set(j.request_id, { id: j.request_id, action, post_id: String(id), status: 'queued' });
+        paintAturBanner(aturBox, { id: j.request_id || ('q-' + id), action, post_id: String(id), status: 'queued' });
+        startAturWatch();
+        toast(t('deepSent'), 'ok');
       } catch (err) {
-        if (stEl) { stEl.textContent = 'Failed'; stEl.className = 'atur-st err'; }
-        toast('Deep error: ' + (err?.message || err), 'err');
-      } finally {
+        if (stEl) { stEl.textContent = lang === 'gu' ? 'નિષ્ફળ' : 'Failed'; stEl.className = 'atur-st err'; }
+        paintAturBanner(aturBox, { id: 'err-' + id, action, post_id: String(id), status: 'failed', result_note: err?.message || String(err) });
+        toast(t('deepFail') + ' ' + (err?.message || err), 'err');
         allBtns.forEach((b) => (b.disabled = false));
       }
     }));
@@ -786,10 +818,151 @@ async function commit(card, status, dir) {
   toast(`✓ ${t(status)}`, 'ok', { label: t('undo'), fn: async () => { if (await setStatus(id, prev, true)) { toast('↺ ' + t(prev), 'info'); S.reload?.(); } } });
 }
 
+function slide2View(p) {
+  return resolveSlide2({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, keyword: p.keyword, tag: p.keyword, slide2: p._s2 !== undefined ? p._s2 : p.slide2, caption_parts: p.caption_parts });
+}
+function slide2EditorHtml(p, ro) {
+  const s = slide2View(p);
+  const pts = (s.points.length ? s.points : ['']).slice(0, 5);
+  return `<section class="s2box" id="s2box">
+    <div class="s2-h"><b>${esc(t('s2Title'))}</b><small>${esc(t('s2Hint'))}</small></div>
+    <label><span class="lt">${esc(t('s2Kicker'))}</span><input name="s2kicker" class="gu" value="${esc(s.kicker || SLIDE2_KICKER)}" ${ro}></label>
+    <label><span class="lt">${esc(t('s2Head'))}</span><textarea name="s2headline" rows="2" class="gu" ${ro}>${esc(s.headline || p.headline || '')}</textarea></label>
+    <div class="s2-pts"><span class="lt">${esc(t('s2Points'))}</span><div id="s2-pts">${pts.map((x, i) => s2PointRow(i, x, ro)).join('')}</div>
+      ${ro ? '' : `<button type="button" class="btn sm" id="s2-add">${esc(t('s2Add'))}</button>`}</div>
+    <label><span class="lt">${esc(t('s2Chips'))}</span><input name="s2chips" class="gu" value="${esc((s.chips || []).join(', '))}" placeholder="${esc(t('s2ChipsPh'))}" ${ro}></label>
+    <label><span class="lt">${esc(t('s2Footer'))}</span><input name="s2footer" class="gu" value="${esc(s.footer || SLIDE2_FOOTER)}" ${ro}></label>
+    ${ro ? '' : `<button type="button" class="btn sm" id="s2-reset">${esc(t('s2Reset'))}</button>`}
+  </section>`;
+}
+const s2PointRow = (i, x, ro) => `<div class="s2-pt"><span>${i + 1}</span><textarea name="s2p${i}" rows="2" class="gu" ${ro}>${esc(x)}</textarea>${ro ? '' : `<button type="button" class="btn sm" data-s2del="${i}" aria-label="remove">×</button>`}</div>`;
+function readSlide2Form() {
+  const box = $('#s2box'); if (!box) return null;
+  if (box.dataset.cleared === '1') return null;
+  return packSlide2({
+    kicker: $('input[name=s2kicker]', box)?.value,
+    headline: $('textarea[name=s2headline]', box)?.value,
+    points: $$('#s2-pts textarea', box).map((el) => el.value),
+    chips: String($('input[name=s2chips]', box)?.value || '').split(/[,，]/).map((x) => x.trim()).filter(Boolean),
+    footer: $('input[name=s2footer]', box)?.value,
+  });
+}
+function bindSlide2Editor(p, carApi) {
+  const box = $('#s2box'); if (!box || !can.edit()) return;
+  const bindDel = () => $$('[data-s2del]', box).forEach((b) => { b.onclick = () => { b.closest('.s2-pt')?.remove(); renumber(); box.dispatchEvent(new Event('input', { bubbles: true })); }; });
+  const renumber = () => {
+    const vals = $$('#s2-pts textarea', box).map((el) => el.value);
+    $('#s2-pts', box).innerHTML = (vals.length ? vals : ['']).map((x, i) => s2PointRow(i, x, '')).join('');
+    bindDel();
+  };
+  if (!box.dataset.bound) {
+    box.dataset.bound = '1';
+    $('#s2-add', box)?.addEventListener('click', () => {
+      const n = $$('#s2-pts .s2-pt', box).length; if (n >= 5) return;
+      $('#s2-pts', box).insertAdjacentHTML('beforeend', s2PointRow(n, '', ''));
+      bindDel(); carApi?.go?.(1);
+    });
+    $('#s2-reset', box)?.addEventListener('click', () => {
+      box.dataset.cleared = '1';
+      const fresh = resolveSlide2({ headline: $('textarea[name=headline]')?.value || p.headline, summary: $('textarea[name=summary]')?.value || p.summary, body: p.story?.body, keywords: p.keywords, keyword: p.keyword, caption_parts: p.caption_parts, slide2: null });
+      $('input[name=s2kicker]', box).value = fresh.kicker; $('textarea[name=s2headline]', box).value = fresh.headline;
+      $('input[name=s2chips]', box).value = (fresh.chips || []).join(', '); $('input[name=s2footer]', box).value = fresh.footer;
+      $('#s2-pts', box).innerHTML = (fresh.points.length ? fresh.points : ['']).map((x, i) => s2PointRow(i, x, '')).join('');
+      bindDel();
+      const cur = POSTS.get(p.id) || p; cur._s2 = null; cur.slide2 = null; POSTS.set(p.id, cur);
+      carApi?.go?.(1); $$('#car .trk img[data-dyn="2"]').forEach((im) => repaint(im));
+    });
+    box.addEventListener('input', () => { delete box.dataset.cleared; });
+  }
+  bindDel();
+}
+
+// ---------- Deep request loader (atur_requests queued/running stays visible across refresh) ----------
+const ATUR_BUSY = new Set(['queued', 'running']);
+const aturWatch = { timer: 0, seen: new Map() };
+const aturLabel = (action) => ({ update_photo: t('deepPhoto'), update_copy: t('deepCopy'), make_audio_video: t('deepReel'), custom: t('deepUpdate'), fetch_news: lang === 'gu' ? 'Deep તાજા સમાચાર લાવો' : 'Fetch latest news' }[action] || action);
+function aturBannerHtml(req) {
+  if (!req) return '';
+  const busy = ATUR_BUSY.has(req.status), ok = req.status === 'done', bad = req.status === 'failed';
+  const title = aturLabel(req.action);
+  const msg = busy ? t('deepSent') : ok ? t('deepDone') : t('deepFail') + (req.result_note ? ' · ' + req.result_note : '');
+  return `<div class="atur-load ${busy ? 'busy' : ok ? 'ok' : 'err'}" data-atur-load="${esc(req.id || '')}">
+    <span class="atur-spin ${busy ? 'on' : ''}" aria-hidden="true"></span>
+    <div><b>${esc(title)}</b><p>${esc(msg)}</p></div></div>`;
+}
+function paintAturBanner(host, req) {
+  if (!host) return;
+  const old = $('[data-atur-load]', host); if (old) old.remove();
+  if (req) host.insertAdjacentHTML('afterbegin', aturBannerHtml(req));
+}
+async function fetchAturActive() {
+  const { data, error } = await sb.from('atur_requests').select('id, action, post_id, status, result_note, created_at, updated_at').in('status', ['queued', 'running']).order('created_at', { ascending: false }).limit(40);
+  if (error) { console.warn('atur_requests', error.message); return []; }
+  return data || [];
+}
+async function refreshPostPreview(id) {
+  const { data: p } = await sb.from('posts').select('*, story:stories(*)').eq('id', id).maybeSingle();
+  if (!p) return;
+  POSTS.set(p.id, p); if (S.curPost?.id === p.id) S.curPost = p;
+  $$(`.pcard[data-id="${id}"] img[data-dyn], #modal img[data-dyn][data-post="${id}"]`).forEach((im) => { delete im.dataset.painted; void paintDyn(im); });
+  const h = $(`.pcard[data-id="${id}"] h4`); if (h) h.textContent = p.headline || '';
+}
+async function hydrateAtur(scope) {
+  const rows = await fetchAturActive();
+  const byPost = new Map();
+  for (const r of rows) { if (r.post_id) byPost.set(String(r.post_id), r); }
+  $$('[data-atur-box]', scope || document).forEach((box) => {
+    const id = box.closest('.pcard')?.dataset.id || box.dataset.post;
+    const req = id ? byPost.get(String(id)) : null;
+    paintAturBanner(box, req);
+    $$('[data-atur]', box).forEach((b) => { b.disabled = !!req; });
+  });
+  const news = rows.find((r) => r.action === 'fetch_news');
+  const host = $('#atur-fetch-host');
+  if (host) paintAturBanner(host, news || null);
+  if (rows.length) startAturWatch();
+}
+function startAturWatch() {
+  if (aturWatch.timer) return;
+  aturWatch.timer = setInterval(() => { void tickAtur(); }, 3000);
+  S.timers.push(aturWatch.timer);
+}
+async function tickAtur() {
+  const ids = [...aturWatch.seen.keys()];
+  const active = await fetchAturActive();
+  const liveIds = new Set(active.map((r) => r.id));
+  for (const r of active) aturWatch.seen.set(r.id, r);
+  for (const id of ids) {
+    if (liveIds.has(id)) continue;
+    const prev = aturWatch.seen.get(id); if (!prev) continue;
+    const { data } = await sb.from('atur_requests').select('id, action, post_id, status, result_note').eq('id', id).maybeSingle();
+    const row = data || { ...prev, status: 'done' };
+    aturWatch.seen.delete(id);
+    if (row.post_id) {
+      const box = $(`.pcard[data-id="${row.post_id}"] [data-atur-box]`) || $(`#modal [data-atur-box][data-post="${row.post_id}"]`);
+      paintAturBanner(box, row);
+      $$('[data-atur]', box || document.createElement('div')).forEach((b) => { b.disabled = false; });
+      if (row.status === 'done') await refreshPostPreview(Number(row.post_id));
+    } else if (row.action === 'fetch_news') {
+      paintAturBanner($('#atur-fetch-host'), row);
+      if (row.status === 'done') { toast('✓ ' + t('deepDone'), 'ok'); refetchView(); }
+    }
+  }
+  $$('[data-atur-box]').forEach((box) => {
+    const pid = box.closest('.pcard')?.dataset.id;
+    const req = active.find((r) => String(r.post_id) === String(pid));
+    if (req) { paintAturBanner(box, req); $$('[data-atur]', box).forEach((b) => { b.disabled = true; }); }
+  });
+  const news = active.find((r) => r.action === 'fetch_news');
+  if (news) paintAturBanner($('#atur-fetch-host'), news);
+  if (!active.length && !aturWatch.seen.size) { clearInterval(aturWatch.timer); aturWatch.timer = 0; }
+}
+
 // ---------- editor sheet with 4:5 Instagram mockup ----------
 const hashHtml = (s) => esc(s).replace(/#[\p{L}\p{N}_]+/gu, (m) => `<span class="ht">${m}</span>`);
 async function openPost(id) {
   const { data: p, error } = await sb.from('posts').select('*, story:stories(*)').eq('id', id).single(); if (error) return toast(error.message, 'err');
+  delete p._s2;
   const [{ data: jobs }, handle] = await Promise.all([sb.from('jobs').select('*').eq('post_id', id).order('created_at', { ascending: false }).limit(3),
     S.cache.handle ? S.cache.handle : sb.from('app_settings').select('value').eq('key', 'brand').maybeSingle().then((r) => (S.cache.handle = r.data?.value?.handle || '@at_this_time'))]);
   const ed = can.edit(), ro = ed ? '' : 'readonly', pending = p.admin_version > p.admin_synced_version, fr = frameList(p);
@@ -810,6 +983,7 @@ async function openPost(id) {
       ${val().note(p)}${val().box(p, 'in-sheet', ed)}
       <label><span class="lt">${esc(t('headline'))}</span><textarea name="headline" rows="2" class="gu big" ${ro}>${esc(p.headline)}</textarea></label>
       <label><span class="lt">${esc(t('summary'))}</span><textarea name="summary" rows="4" class="gu" ${ro}>${esc(p.summary)}</textarea></label>
+      ${/^mandi/.test(p.template || '') ? '' : slide2EditorHtml(p, ro)}
       ${ed ? `<div class="aibox" id="ai"><div class="ai-h"><span class="ai-t">${ic('wand')} ${esc(t('aiTitle'))}</span><small>${esc(t('aiHint'))}</small></div>
         <div class="ai-b"><button type="button" class="btn sm primary" data-ai="generate">${esc(t('aiGen'))}</button><button type="button" class="btn sm" data-ai="expand">${esc(t('aiExpand'))}</button><button type="button" class="btn sm" data-ai="shorter">${esc(t('aiShort'))}</button><button type="button" class="btn sm" data-ai="formal">${esc(t('aiFormal'))}</button><button type="button" class="btn sm" data-ai="hashtags">${esc(t('aiTags'))}</button><button type="button" class="btn sm" data-ai="translate">${esc(t('aiEn'))}</button></div>
         <div class="ai-s" id="ai-s" hidden></div></div>` : ''}
@@ -827,10 +1001,11 @@ async function openPost(id) {
         <button type="button" class="btn ig" data-ig>${ic('ig')} ${esc(t('igDemo'))}</button></div>` : `<div class="ro-note">${ic('lock')} ${esc(t('viewOnly'))}</div>`}</form></div>`;
   document.body.classList.add('noscroll');
   $$('[data-close]').forEach((x) => x.addEventListener('click', closeModal));
-  bindCarousel($('#car')); dropMissingSlides($('#car'));
+  const carApi = bindCarousel($('#car')); dropMissingSlides($('#car'));
   const cap = $('textarea[name=caption]'); const paintCap = () => { $('#mcap').innerHTML = `<b>${esc(String(handle).replace(/^@/, ''))}</b>${hashHtml(cap.value)}`; const n = [...cap.value].length, c = $('#ccount'); if (c) { c.textContent = `${n}/2200`; c.classList.toggle('over', n > 2200); } };
   cap?.addEventListener('input', paintCap); paintCap();
-  const live = livePreview(p);
+  const live = livePreview(p, carApi);
+  bindSlide2Editor(p, carApi);
   promo().mount(p, (band, _s, noPanel) => { if (noPanel) return; live.band(band); $$('.pcard[data-id="' + p.id + '"] img[data-dyn], .dm[data-id="' + p.id + '"] img[data-dyn]').forEach((im) => repaint(im, { band: band || '' })); });
   if (!ed) return;
   bindAI(id, p, paintCap);
@@ -838,6 +1013,7 @@ async function openPost(id) {
   $('#pf').addEventListener('submit', async (e) => {
     e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
     const upd = { headline: fd.headline.trim(), summary: fd.summary.trim(), caption: fd.caption, hashtags: fd.hashtags.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)) };
+    if ($('#s2box')) upd.slide2 = readSlide2Form();
     const { data, error } = await sb.from('posts').update(upd).eq('id', id).select('id'); if (error) return toast(error.message, 'err'); if (!data?.length) return toast(t('editorNeeded'), 'err');
     try {
       const pend = previewPhotos.get(id)?.();
