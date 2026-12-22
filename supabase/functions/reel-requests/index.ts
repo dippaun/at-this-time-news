@@ -1,7 +1,7 @@
 // reel-requests: pipeline side of "Make reel from selected posts" (admin -> public.reel_requests).
 // Auth: header `x-sync-secret`, checked (constant time) against the SHA-256 in private.sync_secret (same secret as pipeline-sync).
-// Actions:  claim          -> oldest queued request becomes 'dispatched'; returns {id, story_ids (in the chosen order), title, post_ids, mandi_endcard, custom_script}
-//           get_script     -> {id} -> {custom_script}
+// Actions:  claim          -> oldest queued request becomes 'dispatched'; returns {id, story_ids (in the chosen order), title, post_ids, mandi_endcard, custom_script, caption, ad_campaign_id, promo_mode}
+//           get_script     -> {id} -> {custom_script, caption, ad_campaign_id, promo_mode}
 //           get_bundle     -> {id} -> live stories, posts and mandi_rates for that reel request (includes Supabase-only 5000000xxx rows)
 //           live_kalavad   -> fresh last-24-hours Kalavad posts + stories, latest edited copy, media_override / ai-ref photos
 //           sign_upload    -> {tag, file: 'reel.mp4'|'poster.jpg'} -> returns signed Supabase Storage upload URL + public video/mp4 URL
@@ -49,21 +49,22 @@ Deno.serve(async (req) => {
         )
         update public.reel_requests q set status = 'dispatched', story_ids = s.story_ids, claimed_at = now(), updated_at = now(), progress = 'starting renderer'
         from s where q.id = s.id
-        returning q.id, q.story_ids, q.title, q.post_ids, q.mandi_endcard, q.custom_script`;
+        returning q.id, q.story_ids, q.title, q.post_ids, q.mandi_endcard, q.custom_script, q.caption, q.script, q.ad_campaign_id, q.promo_mode`;
       return json({ request: rows[0] || null });
     }
 
     if (body.action === 'get_script') {
       const id = Number(body.id);
       if (!id) return json({ error: 'bad id' }, 400);
-      const [q] = await sql`select custom_script, title from public.reel_requests where id = ${id}`;
-      return json({ ok: true, custom_script: q?.custom_script || '', title: q?.title || '' });
+      const [q] = await sql`select custom_script, script, caption, title, ad_campaign_id, promo_mode from public.reel_requests where id = ${id}`;
+      const custom = (q?.custom_script || q?.script || '').trim();
+      return json({ ok: true, custom_script: custom, title: q?.title || '', caption: q?.caption || '', ad_campaign_id: q?.ad_campaign_id ?? 7, promo_mode: q?.promo_mode || 'default' });
     }
 
     if (body.action === 'get_bundle') {
       const id = Number(body.id);
       if (!id) return json({ error: 'bad id' }, 400);
-      const [q] = await sql`select id, post_ids, story_ids, title, custom_script, mandi_endcard, status
+      const [q] = await sql`select id, post_ids, story_ids, title, custom_script, script, caption, mandi_endcard, status, ad_campaign_id, promo_mode
                             from public.reel_requests where id = ${id}`;
       if (!q) return json({ error: 'not found' }, 404);
       const storyIds = (Array.isArray(q.story_ids) ? q.story_ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
@@ -105,11 +106,14 @@ Deno.serve(async (req) => {
       });
       return json({
         ok: true,
-        request: { id: q.id, post_ids: postIds, story_ids: storyIds, title: q.title || '', custom_script: q.custom_script || '', mandi_endcard: q.mandi_endcard !== false, status: q.status },
+        request: { id: q.id, post_ids: postIds, story_ids: storyIds, title: q.title || '', custom_script: (q.custom_script || q.script || ''), caption: q.caption || '', mandi_endcard: q.mandi_endcard !== false, status: q.status, ad_campaign_id: q.ad_campaign_id ?? 7, promo_mode: q.promo_mode || 'default' },
         stories: orderedStories,
         posts: postsWithPhoto,
         mandi_rates: mandi,
-        custom_script: q.custom_script || '',
+        custom_script: (q.custom_script || q.script || ''),
+        caption: q.caption || '',
+        ad_campaign_id: q.ad_campaign_id ?? 7,
+        promo_mode: q.promo_mode || 'default',
         title: q.title || '',
       });
     }
@@ -211,17 +215,27 @@ Deno.serve(async (req) => {
         update public.reel_requests set status = ${st}, progress = ${str(body.progress, 200)},
           run_url = coalesce(${httpsUrl(body.run_url)}, run_url), url = coalesce(${httpsUrl(body.url)}, url), poster = coalesce(${httpsUrl(body.poster)}, poster),
           tag = coalesce(${str(body.tag, 80)}, tag), duration = coalesce(${body.duration == null ? null : Number(body.duration)}, duration),
-          caption = coalesce(${str(body.caption, 4000)}, caption), script = coalesce(${str(body.script, 8000)}, script),
+          caption = coalesce(nullif(caption, ''), ${str(body.caption, 4000)}),
+          script = coalesce(nullif(custom_script, ''), nullif(script, ''), ${str(body.script, 8000)}),
           error = ${st === 'failed' ? str(body.error, 300) : null}, updated_at = now(), done_at = ${done ? sql`now()` : null}
         where id = ${id} and status <> 'cancelled' and (${st} <> 'dispatched' or status in ('queued', 'dispatched'))   -- never step back from rendering
         returning id, title, story_ids, url, poster, tag, caption, script`;
       if (!q) return json({ error: 'not found' }, 404);
       if (st === 'ready' && q.url && q.tag) {
-        await sql`insert into public.reels (tag, url, poster, title, story_ids, caption, script, created_at, synced_at)
-                  select tag, url, poster, coalesce(nullif(title, ''), 'કાલાવડ સમાચાર બુલેટિન'), to_jsonb(coalesce(story_ids, '{}')), caption, script, now(), now()
+        await sql`insert into public.reels (tag, url, poster, title, story_ids, post_ids, caption, script, custom_script, ad_campaign_id, promo_mode, status, created_at, synced_at)
+                  select tag, url, poster, coalesce(nullif(title, ''), 'કાલાવડ સમાચાર બુલેટિન'), to_jsonb(coalesce(story_ids, '{}')), post_ids,
+                         caption, script, custom_script, coalesce(ad_campaign_id, 7), coalesce(promo_mode, 'default'), 'approved', now(), now()
                   from public.reel_requests where id = ${id}
-                  on conflict (tag) do update set url = excluded.url, poster = excluded.poster, title = excluded.title, story_ids = excluded.story_ids,
-                    caption = coalesce(excluded.caption, public.reels.caption), script = coalesce(excluded.script, public.reels.script), synced_at = now()`;
+                  on conflict (tag) do update set url = excluded.url, poster = excluded.poster,
+                    title = case when public.reels.edited_at is not null then public.reels.title else excluded.title end,
+                    story_ids = case when public.reels.edited_at is not null then public.reels.story_ids else excluded.story_ids end,
+                    post_ids = coalesce(excluded.post_ids, public.reels.post_ids),
+                    caption = case when public.reels.edited_at is not null then public.reels.caption else coalesce(excluded.caption, public.reels.caption) end,
+                    script = case when public.reels.edited_at is not null then public.reels.script else coalesce(excluded.script, public.reels.script) end,
+                    custom_script = coalesce(excluded.custom_script, public.reels.custom_script),
+                    ad_campaign_id = coalesce(excluded.ad_campaign_id, public.reels.ad_campaign_id, 7),
+                    promo_mode = coalesce(excluded.promo_mode, public.reels.promo_mode, 'default'),
+                    synced_at = now()`;
       }
       return json({ ok: true });
     }

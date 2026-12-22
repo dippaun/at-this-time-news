@@ -350,7 +350,8 @@ def upsert_bundle(bundle, db=None, download_images=True):
 
 
 def write_custom_script(bundle, out_dir='out'):
-    cs = (bundle.get('custom_script') or (bundle.get('request') or {}).get('custom_script') or '').strip()
+    req = bundle.get('request') or {}
+    cs = (bundle.get('custom_script') or req.get('custom_script') or req.get('script') or bundle.get('script') or '').strip()
     if not cs:
         return ''
     os.makedirs(out_dir, exist_ok=True)
