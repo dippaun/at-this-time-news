@@ -29,7 +29,11 @@ const T = {
     mTitle: 'ફોટો / વીડિયો', mUpload: 'ફોટો/વીડિયો બદલો', mRemake: 'AI થી ફોટો ફરી બનાવો', mOrig: 'મૂળ ફોટો પાછો', mUse: 'આ ફોટો વાપરો', mKeep: 'જૂનો રાખો', mAgain: 'બીજો બનાવો',
     mStep1: 'સમાચારની વિગતો વાંચી રહ્યું છે…', mStep2: 'ગ્રામીણ ગુજરાતનું દ્રશ્ય નક્કી કરી રહ્યું છે…', mStep3: 'વાસ્તવિક ભારતીય ફોટો બનાવી રહ્યું છે…', mStep4: 'લગભગ તૈયાર…',
     mPending: 'નવો ફોટો લાગુ થઈ રહ્યો છે · ફ્રેમ ~5–10 મિનિટમાં', mApplied: 'તમારો પસંદ કરેલો ફોટો આ પોસ્ટ પર છે', mBad: 'ફોટો ઓછામાં ઓછો 400×240 હોવો જોઈએ (બહુ લાંબી પટ્ટી નહીં)', mBig: 'ફાઇલ ખૂબ મોટી (મહત્તમ 50MB)', mType: 'માત્ર JPG/PNG/WebP ફોટો અથવા MP4/MOV/WebM વીડિયો',
-    mUploading: 'અપલોડ થઈ રહ્યું છે…', mReverted: 'મૂળ ફોટો પાછો લાવ્યો', mSaved: 'સેવ થયું · પાઇપલાઇન ફ્રેમ અને રીલ ફરી બનાવશે', mPreview: 'AI ફોટો પ્રિવ્યૂ', mHint: 'પોસ્ટ સ્લાઇડ 1, રીલ અને ભવિષ્યની રીલમાં વપરાશે. ફોટા ગ્રામીણ ગુજરાત / ભારતના રહે.', slidesLegend: '① ફોટો પોસ્ટર · ② વિગતવાર સમાચાર', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
+    mUploading: 'અપલોડ થઈ રહ્યું છે…', mReverted: 'મૂળ ફોટો પાછો લાવ્યો', mSaved: 'સેવ થયું · પાઇપલાઇન ફ્રેમ અને રીલ ફરી બનાવશે', mPreview: 'AI ફોટો પ્રિવ્યૂ', mHint: 'પોસ્ટ સ્લાઇડ 1, રીલ અને ભવિષ્યની રીલમાં વપરાશે. ફોટા ગ્રામીણ ગુજરાત / ભારતના રહે.',
+    layTitle: 'પોસ્ટ લેઆઉટ', layHint: 'સ્લાઇડ 1 પર 1, 2, 3 કે 4 ફોટા. દરેક ફોટો અલગ બદલો, Deepથી ફરી બનાવો, ક્રમ બદલો.',
+    lay1: '1 ફોટો', lay2: '2 ફોટા', lay3: '3 ફોટા', lay4: '4 ફોટા',
+    slotN: 'ફોટો', slotChange: 'ફોટો બદલો', slotRemake: 'Deep ફોટો બનાવી દે?', slotSwap: 'ક્રમ બદલો', slotFocusX: 'આડું', slotFocusY: 'ઊભું', slotZoom: 'ઝૂમ', slotEmpty: 'હજુ ફોટો નથી',
+    slidesLegend: '① ફોટો પોસ્ટર · ② વિગતવાર સમાચાર', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
     regenFrame: 'ફ્રેમ ફરી બનાવો', regenText: 'લખાણ ફરી બનાવો', igDemo: 'Instagram પર પોસ્ટ (ડેમો)', headline: 'હેડલાઇન', summary: 'સારાંશ', caption: 'કૅપ્શન', hashtags: 'હેશટૅગ',
     s2Title: 'સ્લાઇડ 2 · વિગતવાર સમાચાર', s2Hint: 'અહીં લખો — જમણી બાજુ સ્લાઇડ 2 તરત બદલાશે.', s2Kicker: 'સ્લાઇડ 2 શીર્ષક', s2Head: 'સ્લાઇડ 2 હેડલાઇન', s2Points: 'મુદ્દા', s2Add: 'મુદ્દો ઉમેરો', s2Chips: 'કીવર્ડ ટૅગ', s2ChipsPh: 'કાલાવડ, ખેડૂત, ...', s2Footer: 'નીચેની લાઇન', s2Reset: 'મૂળ વિગત પાછી',
     deepPhoto: 'Deep ફોટો બનાવી દે?', deepCopy: 'Deep લખાણ બનાવી દે?', deepReel: 'Deep ઓડિયો + રીલ બનાવી દે?', deepUpdate: 'Deep અપડેટ કરી દે?',
@@ -57,7 +61,11 @@ const T = {
     mTitle: 'Photo / video', mUpload: 'Replace photo/video', mRemake: 'Remake photo with AI', mOrig: 'Restore original', mUse: 'Use this photo', mKeep: 'Keep current', mAgain: 'Try another',
     mStep1: 'Reading the story facts…', mStep2: 'Planning a rural Gujarat scene…', mStep3: 'Rendering a realistic Indian photo…', mStep4: 'Almost there…',
     mPending: 'Applying new media · frame updates in ~5–10 min', mApplied: 'Your chosen media is on this post', mBad: 'Image must be at least 400×240 (not a thin strip)', mBig: 'File too large (max 50 MB)', mType: 'Only JPG/PNG/WebP photos or MP4/MOV/WebM videos',
-    mUploading: 'Uploading…', mReverted: 'Original photo restored', mSaved: 'Saved · the pipeline re-renders the frames and reel', mPreview: 'AI photo preview', mHint: 'Used for post slide 1, the reel frame and future reels. Photos stay rural Gujarat / India.', slidesLegend: '① photo poster · ② detailed story', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
+    mUploading: 'Uploading…', mReverted: 'Original photo restored', mSaved: 'Saved · the pipeline re-renders the frames and reel', mPreview: 'AI photo preview', mHint: 'Used for post slide 1, the reel frame and future reels. Photos stay rural Gujarat / India.',
+    layTitle: 'Post layout', layHint: 'Put 1, 2, 3 or 4 photos on slide 1. Change, remake with Deep, swap, and crop each slot.',
+    lay1: '1 Photo', lay2: '2 Photos', lay3: '3 Photos', lay4: '4 Photos',
+    slotN: 'Photo', slotChange: 'Change photo', slotRemake: 'Deep, make this photo?', slotSwap: 'Swap order', slotFocusX: 'Horizontal', slotFocusY: 'Vertical', slotZoom: 'Zoom', slotEmpty: 'No photo yet',
+    slidesLegend: '① photo poster · ② detailed story', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
     regenFrame: 'Regenerate frame', regenText: 'Regenerate text', igDemo: 'Post to Instagram (demo)', headline: 'Headline', summary: 'Summary', caption: 'Caption', hashtags: 'Hashtags',
     s2Title: 'Slide 2 · detailed story', s2Hint: 'Edit here — the Slide 2 preview updates at once.', s2Kicker: 'Slide 2 title', s2Head: 'Slide 2 headline', s2Points: 'Points', s2Add: 'Add point', s2Chips: 'Keyword tags', s2ChipsPh: 'Kalavad, farmer, ...', s2Footer: 'Footer line', s2Reset: 'Restore derived copy',
     deepPhoto: 'Deep ફોટો બનાવી દે?', deepCopy: 'Deep લખાણ બનાવી દે?', deepReel: 'Deep ઓડિયો + રીલ બનાવી દે?', deepUpdate: 'Deep અપડેટ કરી દે?',
@@ -289,6 +297,18 @@ const overridePhoto = (p) => { const mo = p.media_override; if (!mo || !mo.url) 
 /** Drafts may only show an editor-chosen override or a generated ai-ref / post-media photo. Never a raw third-party story.image_url. */
 const ownDraftPhoto = (u) => !!u && /\/storage\/v1\/object\/public\/post-media\//.test(u) && !/\/storage\/v1\/object\/public\/social-media\//.test(u);
 const draftPhoto = (p) => overridePhoto(p) || (ownDraftPhoto(p?.story?.image_url) ? p.story.image_url : null);
+const posterLayoutOf = (p) => {
+  const fallback = draftPhoto(p) || '';
+  const raw = p?.poster_layout;
+  const count = [1, 2, 3, 4].includes(Number(raw?.count)) ? Number(raw.count) : 1;
+  const slots = [];
+  for (let i = 0; i < count; i++) {
+    const s = raw?.slots?.[i] || {};
+    slots.push({ url: s.url || (i === 0 ? fallback : ''), fx: Number(s.fx ?? 50), fy: Number(s.fy ?? 38), zoom: Number(s.zoom ?? 1) });
+  }
+  return { count, slots };
+};
+const layoutKey = (lay) => JSON.stringify({ count: lay.count, slots: lay.slots.map((s) => [s.url, s.fx, s.fy, s.zoom]) });
 function postVideoHtml(p) {
   const url = p?.video_url || (p?.media_override?.kind === 'video' ? p.media_override.url : '');
   if (!url) return '';
@@ -312,15 +332,20 @@ const DYN_BLANK = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg
 const dynCache = new Map(); let dynChain = Promise.resolve();
 const dynQueue = (fn) => { const r = dynChain.then(fn); dynChain = r.catch(() => {}); return r; };
 const dynPhoto = (p, img) => (img?.dataset.photo !== undefined ? img.dataset.photo || null : draftPhoto(p));
-function drawDyn(p, n, band, photoUrl) {
+const dynLayout = (p, img) => { if (img?.dataset.layout) { try { return JSON.parse(img.dataset.layout); } catch { /* stored row */ } } return posterLayoutOf(p); };
+function drawDyn(p, n, band, photoUrl, layout) {
   const when = p.story?.published_at || p.created_at, loc = p.location || p.story?.place || 'કાલાવડ';
-  const k = [p.id, n, p.headline, n === 2 ? JSON.stringify([p.summary || '', p.story?.body || '', p._s2 !== undefined ? p._s2 : p.slide2 || null, p.caption_parts || null, p.keywords || [], p.keyword || '']) : photoUrl, band || '-', loc, when].join('|');
+  const lay = layout || posterLayoutOf(p);
+  const k = [p.id, n, p.headline, n === 2 ? JSON.stringify([p.summary || '', p.story?.body || '', p._s2 !== undefined ? p._s2 : p.slide2 || null, p.caption_parts || null, p.keywords || [], p.keyword || '']) : (n === 1 ? layoutKey(lay) : photoUrl), band || '-', loc, when].join('|');
   if (dynCache.has(k)) return dynCache.get(k);
   const job = dynQueue(async () => {
     const m = await import(/* @vite-ignore */ PF_URL);
-    const blob = n === 1
-      ? await m.composeAtm({ photo: photoUrl ? await loadPhotoSafe(photoUrl) : null, headline: p.headline, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle })
-      : await m.composeAtmDetail({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, tag: p.keyword, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle, slide2: p._s2 !== undefined ? p._s2 : p.slide2, caption_parts: p.caption_parts });
+    let blob;
+    if (n === 1) {
+      const photos = await Promise.all(lay.slots.map((s) => (s.url ? loadPhotoSafe(s.url) : Promise.resolve(null))));
+      if (lay.count === 1 && !photos[0] && photoUrl) photos[0] = await loadPhotoSafe(photoUrl);
+      blob = await m.composeAtm({ photo: photos[0], photos, photoCount: lay.count, slots: lay.slots, headline: p.headline, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle });
+    } else blob = await m.composeAtmDetail({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, tag: p.keyword, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle, slide2: p._s2 !== undefined ? p._s2 : p.slide2, caption_parts: p.caption_parts });
     return URL.createObjectURL(blob);
   });
   dynCache.set(k, job); job.catch(() => dynCache.delete(k)); return job;
@@ -329,16 +354,16 @@ async function paintDyn(img) {
   const p = POSTS.get(Number(img.dataset.post)); if (!p || !img.isConnected) return;
   let band = img.dataset.band;
   if (band === undefined) { if (promo().bandFor(p.id) === undefined) await promo().loadBands([p.id]).catch(() => {}); band = promo().bandFor(p.id) || ''; img.dataset.band = band; }
-  const n = Number(img.dataset.dyn), ph = dynPhoto(p, img), tag = band + '|' + (img.dataset.photo ?? '') + '|' + (img.dataset.hl || '');
+  const n = Number(img.dataset.dyn), lay = n === 1 ? dynLayout(p, img) : null, ph = n === 1 ? (lay.slots[0]?.url || dynPhoto(p, img)) : dynPhoto(p, img), tag = band + '|' + (img.dataset.photo ?? '') + '|' + (img.dataset.hl || '') + '|' + (lay ? layoutKey(lay) : '') + '|' + (n === 2 ? JSON.stringify(p._s2 !== undefined ? p._s2 : p.slide2 || null) : '');
   if (img.dataset.painted === tag) return; img.dataset.painting = tag;
   try {
     // Slide 1 with no photo URL in the DB (e.g. a stock photo baked into the server poster by Atur): show the saved poster itself
     // instead of redrawing the red branded slate. A saved browser-composed Slide 1 (slideBlobUrls) wins.
-    if (n === 1 && !ph && img.dataset.photo === undefined && !img.dataset.hl) {
+    if (n === 1 && lay.count === 1 && !ph && img.dataset.photo === undefined && !img.dataset.hl && !img.dataset.layout) {
       const saved = slideBlobUrls.get(p.id) || (p.frame_url && /^https?:/.test(p.frame_url) ? p.frame_url : null);
       if (saved && await loads(saved)) { if (img.isConnected && img.dataset.painting === tag) { img.src = saved; img.dataset.painted = tag; img.classList.remove('broken'); } return; }
     }
-    const u = await drawDyn(img.dataset.hl ? { ...p, headline: img.dataset.hl } : p, n, band || null, ph);
+    const u = await drawDyn(img.dataset.hl ? { ...p, headline: img.dataset.hl } : p, n, band || null, ph, lay);
     if (img.isConnected && img.dataset.painting === tag) { img.src = u; img.dataset.painted = tag; img.classList.remove('broken'); }
   } catch (e) { console.warn('dynamic slide', p.id, n, e?.message || e); }
 }
@@ -349,7 +374,7 @@ function hydrateDyn(scope) {
   (need.length ? promo().loadBands(need).catch(() => {}) : Promise.resolve()).then(() => imgs.forEach((i) => { if (i.dataset.painted) return; if (dynIO && !i.closest('#modal')) dynIO.observe(i); else void paintDyn(i); }));
 }
 /** Repaint one dynamic slide with a new band / photo / headline (editor). */
-function repaint(img, o = {}) { if (!img?.dataset.dyn) return; if ('band' in o) img.dataset.band = o.band || ''; if ('photo' in o) img.dataset.photo = o.photo || ''; if ('hl' in o) img.dataset.hl = o.hl || ''; delete img.dataset.painted; return paintDyn(img); }
+function repaint(img, o = {}) { if (!img?.dataset.dyn) return; if ('band' in o) img.dataset.band = o.band || ''; if ('photo' in o) img.dataset.photo = o.photo || ''; if ('hl' in o) img.dataset.hl = o.hl || ''; if ('layout' in o) img.dataset.layout = o.layout ? JSON.stringify(o.layout) : ''; delete img.dataset.painted; return paintDyn(img); }
 new MutationObserver((ms) => { if (ms.some((m) => m.addedNodes.length)) hydrateDyn(document); }).observe(document.documentElement, { childList: true, subtree: true });
 const trk = (p) => { if (isDyn(p)) { POSTS.set(p.id, p); return '<div class="trk">' + [1, 2].map((n) => '<img src="' + DYN_BLANK + '" data-dyn="' + n + '" data-post="' + p.id + '" alt="" draggable="false">').join('') + '</div>'; }
   const f = frameList(p), ph = mediaPending(p) ? overridePhoto(p) : null;
@@ -382,7 +407,7 @@ async function recoverSlide(img) {
   img.src = PENDING_FRAME; img.dataset.recovered = 'pending';   // never fall back to the raw photo
 }
 /** The new photo inside the post's own poster frame (client-side, see poster-frame.js). Returns a blob: URL, or null (caller keeps the placeholder). */
-const PF_URL = new URL('poster-frame.js?v=pf7', import.meta.url).href;
+const PF_URL = new URL('poster-frame.js?v=pf8', import.meta.url).href
 const KALAVAD_BRAND = { brandName: 'AT THIS TIME', brandTag: 'KALAVAD', handle: '@at_this_time_kalavad' };
 const GU_DAYS = ['રવિવાર', 'સોમવાર', 'મંગળવાર', 'બુધવાર', 'ગુરુવાર', 'શુક્રવાર', 'શનિવાર'];
 /** The poster's date line (lib/render.tsx dateLine): dd/mm/yyyy + Gujarati weekday, IST, of the story's publish time. */
@@ -421,7 +446,7 @@ function reframe(p, photoUrl, baseHint) {
       const m = await import(/* @vite-ignore */ PF_URL);
       if (m.composeAtm && p.story?.kalavad !== false) {   // Kalavad: rebuild the AT THIS TIME MEDIA poster with the new photo + the post's promotion band
         const band = await promo().state(p.id).then((s) => promo().bandOf(s)).catch(() => null);
-        try { return URL.createObjectURL(await m.composeAtm({ photo, headline: p.headline, location: p.location, publishedAt: p.story?.published_at || p.created_at, bandUrl: band, handle: KALAVAD_BRAND.handle })); } catch (e) { console.warn('poster reframe (atm)', e.message); }
+        try { const lay = posterLayoutOf({ ...p, poster_layout: p.poster_layout }); if (photoUrl && lay.slots[0]) lay.slots[0].url = photoUrl; const photos = await Promise.all(lay.slots.map((s, i) => (i === 0 ? photo : (s.url ? loadPhotoSafe(s.url) : null)))); return URL.createObjectURL(await m.composeAtm({ photo, photos, photoCount: lay.count, slots: lay.slots, headline: p.headline, location: p.location, publishedAt: p.story?.published_at || p.created_at, bandUrl: band, handle: KALAVAD_BRAND.handle })); } catch (e) { console.warn('poster reframe (atm)', e.message); }
       }
       if (base) { try { return URL.createObjectURL(await m.framePoster({ base, photo, brand: { ...KALAVAD_BRAND, date: posterDate(p) } })); } catch (e) { console.warn('poster reframe (from the last poster)', e.message); } }   // no photo window in the last poster (it was the no-photo card): build the poster from the headline
       return URL.createObjectURL(await m.composePoster({ photo, headline: p.headline, location: p.location, brand: { ...KALAVAD_BRAND, date: posterDate(p) }, seedKey: p.headline + '|' + p.id }));
@@ -1010,6 +1035,7 @@ async function openPost(id) {
   if (!ed) return;
   bindAI(id, p, paintCap);
   bindMedia(id, p);
+  bindLayout(id, p);
   $('#pf').addEventListener('submit', async (e) => {
     e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
     const upd = { headline: fd.headline.trim(), summary: fd.summary.trim(), caption: fd.caption, hashtags: fd.hashtags.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)) };
@@ -1108,9 +1134,32 @@ function typeInto(el, text, onTick, { minMs = 2400, maxMs = 6500 } = {}) {
 }
 
 // ---------- Replace media / Remake photo with AI (Storage bucket post-media: public read, editor/admin write via RLS) ----------
+function slotCard(i, slot, count) {
+  const n = i + 1;
+  return `<div class="slot" data-slot="${i}">
+    <div class="slot-h"><b>${esc(t('slotN'))} ${n}</b>${count > 1 && i < count - 1 ? `<button type="button" class="btn xs" data-swap="${i}">${ic('swap')} ${esc(t('slotSwap'))}</button>` : ''}</div>
+    <div class="slot-ph">${slot.url ? `<img src="${esc(slot.url)}" alt="">` : `<span>${esc(t('slotEmpty'))}</span>`}</div>
+    <div class="ai-b">
+      <label class="btn sm">${ic('upload')} ${esc(t('slotChange'))}<input type="file" data-slot-file="${i}" accept="image/jpeg,image/png,image/webp" hidden></label>
+      <button type="button" class="btn sm primary ai-grad" data-slot-ai="${i}">${ic('wand')} ${esc(lang === 'gu' ? `Deep ફોટો ${n} બનાવી દે?` : `Deep, make photo ${n}?`)}</button>
+    </div>
+    <div class="slot-adj">
+      <label>${esc(t('slotFocusX'))}<input type="range" min="0" max="100" value="${slot.fx}" data-fx="${i}"></label>
+      <label>${esc(t('slotFocusY'))}<input type="range" min="0" max="100" value="${slot.fy}" data-fy="${i}"></label>
+      <label>${esc(t('slotZoom'))}<input type="range" min="100" max="180" value="${Math.round((slot.zoom || 1) * 100)}" data-zoom="${i}"></label>
+    </div>
+    <div class="m-prev" data-slot-prev="${i}" hidden></div>
+  </div>`;
+}
+function layoutPanel(p) {
+  const lay = posterLayoutOf(p);
+  return `<div class="lbox" id="lbox"><div class="ai-h"><span class="ai-t">${ic('image')} ${esc(t('layTitle'))}</span><small>${esc(t('layHint'))}</small></div>
+    <div class="lay-sw">${[1, 2, 3, 4].map((n) => `<button type="button" class="btn sm ${lay.count === n ? 'primary' : ''}" data-lay="${n}">${esc(t('lay' + n))}</button>`).join('')}</div>
+    <div class="slots" id="slots">${lay.count > 1 ? lay.slots.map((s, i) => slotCard(i, s, lay.count)).join('') : ''}</div></div>`;
+}
 function mediaPanel(p) {
   const mo = p.media_override;
-  return `<div class="mbox" id="mbox"><div class="ai-h"><span class="ai-t">${ic('image')} ${esc(t('mTitle'))}</span><small>${esc(t('mHint'))}</small></div>
+  return `${layoutPanel(p)}<div class="mbox" id="mbox"><div class="ai-h"><span class="ai-t">${ic('image')} ${esc(t('mTitle'))}</span><small>${esc(t('mHint'))}</small></div>
     <div class="ai-b"><label class="btn sm" id="m-up">${ic('upload')} ${esc(t('mUpload'))}<input type="file" id="m-file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm" hidden></label>
       <button type="button" class="btn sm primary ai-grad" id="m-ai">${ic('wand')} ${esc(t('mRemake'))}</button>
       ${mo ? `<button type="button" class="btn sm" id="m-orig">${ic('refresh')} ${esc(t('mOrig'))}</button>` : ''}</div>
@@ -1157,14 +1206,16 @@ async function putMedia(path, blob, type) {
 async function composeSlide1Blob(id, photoUrl, headline) {
   const p = { ...(POSTS.get(id) || {}), ...(S.curPost?.id === id ? S.curPost : {}) };
   const m = await import(/* @vite-ignore */ PF_URL);
-  const photo = photoUrl ? await loadPhotoSafe(photoUrl) : null;
-  if (photoUrl && !photo) throw new Error('photo could not be loaded');
+  const lay = posterLayoutOf(p);
+  if (photoUrl && lay.slots[0]) lay.slots[0].url = photoUrl;
+  const photos = await Promise.all(lay.slots.map((s) => (s.url ? loadPhotoSafe(s.url) : Promise.resolve(null))));
+  if (lay.slots[0]?.url && !photos[0]) throw new Error('photo could not be loaded');
   const band = await promo().state(id).then((s) => promo().bandOf(s)).catch(() => null);
-  return m.composeAtm({ photo, headline: headline || p.headline, location: p.location || p.story?.place || 'કાલાવડ', publishedAt: p.story?.published_at || p.created_at, bandUrl: band, handle: KALAVAD_BRAND.handle });
+  return m.composeAtm({ photo: photos[0], photos, photoCount: lay.count, slots: lay.slots, headline: headline || p.headline, location: p.location || p.story?.place || 'કાલાવડ', publishedAt: p.story?.published_at || p.created_at, bandUrl: band, handle: KALAVAD_BRAND.handle });
 }
 async function saveSlide1(id, photoUrl, headline) {
   const known = POSTS.get(id) || (S.curPost?.id === id ? S.curPost : null);
-  if (!photoUrl && known?.frame_url) return known.frame_url;   // photo only baked into the saved poster: never overwrite it with the red slate
+  if (!photoUrl && posterLayoutOf(known || {}).count === 1 && known?.frame_url) return known.frame_url;   // photo only baked into the saved poster: never overwrite it with the red slate
   const blob = await composeSlide1Blob(id, photoUrl, headline);
   const url = await putMedia(`slides/${id}-s1-${Date.now().toString(36)}.jpg`, blob, 'image/jpeg');
   const { error } = await sb.rpc('admin_save_slide1', { p_post_id: id, p_frame_url: url });
@@ -1194,6 +1245,9 @@ function bindMedia(id, p) {
     if (error) throw error; if (!data?.length) throw new Error(t('editorNeeded'));
     Object.assign(S.curPost, data[0]);
     const ph = mo ? (mo.kind === 'video' ? mo.poster || null : mo.url) : null;
+    const lay = posterLayoutOf(S.curPost); if (lay.slots[0]) lay.slots[0].url = ph || draftPhoto(S.curPost) || '';
+    S.curPost.poster_layout = { count: lay.count, slots: lay.slots };
+    try { await sb.from('posts').update({ poster_layout: S.curPost.poster_layout }).eq('id', id); } catch { /* layout column may lag the first deploy */ }
     slideBlobUrls.delete(id);
     await slide1(ph);
     try { const saved = await saveSlide1(id, ph || draftPhoto(S.curPost)); showSlide1(id, slideBlobUrls.get(id)); say(`${mediaState(S.curPost) || ''}<span>${esc(msg)} · સ્લાઇડ 1 સેવ થઈ</span>`, 'ok'); }
@@ -1247,6 +1301,99 @@ function bindMedia(id, p) {
     } catch (e) { clearInterval(timer); pv.hidden = true; pv.innerHTML = ''; fail(e); lock(false); }
   };
   $('#m-ai').addEventListener('click', remake);
+}
+async function paintLayout(id, lay) {
+  S.curPost.poster_layout = { count: lay.count, slots: lay.slots };
+  const cur = POSTS.get(id); if (cur) cur.poster_layout = S.curPost.poster_layout;
+  POSTS.set(id, { ...(cur || {}), ...S.curPost });
+  $$('#modal .trk img[data-dyn="1"], .pcard[data-id="' + id + '"] img[data-dyn="1"], .dm[data-id="' + id + '"] img[data-dyn="1"]').forEach((im) => { void repaint(im, { layout: lay, photo: lay.slots[0]?.url || '' }); });
+  const tr = $('#car .trk'); if (tr) tr.style.transform = 'translateX(0)';
+}
+async function persistLayout(id, lay, msg) {
+  const payload = { count: lay.count, slots: lay.slots.map((s) => ({ url: s.url || '', fx: s.fx, fy: s.fy, zoom: s.zoom })) };
+  const { data, error } = await sb.from('posts').update({ poster_layout: payload }).eq('id', id).select('id, poster_layout, admin_version, admin_synced_version');
+  if (error) throw error; if (!data?.length) throw new Error(t('editorNeeded'));
+  Object.assign(S.curPost, data[0]);
+  await paintLayout(id, posterLayoutOf(S.curPost));
+  slideBlobUrls.delete(id);
+  try { await saveSlide1(id, lay.slots[0]?.url || currentSlidePhoto(id)); showSlide1(id, slideBlobUrls.get(id)); } catch (e) { console.warn('slide 1 layout save', e); }
+  if (msg) toast('✓ ' + msg, 'ok');
+  afterChangeQuiet();
+}
+function refreshSlots(p) {
+  const lay = posterLayoutOf(p), box = $('#slots'); if (!box) return;
+  box.innerHTML = lay.count > 1 ? lay.slots.map((s, i) => slotCard(i, s, lay.count)).join('') : '';
+  $$('[data-lay]').forEach((b) => b.classList.toggle('primary', Number(b.dataset.lay) === lay.count));
+}
+function bindLayout(id, p) {
+  const box = $('#lbox'); if (!box) return;
+  let busy = false, variant = 10;
+  const lock = (on) => { busy = on; $$('button, input', box).forEach((x) => (x.disabled = on)); box.classList.toggle('busy', on); };
+  const current = () => posterLayoutOf(S.curPost);
+  const fail = (e) => toast(e.code === 429 ? t('aiLimit') : (e.message || t('aiDown')), 'err');
+  $$('[data-lay]', box).forEach((b) => b.addEventListener('click', async () => {
+    if (busy) return; const n = Number(b.dataset.lay); const lay = current(); if (n === lay.count) return;
+    const next = { count: n, slots: [] };
+    for (let i = 0; i < n; i++) next.slots.push(lay.slots[i] || { url: i === 0 ? (draftPhoto(S.curPost) || '') : '', fx: 50, fy: 38, zoom: 1 });
+    lock(true);
+    try { S.curPost.poster_layout = next; await persistLayout(id, next, t('layTitle')); refreshSlots(S.curPost); bindSlotControls(); }
+    catch (e) { fail(e); } finally { lock(false); }
+  }));
+  const bindSlotControls = () => {
+    $$('[data-swap]', box).forEach((b) => b.addEventListener('click', async () => {
+      if (busy) return; const i = Number(b.dataset.swap), lay = current(); if (!lay.slots[i + 1]) return;
+      [lay.slots[i], lay.slots[i + 1]] = [lay.slots[i + 1], lay.slots[i]];
+      lock(true); try { await persistLayout(id, lay, t('slotSwap')); refreshSlots(S.curPost); bindSlotControls(); } catch (e) { fail(e); } finally { lock(false); }
+    }));
+    $$('[data-slot-file]', box).forEach((inp) => inp.addEventListener('change', async (ev) => {
+      const f = ev.target.files?.[0]; ev.target.value = ''; if (!f || busy) return;
+      if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return toast(t('mType'), 'err');
+      if (f.size > 50 * 1024 * 1024) return toast(t('mBig'), 'err');
+      const i = Number(inp.dataset.slotFile); lock(true);
+      try {
+        const u = URL.createObjectURL(f); const d = await imgDims(u); URL.revokeObjectURL(u); if (!okDims(d)) throw new Error(t('mBad'));
+        const url = await putMedia(`up/${id}-s${i + 1}-${Date.now().toString(36)}.${f.type.split('/')[1].replace('jpeg', 'jpg')}`, f, f.type);
+        const lay = current(); lay.slots[i] = { ...(lay.slots[i] || {}), url, fx: 50, fy: 38, zoom: 1 };
+        if (i === 0) {
+          const { error } = await sb.from('posts').update({ media_override: { url, kind: 'image', source: 'upload' } }).eq('id', id);
+          if (error) throw error; S.curPost.media_override = { url, kind: 'image', source: 'upload' };
+        }
+        await persistLayout(id, lay, t('mSaved')); refreshSlots(S.curPost); bindSlotControls();
+      } catch (e) { fail(e); } finally { lock(false); }
+    }));
+    $$('[data-slot-ai]', box).forEach((b) => b.addEventListener('click', async () => {
+      if (busy) return; const i = Number(b.dataset.slotAi), pv = $(`[data-slot-prev="${i}"]`, box); if (!pv) return;
+      lock(true);
+      const steps = [t('mStep1'), t('mStep2'), t('mStep3'), t('mStep4')]; let k = 0, timer = null;
+      pv.hidden = false; pv.innerHTML = `<div class="m-skel"><div class="m-glow"></div><div class="m-step"><span class="ai-spin"></span> <b data-slot-step>${esc(steps[0])}</b></div><div class="m-bar"><i></i></div></div>`;
+      timer = setInterval(() => { k = Math.min(steps.length - 1, k + 1); const e = $('[data-slot-step]', pv); if (e) e.textContent = steps[k]; }, 5000);
+      try {
+        const j = await callMediaAI({ post_id: id, variant: variant++ + i * 7 });
+        await new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = j.url; });
+        clearInterval(timer);
+        pv.innerHTML = `<div class="m-pv"><img src="${esc(j.url)}" alt=""><span class="m-badge">${ic('wand')} ${esc(t('mPreview'))}</span></div>
+          <div class="ai-b"><button type="button" class="btn sm ok" data-slot-use="${i}">${ic('check')} ${esc(t('mUse'))}</button><button type="button" class="btn sm" data-slot-again="${i}">${ic('refresh')} ${esc(t('mAgain'))}</button><button type="button" class="btn sm" data-slot-keep="${i}">${ic('x')} ${esc(t('mKeep'))}</button></div>`;
+        lock(false);
+        const previewLay = current(); previewLay.slots[i] = { ...(previewLay.slots[i] || {}), url: j.url }; await paintLayout(id, previewLay);
+        $('[data-slot-use]', pv)?.addEventListener('click', async () => {
+          lock(true);
+          try {
+            const lay = current(); lay.slots[i] = { ...(lay.slots[i] || {}), url: j.url, fx: 50, fy: 38, zoom: 1 };
+            if (i === 0) { await sb.from('posts').update({ media_override: { url: j.url, kind: 'image', source: j.source || 'ai-ref', prompt: String(j.prompt || '').slice(0, 300) } }).eq('id', id); S.curPost.media_override = { url: j.url, kind: 'image', source: j.source || 'ai-ref' }; }
+            await persistLayout(id, lay, t('mSaved')); pv.hidden = true; pv.innerHTML = ''; refreshSlots(S.curPost); bindSlotControls();
+          } catch (e) { fail(e); } finally { lock(false); }
+        });
+        $('[data-slot-again]', pv)?.addEventListener('click', () => b.click());
+        $('[data-slot-keep]', pv)?.addEventListener('click', async () => { pv.hidden = true; pv.innerHTML = ''; await paintLayout(id, posterLayoutOf(S.curPost)); });
+      } catch (e) { clearInterval(timer); pv.hidden = true; pv.innerHTML = ''; fail(e); lock(false); }
+    }));
+    const adj = async (i, key, val) => { const lay = current(); if (!lay.slots[i]) return; lay.slots[i][key] = val; S.curPost.poster_layout = lay; await paintLayout(id, lay); };
+    $$('[data-fx]', box).forEach((el) => el.addEventListener('input', () => adj(Number(el.dataset.fx), 'fx', Number(el.value))));
+    $$('[data-fy]', box).forEach((el) => el.addEventListener('input', () => adj(Number(el.dataset.fy), 'fy', Number(el.value))));
+    $$('[data-zoom]', box).forEach((el) => el.addEventListener('input', () => adj(Number(el.dataset.zoom), 'zoom', Number(el.value) / 100)));
+    $$('[data-fx], [data-fy], [data-zoom]', box).forEach((el) => el.addEventListener('change', async () => { try { await persistLayout(id, current()); } catch (e) { fail(e); } }));
+  };
+  bindSlotControls();
 }
 const afterChangeQuiet = () => { S.cache.pd = null; };
 function closeModal() { const m = $('#modal'); if (m) m.innerHTML = ''; document.body.classList.remove('noscroll'); }
