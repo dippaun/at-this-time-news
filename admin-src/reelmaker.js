@@ -1,6 +1,6 @@
 // "Make reel from selected posts" + full Reels tab management with post-level parity.
 export function reelMaker(ctx) {
-  const { sb, $, $$, esc, toast, ic, can, L, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch, openIgReel } = ctx;
+  const { sb, $, $$, esc, toast, ic, can, L, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch, trackDeepRequest, ackDeepRequest, dropDeepRequest, paintDeepNotices, openIgReel } = ctx;
   const MAX = 8;
   const DEFAULT_AD = 7;
   const tx = {
@@ -313,8 +313,10 @@ export function reelMaker(ctx) {
     const note = ($('[data-atur-note]', card)?.value || '').trim();
     const ed = readEditor(card);
     $$('[data-atur]', card).forEach((b) => (b.disabled = true));
-    if (stEl) { stEl.textContent = 'Sending…'; stEl.className = 'atur-st busy'; }
-    if (load) load.hidden = false;
+    if (stEl) { stEl.textContent = L() === 'gu' ? 'મોકલી રહ્યા છીએ…' : 'Sending…'; stEl.className = 'atur-st busy'; }
+    if (load) load.hidden = true;
+    const pendingId = 'pending-reel-' + (row.tag || row.id || 'x');
+    trackDeepRequest?.({ id: pendingId, action, reel_tag: row.tag || String(row.id || ''), post_id: (row._posts || [])[0]?.id ? String(row._posts[0].id) : null, status: 'queued' });
     try {
       if (row.tag) await persistReel(row.tag, { title: ed.title, caption: ed.caption, script: ed.script, custom_script: ed.script || null, ...promoFields(ed.promo) }).catch(() => {});
       if (row.id && !row.tag) await persistRequest(row.id, { title: ed.title, caption: ed.caption, script: ed.script, custom_script: ed.script || null, ...promoFields(ed.promo) }).catch(() => {});
@@ -337,20 +339,24 @@ export function reelMaker(ctx) {
           ad_campaign_id: promoFields(ed.promo).ad_campaign_id,
           note: note || undefined,
         });
-        if (j?.request_id && aturWatch) aturWatch.seen.set(j.request_id, { id: j.request_id, action, reel_tag: row.tag || String(row.id || ''), status: 'queued' });
+        dropDeepRequest?.(pendingId);
+        if (j?.request_id) {
+          trackDeepRequest?.({ id: j.request_id, action, reel_tag: row.tag || String(row.id || ''), post_id: (row._posts || [])[0]?.id ? String(row._posts[0].id) : null, status: 'queued' });
+        }
         startAturWatch?.();
+        paintDeepNotices?.();
       }
       if (action === 'make_audio_video' || action === 'custom') {
         try { await queueRegen(row, card, row._posts || []); } catch { /* Deep request is already logged */ }
       }
-      if (stEl) { stEl.textContent = 'Queued ✓'; stEl.className = 'atur-st ok'; }
-      toast(t('deepWait'), 'ok');
+      if (stEl) { stEl.textContent = L() === 'gu' ? 'કતારમાં' : 'Queued'; stEl.className = 'atur-st busy'; }
     } catch (err) {
-      if (stEl) { stEl.textContent = 'Failed'; stEl.className = 'atur-st err'; }
-      toast('Deep error: ' + (err?.message || err), 'err');
+      if (stEl) { stEl.textContent = L() === 'gu' ? 'નિષ્ફળ' : 'Failed'; stEl.className = 'atur-st err'; }
+      dropDeepRequest?.(pendingId);
+      trackDeepRequest?.({ id: pendingId + '-err', action, reel_tag: row.tag || String(row.id || ''), status: 'failed', result_note: err?.message || String(err) });
     } finally {
-      $$('[data-atur]', card).forEach((b) => (b.disabled = false));
-      if (load) setTimeout(() => { if (load.isConnected) load.hidden = true; }, 2400);
+      paintDeepNotices?.(card);
+      if (load) load.hidden = true;
     }
   }
 

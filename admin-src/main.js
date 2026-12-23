@@ -12,6 +12,10 @@ import { createPostModule } from './create-post.js';
 import { instagramPublish } from './instagram-publish.js';
 import { packSlide2, resolveSlide2, SLIDE2_FOOTER, SLIDE2_KICKER } from '../lib/slide2.mjs';
 import { fetchLastScan, paintScrapePill, scrapePillHTML } from './scrape-countdown.js';
+import {
+  ackRequest, dropRequest, isBusyStatus, isFailStatus, newsFound, noticeHtml, parseNewsNote,
+  readStore, trackRequest, visibleRequests,
+} from './deep-notice.js';
 
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_hRulDCaEc1J9Xwly0dbDxg_Ji_aM8ZB'; // public by design
@@ -133,7 +137,7 @@ const can = { edit: () => ['admin', 'editor'].includes(S.me?.role), admin: () =>
 // "Share mandi rates" panel: its own lazy bundle (satori + fonts are ~2 MB, loaded only on the Mandi page)
 const MS_URL = new URL('mandi-share.js?v=ms3', import.meta.url).href;
 async function mandiShare(el, o) { if (!el) return; try { const m = await import(/* @vite-ignore */ MS_URL); m.mountMandiShare(el, { sb, esc, toast, can, lang: () => lang, brand: { handle: '@at_this_time_kalavad' }, ...o }); } catch (e) { console.error('mandi share', e); el.innerHTML = ''; } }
-let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch, openIgReel: (id, cap, extra) => ig().openReel(id, cap, extra) }));   // select posts -> reel request
+let RM = null; const rm = () => (RM ||= reelMaker({ sb, $, $$, esc, toast, ic, can, L: () => lang, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch, trackDeepRequest, ackDeepRequest, dropDeepRequest, paintDeepNotices, openIgReel: (id, cap, extra) => ig().openReel(id, cap, extra) }));   // select posts -> reel request
 let VAL = null; const val = () => (VAL ||= validationModule({ sb, esc, ic, toast, L: () => lang }));   // news validation analyzer (no-content tab)
 let AD = null; let PROMO = null; const promo = () => (PROMO ||= promoModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Include promotion (per-post ad)
 let SM = null; const social = () => (SM ||= socialModule({ sb, $, $$, esc, toast, ic, can, L: () => lang }));   // Social Media tab (tracked accounts + keywords)
@@ -142,7 +146,7 @@ const ads = () => (AD ||= adsModule({ sb, $, $$, esc, toast, ic, can, L: () => l
 let LV = null; const lv = () => (LV ||= liveModule({ sb, $, $$, esc, ic, L: () => lang, timers: S.timers, onRefetch: () => refetchView() }));   // live-data bar: Refetch, last updated, no-news / scraper-down popup
 let IG = null; const ig = () => (IG ||= instagramPublish({ sb, $, esc, toast, ic, can, L: () => lang, supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY }));   // manual Instagram Graph publish (dry-run unless confirmed + secrets)
 let CP = null; const cp = () => (CP ||= createPostModule({ sb, $, $$, esc, toast, ic, can, L: () => lang, loadPhotoSafe, openIg: (id, cap) => ig().openPost(id, cap) }));   // Create Post tab
-const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; };
+const clearTimers = () => { S.timers.forEach(clearInterval); S.timers = []; aturWatch.timer = 0; };
 
 // ---------- auth ----------
 async function boot() {
@@ -153,6 +157,7 @@ async function boot() {
   S.route = routeFromHash();
   window.addEventListener('hashchange', () => { S.route = routeFromHash(); if (S.me) { closeDrawer(); renderView(); updateNavState(); } });
   document.addEventListener('keydown', onKey);
+  document.addEventListener('click', onDeepNoticeOk);
   mountShell();
 }
 const routeFromHash = () => { const r = (location.hash.slice(2) || 'dashboard').split('?')[0]; return NAV.some((n) => n.k === r) ? r : 'dashboard'; };
@@ -210,7 +215,7 @@ function mountShell() {
           ${scrapePillHTML(lang)}
           <button class="cmdk" id="cmdk" aria-label="command palette">${ic('search')}<span>${esc(t('cmdHint'))}</span><span class="kbd">Ctrl K</span></button>
           ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Deep તાજા સમાચાર લાવો</span></button>` : ''}<a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
-      <div id="atur-fetch-host"></div>
+      <div id="deep-notice-host"></div>
       ${lv().barHTML()}
       <div class="ticker" id="ticker"><div class="onair"><i></i>ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
       <section id="view" class="view"></section></main></div>
@@ -222,15 +227,17 @@ function mountShell() {
     const btn = $('#atur-fetch'); if (!btn || btn.disabled) return;
     btn.disabled = true; const sp = $('span', btn); const orig = sp ? sp.textContent : '';
     if (sp) sp.textContent = lang === 'gu' ? 'Deep ને મોકલી રહ્યા છીએ…' : 'Sending to Deep…';
-    paintAturBanner($('#atur-fetch-host'), { id: 'pending', action: 'fetch_news', status: 'queued' });
+    const pendingId = 'pending-fetch-' + Date.now();
+    trackDeepRequest({ id: pendingId, action: 'fetch_news', status: 'queued' });
     try {
       const j = await callAturBridge({ action: 'fetch_news' });
-      if (j.request_id) aturWatch.seen.set(j.request_id, { id: j.request_id, action: 'fetch_news', status: 'queued' });
+      dropDeepRequest(pendingId);
+      if (j.request_id) trackDeepRequest({ id: j.request_id, action: 'fetch_news', status: 'queued' });
       startAturWatch();
-      toast(t('deepSent'), 'ok');
+      paintDeepNotices();
     } catch (e) {
-      paintAturBanner($('#atur-fetch-host'), { id: 'err', action: 'fetch_news', status: 'failed', result_note: e?.message || String(e) });
-      toast(t('deepFail') + ' ' + (e?.message || e), 'err');
+      dropDeepRequest(pendingId);
+      trackDeepRequest({ id: 'err-fetch-' + Date.now(), action: 'fetch_news', status: 'failed', result_note: e?.message || String(e) });
     } finally {
       if (sp) sp.textContent = orig; btn.disabled = false;
     }
@@ -626,6 +633,7 @@ const VIEWS = {
     v.innerHTML = `<div id="rq"></div><div id="reel-gallery"></div>`;
     await R.panel($('#rq', v), live); if (!live()) return;
     await R.gallery($('#reel-gallery', v), live);
+    void hydrateAtur(v);
   },
 
   ads: (v, live) => ads().view(v, live),
@@ -763,19 +771,20 @@ function bindCard(card) {
       const allBtns = $$('[data-atur]', aturBox);
       allBtns.forEach((b) => (b.disabled = true));
       if (stEl) { stEl.textContent = lang === 'gu' ? 'મોકલી રહ્યા છીએ…' : 'Sending…'; stEl.className = 'atur-st busy'; }
-      paintAturBanner(aturBox, { id: 'pending-' + id, action, post_id: String(id), status: 'queued' });
+      const pendingId = 'pending-' + id + '-' + Date.now();
+      trackDeepRequest({ id: pendingId, action, post_id: String(id), status: 'queued' });
       try {
         const j = await callAturBridge({ action, post_id: id, story_id: storyId, note: note || undefined });
         if (noteEl) noteEl.value = '';
         if (stEl) { stEl.textContent = lang === 'gu' ? 'કતારમાં' : 'Queued'; stEl.className = 'atur-st busy'; }
-        if (j.request_id) aturWatch.seen.set(j.request_id, { id: j.request_id, action, post_id: String(id), status: 'queued' });
-        paintAturBanner(aturBox, { id: j.request_id || ('q-' + id), action, post_id: String(id), status: 'queued' });
+        dropDeepRequest(pendingId);
+        if (j.request_id) trackDeepRequest({ id: j.request_id, action, post_id: String(id), status: 'queued' });
         startAturWatch();
-        toast(t('deepSent'), 'ok');
+        paintDeepNotices();
       } catch (err) {
         if (stEl) { stEl.textContent = lang === 'gu' ? 'નિષ્ફળ' : 'Failed'; stEl.className = 'atur-st err'; }
-        paintAturBanner(aturBox, { id: 'err-' + id, action, post_id: String(id), status: 'failed', result_note: err?.message || String(err) });
-        toast(t('deepFail') + ' ' + (err?.message || err), 'err');
+        dropDeepRequest(pendingId);
+        trackDeepRequest({ id: 'err-' + id + '-' + Date.now(), action, post_id: String(id), status: 'failed', result_note: err?.message || String(err) });
         allBtns.forEach((b) => (b.disabled = false));
       }
     }));
@@ -866,28 +875,88 @@ function bindSlide2Editor(p, carApi) {
   bindDel();
 }
 
-// ---------- Deep request loader (atur_requests queued/running stays visible across refresh) ----------
-const ATUR_BUSY = new Set(['queued', 'running']);
+// ---------- Deep request notices (stay visible until OK; survive refresh via localStorage) ----------
 const aturWatch = { timer: 0, seen: new Map() };
-const aturLabel = (action) => ({ update_photo: t('deepPhoto'), update_copy: t('deepCopy'), make_audio_video: t('deepReel'), custom: t('deepUpdate'), fetch_news: lang === 'gu' ? 'Deep તાજા સમાચાર લાવો' : 'Fetch latest news' }[action] || action);
-function aturBannerHtml(req) {
-  if (!req) return '';
-  const busy = ATUR_BUSY.has(req.status), ok = req.status === 'done', bad = req.status === 'failed';
-  const title = aturLabel(req.action);
-  const msg = busy ? t('deepSent') : ok ? t('deepDone') : t('deepFail') + (req.result_note ? ' · ' + req.result_note : '');
-  return `<div class="atur-load ${busy ? 'busy' : ok ? 'ok' : 'err'}" data-atur-load="${esc(req.id || '')}">
-    <span class="atur-spin ${busy ? 'on' : ''}" aria-hidden="true"></span>
-    <div><b>${esc(title)}</b><p>${esc(msg)}</p></div></div>`;
-}
+const ATUR_SELECT = 'id, action, post_id, reel_tag, status, note, result_note, created_at, updated_at';
+function aturBannerHtml(req) { return noticeHtml(req, { lang, esc }); }
 function paintAturBanner(host, req) {
   if (!host) return;
-  const old = $('[data-atur-load]', host); if (old) old.remove();
+  $$('[data-atur-load]', host).forEach((el) => el.remove());
   if (req) host.insertAdjacentHTML('afterbegin', aturBannerHtml(req));
 }
+function trackedDeep() { return visibleRequests(readStore()); }
+function trackDeepRequest(req) {
+  if (!req?.id) return;
+  trackRequest(req);
+  aturWatch.seen.set(String(req.id), req);
+  paintDeepNotices();
+  if (isBusyStatus(req.status)) startAturWatch();
+}
+function ackDeepRequest(id) {
+  if (!id) return;
+  ackRequest(id);
+  aturWatch.seen.delete(String(id));
+  paintDeepNotices();
+}
+function dropDeepRequest(id) {
+  if (!id) return;
+  dropRequest(id);
+  aturWatch.seen.delete(String(id));
+  paintDeepNotices();
+}
+function onDeepNoticeOk(e) {
+  const btn = e.target?.closest?.('[data-deep-ok]');
+  if (!btn) return;
+  e.preventDefault();
+  ackDeepRequest(btn.dataset.deepOk);
+}
+function paintDeepNotices(scope) {
+  const rows = trackedDeep();
+  const host = $('#deep-notice-host');
+  if (host) host.innerHTML = rows.map((r) => aturBannerHtml(r)).join('');
+  const byPost = new Map();
+  const byReel = new Map();
+  for (const r of rows) {
+    if (r.post_id && !byPost.has(String(r.post_id))) byPost.set(String(r.post_id), r);
+    if (r.reel_tag && !byReel.has(String(r.reel_tag))) byReel.set(String(r.reel_tag), r);
+  }
+  $$('[data-atur-box]', scope || document).forEach((box) => {
+    const id = box.closest('.pcard')?.dataset.id || box.dataset.post;
+    const reel = box.dataset.reelTag || box.closest('[data-reelcard]')?.dataset.reelcard || box.closest('[data-rqcard]')?.dataset.rqcard;
+    const req = (reel && byReel.get(String(reel))) || (id ? byPost.get(String(id)) : null);
+    paintAturBanner(box, req || null);
+    const busy = !!(req && isBusyStatus(req.status));
+    $$('[data-atur]', box).forEach((b) => { b.disabled = busy; });
+    const stEl = $('[data-atur-st]', box);
+    if (stEl && req) {
+      stEl.textContent = busy ? (lang === 'gu' ? 'કતારમાં' : 'Queued') : isFailStatus(req.status) ? (lang === 'gu' ? 'નિષ્ફળ' : 'Failed') : (lang === 'gu' ? 'તૈયાર' : 'Done');
+      stEl.className = 'atur-st ' + (busy ? 'busy' : isFailStatus(req.status) ? 'err' : 'ok');
+    }
+  });
+  if (rows.some((r) => isBusyStatus(r.status))) startAturWatch();
+}
 async function fetchAturActive() {
-  const { data, error } = await sb.from('atur_requests').select('id, action, post_id, reel_tag, status, result_note, created_at, updated_at').in('status', ['queued', 'running']).order('created_at', { ascending: false }).limit(40);
+  const { data, error } = await sb.from('atur_requests').select(ATUR_SELECT).in('status', ['queued', 'pending', 'running', 'in_progress']).order('created_at', { ascending: false }).limit(40);
   if (error) { console.warn('atur_requests', error.message); return []; }
   return data || [];
+}
+async function fetchAturByIds(ids) {
+  const clean = [...new Set(ids.map(String).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  if (!clean.length) return [];
+  const { data, error } = await sb.from('atur_requests').select(ATUR_SELECT).in('id', clean);
+  if (error) { console.warn('atur_requests', error.message); return []; }
+  return data || [];
+}
+async function enrichNewsResult(row) {
+  if (!row || row.action !== 'fetch_news' || row.status !== 'done') return row;
+  const parsed = parseNewsNote(row.result_note);
+  const next = { ...row, newsCount: parsed.count };
+  if (parsed.ids.length) {
+    const { data } = await sb.from('posts').select('id, headline').in('id', parsed.ids);
+    next.headlines = (data || []).map((p) => p.headline).filter(Boolean).slice(0, 3);
+    if (next.newsCount == null) next.newsCount = parsed.ids.length;
+  }
+  return next;
 }
 async function refreshPostPreview(id) {
   const { data: p } = await sb.from('posts').select('*, story:stories(*)').eq('id', id).maybeSingle();
@@ -896,23 +965,43 @@ async function refreshPostPreview(id) {
   $$(`.pcard[data-id="${id}"] img[data-dyn], #modal img[data-dyn][data-post="${id}"]`).forEach((im) => { delete im.dataset.painted; void paintDyn(im); });
   const h = $(`.pcard[data-id="${id}"] h4`); if (h) h.textContent = p.headline || '';
 }
+async function applyFinishedDeep(row, prev) {
+  const finished = await enrichNewsResult(row);
+  trackRequest(finished);
+  aturWatch.seen.delete(String(finished.id));
+  if (finished.status === 'done') {
+    if (finished.post_id) await refreshPostPreview(Number(finished.post_id));
+    if (finished.action === 'fetch_news' || finished.post_id || finished.reel_tag) {
+      if (['drafts', 'dashboard', 'reels'].includes(S.route) && !$('#modal')?.innerHTML) refetchView();
+      else refreshBadges();
+    }
+  }
+  paintDeepNotices();
+  if (newsFound(finished)) {
+    const host = $('#deep-notice-host');
+    host?.querySelector(`[data-deep-notice="${CSS.escape(String(finished.id))}"]`)?.classList.add('found');
+    $('#tab-count')?.classList.add('deep-news-ping');
+    $('#nav-count')?.classList.add('deep-news-ping');
+  }
+  return finished || prev;
+}
 async function hydrateAtur(scope) {
-  const rows = await fetchAturActive();
-  const byPost = new Map();
-  for (const r of rows) { if (r.post_id) byPost.set(String(r.post_id), r); }
-  const byReel = new Map();
-  for (const r of rows) { if (r.reel_tag) byReel.set(String(r.reel_tag), r); }
-  $$('[data-atur-box]', scope || document).forEach((box) => {
-    const id = box.closest('.pcard')?.dataset.id || box.dataset.post;
-    const reel = box.dataset.reelTag || box.closest('[data-reelcard]')?.dataset.reelcard;
-    const req = (reel && byReel.get(String(reel))) || (id ? byPost.get(String(id)) : null);
-    paintAturBanner(box, req);
-    $$('[data-atur]', box).forEach((b) => { b.disabled = !!req; });
-  });
-  const news = rows.find((r) => r.action === 'fetch_news');
-  const host = $('#atur-fetch-host');
-  if (host) paintAturBanner(host, news || null);
-  if (rows.length) startAturWatch();
+  const active = await fetchAturActive();
+  for (const r of active) trackRequest(r);
+  const pendingIds = trackedDeep().filter((r) => isBusyStatus(r.status) || !r.status).map((r) => r.id);
+  const latest = await fetchAturByIds(pendingIds);
+  for (const row of latest) {
+    const prev = trackedDeep().find((r) => String(r.id) === String(row.id));
+    if (isBusyStatus(row.status)) trackRequest({ ...(prev || {}), ...row });
+    else if (prev && isBusyStatus(prev.status)) await applyFinishedDeep(row, prev);
+    else trackRequest({ ...(prev || {}), ...row });
+  }
+  for (const r of trackedDeep()) {
+    if (r.action === 'fetch_news' && r.status === 'done' && (r.newsCount == null || (r.newsCount > 0 && !(r.headlines || []).length))) {
+      trackRequest(await enrichNewsResult(r));
+    }
+  }
+  paintDeepNotices(scope);
 }
 function startAturWatch() {
   if (aturWatch.timer) return;
@@ -920,39 +1009,37 @@ function startAturWatch() {
   S.timers.push(aturWatch.timer);
 }
 async function tickAtur() {
-  const ids = [...aturWatch.seen.keys()];
+  if (aturWatch.ticking) return;
+  aturWatch.ticking = true;
+  try {
+    await tickAturBody();
+  } finally {
+    aturWatch.ticking = false;
+  }
+}
+async function tickAturBody() {
+  const tracked = trackedDeep();
+  const busyIds = tracked.filter((r) => isBusyStatus(r.status)).map((r) => r.id);
   const active = await fetchAturActive();
-  const liveIds = new Set(active.map((r) => r.id));
-  for (const r of active) aturWatch.seen.set(r.id, r);
-  for (const id of ids) {
-    if (liveIds.has(id)) continue;
-    const prev = aturWatch.seen.get(id); if (!prev) continue;
-    const { data } = await sb.from('atur_requests').select('id, action, post_id, reel_tag, status, result_note').eq('id', id).maybeSingle();
-    const row = data || { ...prev, status: 'done' };
-    aturWatch.seen.delete(id);
-    if (row.reel_tag) {
-      const box = $(`[data-reelcard="${CSS.escape(row.reel_tag)}"] [data-atur-box]`) || $(`[data-atur-box][data-reel-tag="${CSS.escape(row.reel_tag)}"]`);
-      paintAturBanner(box, row);
-      $$('[data-atur]', box || document.createElement('div')).forEach((b) => { b.disabled = false; });
-      if (row.status === 'done') { toast('✓ ' + t('deepDone'), 'ok'); renderView({ silent: true }); }
-    } else if (row.post_id) {
-      const box = $(`.pcard[data-id="${row.post_id}"] [data-atur-box]`) || $(`#modal [data-atur-box][data-post="${row.post_id}"]`);
-      paintAturBanner(box, row);
-      $$('[data-atur]', box || document.createElement('div')).forEach((b) => { b.disabled = false; });
-      if (row.status === 'done') await refreshPostPreview(Number(row.post_id));
-    } else if (row.action === 'fetch_news') {
-      paintAturBanner($('#atur-fetch-host'), row);
-      if (row.status === 'done') { toast('✓ ' + t('deepDone'), 'ok'); refetchView(); }
+  for (const r of active) {
+    trackRequest({ ...(tracked.find((x) => String(x.id) === String(r.id)) || {}), ...r });
+    aturWatch.seen.set(String(r.id), r);
+  }
+  const watchIds = [...new Set([...busyIds, ...aturWatch.seen.keys(), ...active.map((r) => r.id)])];
+  const latest = await fetchAturByIds(watchIds);
+  const liveBusy = new Set(active.map((r) => String(r.id)));
+  for (const row of latest) {
+    const prev = trackedDeep().find((r) => String(r.id) === String(row.id)) || aturWatch.seen.get(String(row.id));
+    if (!prev) continue;
+    if (isBusyStatus(row.status)) {
+      trackRequest({ ...prev, ...row });
+    } else if (isBusyStatus(prev.status) || liveBusy.has(String(row.id)) === false) {
+      if (isBusyStatus(prev.status)) await applyFinishedDeep(row, prev);
+      else trackRequest({ ...prev, ...row });
     }
   }
-  $$('[data-atur-box]').forEach((box) => {
-    const pid = box.closest('.pcard')?.dataset.id;
-    const req = active.find((r) => String(r.post_id) === String(pid));
-    if (req) { paintAturBanner(box, req); $$('[data-atur]', box).forEach((b) => { b.disabled = true; }); }
-  });
-  const news = active.find((r) => r.action === 'fetch_news');
-  if (news) paintAturBanner($('#atur-fetch-host'), news);
-  if (!active.length && !aturWatch.seen.size) { clearInterval(aturWatch.timer); aturWatch.timer = 0; }
+  paintDeepNotices();
+  if (!trackedDeep().some((r) => isBusyStatus(r.status))) { clearInterval(aturWatch.timer); aturWatch.timer = 0; }
 }
 
 // ---------- editor sheet with 4:5 Instagram mockup ----------
