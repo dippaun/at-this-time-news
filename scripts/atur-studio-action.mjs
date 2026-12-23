@@ -89,6 +89,7 @@ async function resolvePhotoForPost(post, customQuery, customUrl) {
     postId: post.id || POST_ID,
     publishedAt: post.story_published_at || post.published_at || post.created_at,
     kalavad: true,
+    manual: true, // editor clicked Deep ફોટો / studio action
   });
   if (generated) return { bytes: generated.bytes, via: generated.via, detail: generated.beat || 'ai-ref', url: generated.url };
   return null;

@@ -19,8 +19,13 @@ import {
   stripPublisherSuffix,
   sanitizePublicGujarati,
 } from './atur-bridge-client.mjs';
+import { createRequire } from 'module';
 import { sanitizeHeadline } from '../lib/gujarati-text.mjs';
 import { MAX_NEWS_AGE_HOURS, MAX_NEWS_AGE_MS, isFreshNews, skipReason } from '../lib/news-age.mjs';
+
+const require = createRequire(import.meta.url);
+const jiti = require('jiti')(new URL('./x.cjs', import.meta.url).pathname, { interopDefault: true });
+const { textFailsBasicNews } = jiti(new URL('../lib/validator.ts', import.meta.url).pathname);
 
 process.env.POSTER_MODE = 'template';
 
@@ -264,7 +269,13 @@ async function main() {
       : `${place} વિસ્તારમાંથી તાજા સમાચાર: ${it.title}.`;
 
     // New original photo from the private Gujarat reference bank. Never copy the article / publisher image.
-    const resolved = DRY_RUN ? null : await generateKalavadRefPhoto({ headline: it.title, summary, body: it.excerpt || summary, publishedAt: it.publishedMs, kalavad: true });
+    // Skip Gemini when the text would fail the basic news-content check (those items belong in the red queue until an editor asks).
+    const skipPhoto = textFailsBasicNews(
+      { title: it.title, description: it.excerpt || summary, body: it.excerpt || summary, tag: 'kalavad', place },
+      { headline: it.title, summary, caption: '' },
+    );
+    if (skipPhoto) console.log(`atur-live-news: skip automated photo for "${it.title.slice(0, 60)}" (no basic news content)`);
+    const resolved = DRY_RUN || skipPhoto ? null : await generateKalavadRefPhoto({ headline: it.title, summary, body: it.excerpt || summary, publishedAt: it.publishedMs, kalavad: true });
 
     const slug = `live-${Date.now()}-${i + 1}`;
     const photoUrl = resolved?.url || null;

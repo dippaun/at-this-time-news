@@ -127,8 +127,10 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
   const d = db();
   const aiCap = opts.aiCap ?? Number(process.env.IMAGE_AI_PER_RUN || 8);
   const deadline = Date.now() + (opts.budgetMs ?? Number(process.env.IMAGE_BUDGET_MS || 300000));
-  const rows = d.prepare(`SELECT i.*, p.id post_id, p.headline, p.category pcat, p.flags FROM items i LEFT JOIN posts p ON p.item_id=i.id AND p.status != 'rejected'
-    WHERE i.ws_id=? AND i.processed != 3 AND (p.id IS NOT NULL OR (i.tag='kalavad' AND i.kprimary=1)) ORDER BY (p.id IS NOT NULL) DESC, i.published_at DESC`).all(wsId) as any[];
+  // Rejected posts (including the "no basic news content" queue) must not re-enter via the Kalavad kprimary fallback.
+  const rows = d.prepare(`SELECT i.*, p.id post_id, p.headline, p.category pcat, p.flags, p.status pstatus FROM items i LEFT JOIN posts p ON p.item_id=i.id
+    WHERE i.ws_id=? AND i.processed != 3 AND ((p.id IS NOT NULL AND p.status != 'rejected') OR (p.id IS NULL AND i.tag='kalavad' AND i.kprimary=1 AND NOT EXISTS (SELECT 1 FROM posts px WHERE px.item_id=i.id AND px.status='rejected')))
+    ORDER BY (p.id IS NOT NULL) DESC, i.published_at DESC`).all(wsId) as any[];
   const res: GuaranteeResult = { total: rows.length, ok: 0, fixedFast: 0, ai: 0, cards: 0, generic: 0, missingAfter: 0, gateSwaps: {} };
   const gate0 = { c: gateCounters.checked, r: gateCounters.rejected };
   const badRows: any[] = [];

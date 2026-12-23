@@ -43,12 +43,27 @@ export function markCreditsDepleted() {
   kvSet('gemini_credits_down_until', String(Date.now() + CREDITS_COOLDOWN_MS));
 }
 
+/** Local SQLite: post sits in the admin "no basic news content" queue. */
+export function itemInNoContentQueue(itemId?: number | null, postId?: number | null): boolean {
+  try {
+    const d = db();
+    const row = postId
+      ? d.prepare('SELECT status, flags FROM posts WHERE id=?').get(postId) as any
+      : (itemId ? d.prepare('SELECT status, flags FROM posts WHERE item_id=?').get(itemId) as any : null);
+    if (!row || String(row.status || '') !== 'rejected') return false;
+    const fl = (() => { try { return JSON.parse(row.flags || '{}'); } catch { return {}; } })();
+    const v = fl.validation;
+    return !!(v && v.ok === false && !v.override);
+  } catch { return false; }
+}
+
 /** Why an automated pipeline call must not spend Gemini image credits on this item. Empty string = allowed. */
 export function automatedPhotoSkipReason(it: {
   id?: number; tag?: string | null; kprimary?: number | null; published_at?: unknown;
   image_src?: string | null; image_orig?: string | null; image_url?: string | null;
 }): string {
   if (!isPrimaryKalavadItem(it)) return 'not a primary Kalavad story';
+  if (itemInNoContentQueue(it.id)) return 'no basic news content queue';
   if (!isFreshNews(it.published_at)) return skipReason(it.published_at) || 'outside the 24h window';
   if (hasManualPhotoOverride(it)) return 'manual photo override already set';
   if (hasGeneratedAiRef(it)) return 'already has an ai-ref photo';
@@ -97,6 +112,7 @@ export async function generateKalavadRefPhoto(opts: {
   if (secret.length < 32) return null;
   const headline = String(opts.headline || '').trim();
   if (!headline) return null;
+  if (itemInNoContentQueue(opts.item?.id, opts.postId)) return null;
   if (opts.item) {
     const skip = automatedPhotoSkipReason(opts.item);
     if (skip) {

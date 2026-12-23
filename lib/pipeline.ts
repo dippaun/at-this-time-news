@@ -11,7 +11,7 @@ import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
 import { applyKalavadRefPhoto, automatedPhotoSkipReason, generateKalavadRefPhoto, hasGeneratedAiRef, isKalavadItem, isPrimaryKalavadItem, reuseKalavadPhoto } from './kalavad-photo';
 import { runImageJobs } from './imagefix';
-import { validateStory, applyValidation } from './validator';
+import { validateStory, applyValidation, isNoContentPost, textFailsBasicNews } from './validator';
 import { refreshRates } from './mandi';
 import { runWatch, classifyKeyword, enrichItem } from './watch';
 import { fullPass } from './watch-sources';
@@ -219,22 +219,30 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   // Automated generation is limited to fresh primary Kalavad stories that do not already have an ai-ref / manual photo.
   let img: { url: string; via: string } | null = null;
   if (isKalavadItem(it)) {
-    const existingPost = d.prepare('SELECT id FROM posts WHERE item_id=?').get(itemId) as any;
+    const existingPost = d.prepare('SELECT id, status, flags FROM posts WHERE item_id=?').get(itemId) as any;
     if (hasGeneratedAiRef(it) && it.image_orig) {
       const reused = await reuseKalavadPhoto({ url: String(it.image_orig), headline: s.headline || it.title, postId: existingPost?.id }).catch(() => null);
       if (reused) { applyKalavadRefPhoto(it, reused); img = { url: reused.local, via: 'ai-ref' }; }
     }
     if (!img) {
-      const skip = isPrimaryKalavadItem(it) ? automatedPhotoSkipReason(it) : 'not a primary Kalavad story';
+      // Skip Gemini for stories already in / about to enter the "no basic news content" queue. Editors remake photos from Admin.
+      let skip = isPrimaryKalavadItem(it) ? automatedPhotoSkipReason(it) : 'not a primary Kalavad story';
+      if (!skip && existingPost && isNoContentPost(existingPost.status, existingPost.flags)) skip = 'no basic news content queue';
+      if (!skip && textFailsBasicNews(
+        { ...it, description: it.description },
+        { headline: s.headline, summary: s.summary, caption: '', flags: '{}' },
+      )) skip = 'no basic news content (text check)';
       const ref = skip ? null : await generateKalavadRefPhoto({
         headline: s.headline || it.title, summary: s.summary || it.description || '', body: it.body || it.description || '',
         postId: existingPost?.id, apply: false, publishedAt: it.published_at, kalavad: true, item: it,
       });
       if (ref) { applyKalavadRefPhoto(it, ref); img = { url: ref.local, via: 'ai-ref' }; log(wsId, 'info', `Reference photo (${ref.beat || 'ai-ref'}) for "${s.headline.slice(0, 50)}"`); }
-      else if (!hasGeneratedAiRef(it)) {
+      else if (!hasGeneratedAiRef(it) && !String(skip).startsWith('no basic news content')) {
         d.prepare("UPDATE items SET image_url='', image_src='' WHERE id=?").run(it.id);
         it.image_url = '';
         log(wsId, 'warn', `Reference photo unavailable for "${s.headline.slice(0, 50)}"${skip ? ` (${skip})` : ''}; branded frame will be used`);
+      } else if (skip && String(skip).startsWith('no basic news content')) {
+        log(wsId, 'info', `Skipped automated photo for "${s.headline.slice(0, 50)}" (${skip})`);
       }
     }
   } else {
