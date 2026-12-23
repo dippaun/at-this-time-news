@@ -101,9 +101,9 @@ function fallbackPrompt(focus: string, category: string) {
   const s = SCENES[focus] || SCENES[category] || SCENES.default;
   return indiaAiPrompt(`Documentary news photograph of a ${s}, Kalavad, Jamnagar district, natural daylight. No text, signs or logos.`);
 }
-async function aiPrompt(key: string, head: string, text: string, variant: number): Promise<string | null> {
+async function aiPrompt(key: string, head: string, text: string, variant: number, allowCooldownBypass = false): Promise<string | null> {
   const ask = `For this Gujarat news headline, write ONE English sentence (max 30 words) describing a photorealistic news photograph of the SPECIFIC subject of THAT story (the exact crop, product, vehicle, building, place or event named), set in authentic rural Gujarat / Saurashtra, India: Indian village streets, Indian farmers or villagers, Gujarat farmland, Indian vehicles, Indian government offices schools hospitals or temples, Saurashtra dryland cotton or groundnut fields, Indian monsoon summer or winter sunlight. Never a generic street or field scene. Forbidden: Western US or European architecture, American suburbs, Western police cars or ambulances, US road signs, English billboards, Fahrenheit, thermometers, or any temperature display. No text, signs, logos, watermarks or identifiable faces (people only from behind or far away). Never show officials, politicians or named persons. ${variant ? `Choose a different camera angle or moment than the obvious one (variant ${variant}).` : ''} Return JSON {"prompt": string}.\n\nHeadline: ${head}\nFacts: ${text.slice(0, 900)}`;
-  if (Date.now() < creditsDownUntil) throw new GeminiCreditsError();
+  if (!allowCooldownBypass && Date.now() < creditsDownUntil) throw new GeminiCreditsError();
   for (const m of TEXT_MODELS) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: timeout(25000),
@@ -111,6 +111,7 @@ async function aiPrompt(key: string, head: string, text: string, variant: number
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ask }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.6, maxOutputTokens: 1200 } }) });
       if (!r.ok) { await readGeminiFailure(r, `text ${m}`); continue; }
       const j: any = await r.json();
+      creditsDownUntil = 0;
       const p = JSON.parse(j.candidates?.[0]?.content?.parts?.[0]?.text || '{}').prompt;
       if (p && String(p).length > 20) return clean(String(p)).slice(0, 300);
     } catch (e) { if (e instanceof GeminiCreditsError) throw e; /* next model */ }
@@ -119,9 +120,9 @@ async function aiPrompt(key: string, head: string, text: string, variant: number
 }
 // POSTER_MODE=legacy_gemini re-enables the Gemini image models; default 'template' never calls them (Edge Function secret POSTER_MODE).
 const legacyGeminiImages = () => String(Deno.env.get('POSTER_MODE') || 'template').trim().toLowerCase() === 'legacy_gemini';
-async function geminiImage(key: string, prompt: string): Promise<{ bytes: Uint8Array; type: string; model: string } | null> {
+async function geminiImage(key: string, prompt: string, allowCooldownBypass = false): Promise<{ bytes: Uint8Array; type: string; model: string } | null> {
   if (!legacyGeminiImages()) return null;
-  if (Date.now() < creditsDownUntil) throw new GeminiCreditsError();
+  if (!allowCooldownBypass && Date.now() < creditsDownUntil) throw new GeminiCreditsError();
   for (const m of IMAGE_MODELS) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: timeout(45000),
@@ -129,6 +130,7 @@ async function geminiImage(key: string, prompt: string): Promise<{ bytes: Uint8A
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${indiaAiPrompt(prompt)} Landscape 5:4.` }] }], generationConfig: { responseModalities: ['IMAGE'] } }) });
       if (!r.ok) { await readGeminiFailure(r, `image ${m}`); continue; }
       const j: any = await r.json();
+      creditsDownUntil = 0;
       const part = (j.candidates?.[0]?.content?.parts || []).find((p: any) => p.inlineData?.data);
       if (part) return { bytes: Uint8Array.from(atob(part.inlineData.data), (c) => c.charCodeAt(0)), type: part.inlineData.mimeType || 'image/png', model: m };
     } catch (e) { if (e instanceof GeminiCreditsError) throw e; /* next */ }
@@ -227,6 +229,7 @@ async function geminiKeywords(key: string, text: string) {
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: KW_ASK(text) }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 300 } }) });
       if (!r.ok) { await readGeminiFailure(r, `translate ${m}`); return null; }
       const j: any = await r.json();
+      creditsDownUntil = 0;
       const o = parseKw(String(j?.candidates?.[0]?.content?.parts?.[0]?.text || ''));
       if (o) return o;
     } catch (e) { if (e instanceof GeminiCreditsError) throw e; return null; }
@@ -451,10 +454,10 @@ async function loadRefJpeg(admin: any, path: string): Promise<{ mime: string; b6
   refJpegCache.set(path, packed);
   return packed;
 }
-async function geminiRefImage(key: string, prompt: string, refs: { mime: string; b64: string }[]): Promise<{ bytes: Uint8Array; type: string; model: string } | null> {
+async function geminiRefImage(key: string, prompt: string, refs: { mime: string; b64: string }[], allowCooldownBypass = false): Promise<{ bytes: Uint8Array; type: string; model: string } | null> {
   const parts: Record<string, unknown>[] = [{ text: prompt }];
   for (const ref of refs) parts.push({ inlineData: { mimeType: ref.mime, data: ref.b64 } });
-  if (Date.now() < creditsDownUntil) throw new GeminiCreditsError();
+  if (!allowCooldownBypass && Date.now() < creditsDownUntil) throw new GeminiCreditsError();
   for (const m of IMAGE_MODELS) {
     for (const modalities of [['IMAGE'], ['TEXT', 'IMAGE']] as const) {
       try {
@@ -463,6 +466,7 @@ async function geminiRefImage(key: string, prompt: string, refs: { mime: string;
           body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: [...modalities] } }) });
         if (!r.ok) { await readGeminiFailure(r, `ref-image ${m}`); continue; }
         const j: any = await r.json();
+        creditsDownUntil = 0;
         const part = (j.candidates?.[0]?.content?.parts || []).find((p: any) => p.inlineData?.data);
         if (part) return { bytes: Uint8Array.from(atob(part.inlineData.data), (c) => c.charCodeAt(0)), type: part.inlineData.mimeType || 'image/png', model: m };
         diag.push(`ref-image ${m} empty`);
@@ -601,7 +605,8 @@ Deno.serve(async (req) => {
       return json({ error: 'credits_depleted', message: 'Gemini prepaid credits are depleted. Photo generation is paused.' }, 402);
     }
     const t0 = Date.now();
-    const aiP = key ? await aiPrompt(key, head, facts, variant) : null;
+    const allowCooldownBypass = !serviceMode; // manual Admin JWT remakes retry live even if a warm isolate cached a pipeline 402
+    const aiP = key ? await aiPrompt(key, head, facts, variant, allowCooldownBypass) : null;
     let prompt = aiP || fallbackPrompt(p?.focus || b.focus || '', p?.category || b.category || '');
     const index = await loadPhotoIndex(admin);
     if (!index) return json({ error: 'image_unavailable', message: 'Photo reference bank is unavailable; use the branded frame', diag, fallback: 'branded-frame' }, 502);
@@ -611,7 +616,7 @@ Deno.serve(async (req) => {
     prompt = groundingPrompt(match, head, facts, prompt);
     let img: { bytes: Uint8Array; type: string } | null = null, via = 'gemini-ref', model = '';
     // Reference-grounded Gemini runs even when POSTER_MODE=template. Never Unsplash / Pexels / publisher photos on this path.
-    if (key) { const g = await geminiRefImage(key, prompt, refs); if (g) { img = g; model = g.model; } }
+    if (key) { const g = await geminiRefImage(key, prompt, refs, allowCooldownBypass); if (g) { img = g; model = g.model; } }
     if (!img) return json({ error: 'image_unavailable', message: 'Reference-grounded photo generation failed; use the branded frame', diag, fallback: 'branded-frame', beat: match.beat, matched_keywords: match.matched_keywords, ref_count: refs.length }, 502);
     try {
       const decoded = await decode(img.bytes) as Image;
