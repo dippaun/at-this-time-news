@@ -58,6 +58,7 @@ check(/inlineData/.test(ma), 'media-ai passes reference JPEGs as Gemini inlineDa
 check(/credits_depleted/.test(ma) && /GeminiCreditsError/.test(ma) && /prepayment credits are depleted/.test(ma), 'media-ai short-circuits Gemini 402 / depleted prepaid credits');
 check(/storyFacts\(p, b\)/.test(ma) && /p\?\.excerpt/.test(ma), 'media-ai reads excerpt through optional chaining');
 check(/Manual Admin remakes use the editor\/admin JWT/.test(ma) && /isFreshNews/.test(ma), 'media-ai limits automated service-mode photos to fresh Kalavad stories');
+check(/error: 'no_content'/.test(ma) && /editorManual/.test(ma), 'media-ai skips automated photos for no-news-content posts and keeps manual remakes');
 
 console.log(fail ? `\n${fail} check(s) FAILED` : '\nAll checks passed');
 process.exit(fail ? 1 : 0);

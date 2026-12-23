@@ -90,6 +90,13 @@ function hasExistingPhoto(p: any): boolean {
   if (src && !['ai', 'ai-ref', ''].includes(src)) return true; // manual upload / editor photo
   return /\/storage\/v1\/object\/public\/post-media\/ai\/ref-/.test(url) || src === 'ai-ref' || src === 'ai';
 }
+/** Admin red queue: status=rejected + validation.ok=false + no override. */
+function isNoContentPost(p: any): boolean {
+  if (!p || String(p.status || '') !== 'rejected') return false;
+  let v = p.validation;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { v = null; } }
+  return !!(v && v.ok === false && !v.override);
+}
 
 const SCENES: Record<string, string> = {
   agri: 'farm field with ripe crops in Saurashtra, Gujarat, a farmer seen from behind', Crime: 'police jeep parked outside a small-town police station in Gujarat at dusk, no faces',
@@ -557,18 +564,23 @@ Deno.serve(async (req) => {
     let p: any = null;
     if (hasPost) {
       try {
-        [p] = await sql`select p.id, p.headline, p.summary, p.focus, p.category, p.keyword, p.media_override, p.created_at,
+        [p] = await sql`select p.id, p.headline, p.summary, p.focus, p.category, p.keyword, p.media_override, p.created_at, p.status, p.validation,
             s.title, s.body, s.excerpt, s.kalavad, s.published_at, s.image_url as story_image, s.tag as story_tag
           from public.posts p left join public.stories s on s.id = p.story_id where p.id = ${postId}`;
       } catch {
-        [p] = await sql`select p.id, p.headline, p.summary, p.focus, p.category, s.title, s.body, s.excerpt
+        [p] = await sql`select p.id, p.headline, p.summary, p.focus, p.category, p.status, p.validation, s.title, s.body, s.excerpt
           from public.posts p left join public.stories s on s.id = p.story_id where p.id = ${postId}`;
       }
       if (!p && !serviceMode) return json({ error: 'post not found' }, 404);
     }
     // Automated pipeline / service-mode calls: fresh primary Kalavad only, skip posts that already have a photo, per-post cooldown.
     // Manual Admin remakes use the editor/admin JWT and are allowed on any draft Deep clicks.
-    if (serviceMode) {
+    // Deep Live Studio (editor click) sends manual:true with the sync secret; that path stays open for no-content items.
+    const editorManual = b.manual === true;
+    if (serviceMode && !editorManual && isNoContentPost(p)) {
+      return json({ error: 'no_content', message: 'Automated photo generation is skipped for no-news-content items; an editor can remake the photo', skipped: true }, 409);
+    }
+    if (serviceMode && !editorManual) {
       if (Date.now() < creditsDownUntil) {
         return json({ error: 'credits_depleted', message: 'Gemini prepaid credits are depleted. Photo generation is paused.', retry_after: Math.ceil((creditsDownUntil - Date.now()) / 1000) }, 402);
       }

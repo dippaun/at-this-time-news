@@ -222,8 +222,9 @@ export async function backfillImages(wsId: number, cap = Number(process.env.IMAG
     for (const r of d.prepare(`SELECT id, image_url FROM items WHERE ws_id=? AND image_url LIKE '${LOCAL_PREFIX}%'`).all(wsId) as any[]) {
       if (!fs.existsSync(path.join(MEDIA_DIR, path.basename(r.image_url)))) d.prepare("UPDATE items SET image_url=COALESCE(NULLIF(image_orig,''), ''), image_fail=0 WHERE id=?").run(r.id);
     }
-    const rows = d.prepare(`SELECT i.id, i.ws_id, i.title, i.focus, i.category, i.image_url, i.image_orig, i.image_src, i.tag, i.kprimary, i.published_at, i.description, i.body, p.id post_id, p.flags, p.headline, p.summary FROM items i LEFT JOIN posts p ON p.item_id=i.id AND p.status != 'rejected'
+    const rows = d.prepare(`SELECT i.id, i.ws_id, i.title, i.focus, i.category, i.image_url, i.image_orig, i.image_src, i.tag, i.kprimary, i.published_at, i.description, i.body, p.id post_id, p.flags, p.headline, p.summary FROM items i LEFT JOIN posts p ON p.item_id=i.id
       WHERE i.ws_id=? AND i.processed != 3 AND (i.image_url IS NULL OR i.image_url NOT LIKE '${LOCAL_PREFIX}%') AND COALESCE(i.image_fail,0) < 2
+      AND ((p.id IS NOT NULL AND p.status != 'rejected') OR (p.id IS NULL AND NOT EXISTS (SELECT 1 FROM posts px WHERE px.item_id=i.id AND px.status='rejected')))
       ORDER BY (p.id IS NOT NULL) DESC, (i.priority + CASE WHEN i.published_at > ? THEN 3 ELSE 0 END) DESC, i.published_at DESC LIMIT ?`).all(wsId, Date.now() - 12 * 3600e3, cap) as any[];
     if (!rows.length) return { done: 0 };
     const prompts = {} as Record<number, string>; // Gemini photo-prompt batching is disabled: non-Kalavad stories must not spend prepaid credits

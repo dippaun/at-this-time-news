@@ -20,6 +20,37 @@ export const VALIDATOR_VERSION = 3; // v3: Commons / archival photo relevance (p
 export type Validation = { v: number; ok: boolean; reasons: string[]; detail: Record<string, string>; at: number; auto: true; override?: boolean; words?: number };
 export const REASONS = ['no_photo', 'no_body', 'promo', 'no_photo_basis', 'watermark'] as const;
 
+/** Admin "ન્યૂઝ કન્ટેન્ટ નથી" queue: validator reject, no editor override. Local SQLite stores the verdict in posts.flags. */
+export function isNoContentPost(status?: string | null, flagsOrValidation?: unknown): boolean {
+  if (String(status || '') !== 'rejected') return false;
+  let v: any = flagsOrValidation;
+  if (typeof v === 'string') { try { v = JSON.parse(v || '{}'); } catch { v = {}; } }
+  if (v && typeof v === 'object' && 'validation' in v) v = (v as any).validation;
+  return !!(v && v.ok === false && !v.override);
+}
+
+/** Text-only fail (no_body / promo): the story will land in the no-content queue even if a photo is generated.
+ *  Short complete headlines can pass once a photo exists, so the pre-photo check applies that same headline lift. */
+export function textFailsBasicNews(it: StoryIn, p: PostIn): boolean {
+  const v = validateStory(it, p);
+  if (v.reasons.includes('promo')) return true;
+  if (!v.reasons.includes('no_body')) return false;
+  const headline = String(p.headline || it.title || '');
+  const title = String(it.title || headline);
+  const titleProse = proseOf(title);
+  const strip = (t: string) => proseOf(t).replace(proseOf(title), '').replace(proseOf(headline), '').trim();
+  const capBody = String(p.caption || '').split(/👉|@at_this_time|📲|📍/)[0];
+  const cands = [it.body, it.description, p.summary, capBody].map((t) => strip(cleanContext(t))).filter(Boolean);
+  const text = cands.sort((a, b) => b.length - a.length)[0] || '';
+  const rawTags = (title.match(/[#@][\w\u0A80-\u0AFF_.]+/g) || []).length;
+  const social = rawTags >= 2 || /@\w{3,}/.test(title) || (rawTags >= 1 && wordsOf(titleProse).length <= 4);
+  if (social) return true;
+  const full = titleProse + ' ' + text;
+  const sg = [WHERE.test(full) || !!(it.place || it.kplace || it.tag), WHEN.test(full), WHAT.test(full), WHO.test(full)].filter(Boolean).length;
+  if (wordsOf(titleProse).length >= 6 && sg >= 3) return false;
+  return true;
+}
+
 const EMOJI = /[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0F\u200d]/gu;
 /** Text without URLs, @handles, #hashtags, emoji, phone numbers: what is left is the factual prose. */
 export const proseOf = (t?: string | null) => String(t || '').replace(/https?:\/\/\S+|www\.\S+/g, ' ').replace(/[#@][\w\u0A80-\u0AFF_.]+/g, ' ').replace(EMOJI, ' ').replace(/(\+?\d[\d\s-]{8,}\d)/g, ' ').replace(/[|•·→▶►⋮°]+/g, ' ').replace(/\s+/g, ' ').trim();
