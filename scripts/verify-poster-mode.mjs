@@ -57,13 +57,13 @@ console.log('Gemini image-model references (code lines):'); for (const s of site
 const ig = fs.readFileSync(path.join(root, 'lib', 'imagegen.ts'), 'utf8');
 const ma = fs.readFileSync(path.join(root, 'supabase', 'functions', 'media-ai', 'index.ts'), 'utf8');
 check(/async function geminiImage\(prompt: string\)[^{]*\{\s*(\/\/[^\n]*\n\s*)?if \(!legacyGeminiImages\(\)\) return null;/.test(ig), 'lib/imagegen.ts geminiImage() returns before any request unless POSTER_MODE=legacy_gemini');
-check(/const legacyGeminiImages = \(\) => String\(Deno\.env\.get\('POSTER_MODE'\) \|\| 'template'\)/.test(ma) && /async function geminiImage\(key: string, prompt: string\)[^\n]*\{\s*if \(!legacyGeminiImages\(\)\) return null;/.test(ma), 'supabase/functions/media-ai legacy geminiImage() stays gated by POSTER_MODE=legacy_gemini');
-check(/async function geminiRefImage\(/.test(ma) && /geminiRefImage\(key, prompt, refs\)/.test(ma) && /kalavad-photo-refs/.test(ma), 'media-ai reference-grounded Gemini path runs independently of POSTER_MODE=template');
+check(/const legacyGeminiImages = \(\) => String\(Deno\.env\.get\('POSTER_MODE'\) \|\| 'template'\)/.test(ma) && /async function geminiImage\(key: string, prompt: string(?:, allowCooldownBypass = false)?\)[^\n]*\{\s*if \(!legacyGeminiImages\(\)\) return null;/.test(ma), 'supabase/functions/media-ai legacy geminiImage() stays gated by POSTER_MODE=legacy_gemini');
+check(/async function geminiRefImage\(/.test(ma) && /geminiRefImage\(key, prompt, refs(?:, allowCooldownBypass)?\)/.test(ma) && /kalavad-photo-refs/.test(ma), 'media-ai reference-grounded Gemini path runs independently of POSTER_MODE=template');
 check(!/stockPhoto\(queries/.test(ma.split('Deno.serve')[1] || ''), 'media-ai handler does not fall back to Unsplash/Pexels/Commons stock photos');
 const allowed = new Set(['lib/imagegen.ts', 'supabase/functions/media-ai/index.ts', 'scripts/verify-poster-mode.mjs']);
 check(sites.every((s) => allowed.has(s.file)), 'no other file references Gemini image models');
 check(/gemini-3\.1-flash-image/.test(ig) && /gemini-3-pro-image/.test(ig) && /pollinations/.test(ig), 'legacy Gemini image code kept intact in lib/imagegen.ts');
-check(/async function geminiImage\(key: string, prompt: string\)/.test(ma) && /pollinations\(/.test(ma) && /gemini-3\.1-flash-image/.test(ma), 'legacy Gemini image code kept intact in media-ai');
+check(/async function geminiImage\(key: string, prompt: string/.test(ma) && /pollinations\(/.test(ma) && /gemini-3\.1-flash-image/.test(ma), 'legacy Gemini image code kept intact in media-ai');
 globalThis.fetch = realFetch;
 console.log(fail ? `\n${fail} check(s) FAILED` : '\nAll checks passed');
 process.exit(fail ? 1 : 0);

@@ -36,7 +36,7 @@ const T = {
     layTitle: 'પોસ્ટ લેઆઉટ', layHint: 'સ્લાઇડ 1 પર 1, 2, 3 કે 4 ફોટા. દરેક ફોટો અલગ બદલો, Deepથી ફરી બનાવો, ક્રમ બદલો.',
     lay1: '1 ફોટો', lay2: '2 ફોટા', lay3: '3 ફોટા', lay4: '4 ફોટા',
     slotN: 'ફોટો', slotChange: 'ફોટો બદલો', slotRemake: 'Deep ફોટો બનાવી દે?', slotSwap: 'ક્રમ બદલો', slotFocusX: 'આડું', slotFocusY: 'ઊભું', slotZoom: 'ઝૂમ', slotEmpty: 'હજુ ફોટો નથી',
-    slidesLegend: '① ફોટો પોસ્ટર · ② વિગતવાર સમાચાર', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
+    slidesLegend: '① ફોટો પોસ્ટર · ② વિગતવાર સમાચાર', aiExpand: 'વધુ વિસ્તૃત', aiShort: 'ટૂંકું', aiFormal: 'ન્યૂઝ ટોન', aiTags: 'હેશટેગ ફરી', aiEn: 'હેડિંગ → English', aiUndo: 'પાછું લાવો', aiWorking: 'AI લખી રહ્યું છે…', aiDone: 'કૅપ્શન તૈયાર — જોઈને સેવ કરો', aiHint: 'ફક્ત સ્રોતના તથ્યો પરથી લખાય છે. સેવ કરતાં પહેલાં વાંચી લો.', aiThin: 'સ્રોત ટૂંકો છે એટલે કૅપ્શન ટૂંકું રાખ્યું', aiLimit: 'ઘણી વિનંતીઓ — થોડી વાર પછી ફરી પ્રયાસ કરો', aiCredits: 'Gemini ક્રેડિટ પૂરા થઈ ગયા છે — ટોપ-અપ પછી ફરી પ્રયાસ કરો', aiDown: 'AI હાલ ઉપલબ્ધ નથી', aiCopy: 'કૉપિ', aiNoView: 'AI ફક્ત એડિટર/એડમિન માટે',
     regenFrame: 'ફ્રેમ ફરી બનાવો', regenText: 'લખાણ ફરી બનાવો', igDemo: 'Instagram પર અપલોડ', headline: 'હેડલાઇન', summary: 'સારાંશ', caption: 'કૅપ્શન', hashtags: 'હેશટૅગ',
     s2Title: 'સ્લાઇડ 2 · વિગતવાર સમાચાર', s2Hint: 'અહીં લખો — જમણી બાજુ સ્લાઇડ 2 તરત બદલાશે.', s2Kicker: 'સ્લાઇડ 2 શીર્ષક', s2Head: 'સ્લાઇડ 2 હેડલાઇન', s2Points: 'મુદ્દા', s2Add: 'મુદ્દો ઉમેરો', s2Chips: 'કીવર્ડ ટૅગ', s2ChipsPh: 'કાલાવડ, ખેડૂત, ...', s2Footer: 'નીચેની લાઇન', s2Reset: 'મૂળ વિગત પાછી',
     deepPhoto: 'Deep ફોટો બનાવી દે?', deepCopy: 'Deep લખાણ બનાવી દે?', deepReel: 'Deep ઓડિયો + રીલ બનાવી દે?', deepUpdate: 'Deep અપડેટ કરી દે?',
@@ -68,7 +68,7 @@ const T = {
     layTitle: 'Post layout', layHint: 'Put 1, 2, 3 or 4 photos on slide 1. Change, remake with Deep, swap, and crop each slot.',
     lay1: '1 Photo', lay2: '2 Photos', lay3: '3 Photos', lay4: '4 Photos',
     slotN: 'Photo', slotChange: 'Change photo', slotRemake: 'Deep, make this photo?', slotSwap: 'Swap order', slotFocusX: 'Horizontal', slotFocusY: 'Vertical', slotZoom: 'Zoom', slotEmpty: 'No photo yet',
-    slidesLegend: '① photo poster · ② detailed story', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
+    slidesLegend: '① photo poster · ② detailed story', aiExpand: 'Expand', aiShort: 'Shorter', aiFormal: 'News tone', aiTags: 'Redo hashtags', aiEn: 'Heading → English', aiUndo: 'Undo', aiWorking: 'AI is writing…', aiDone: 'Caption ready — review, then save', aiHint: 'Written only from the story facts. Read it before saving.', aiThin: 'Source is thin, so the caption is kept short', aiLimit: 'Too many requests — try again shortly', aiCredits: 'Gemini prepaid credits are depleted — try again after topping up', aiDown: 'AI is unavailable right now', aiCopy: 'Copy', aiNoView: 'AI is for editors/admins only',
     regenFrame: 'Regenerate frame', regenText: 'Regenerate text', igDemo: 'Upload to Instagram', headline: 'Headline', summary: 'Summary', caption: 'Caption', hashtags: 'Hashtags',
     s2Title: 'Slide 2 · detailed story', s2Hint: 'Edit here — the Slide 2 preview updates at once.', s2Kicker: 'Slide 2 title', s2Head: 'Slide 2 headline', s2Points: 'Points', s2Add: 'Add point', s2Chips: 'Keyword tags', s2ChipsPh: 'Kalavad, farmer, ...', s2Footer: 'Footer line', s2Reset: 'Restore derived copy',
     deepPhoto: 'Deep ફોટો બનાવી દે?', deepCopy: 'Deep લખાણ બનાવી દે?', deepReel: 'Deep ઓડિયો + રીલ બનાવી દે?', deepUpdate: 'Deep અપડેટ કરી દે?',
@@ -1229,7 +1229,7 @@ function bindMedia(id, p) {
     if (!$('#m-orig') && mo) $('.ai-b', box).insertAdjacentHTML('beforeend', `<button type="button" class="btn sm" id="m-orig">${ic('refresh')} ${esc(t('mOrig'))}</button>`), bindOrig();
     afterChangeQuiet();
   };
-  const fail = (e) => say(esc(e.code === 429 ? `${t('aiLimit')}${e.retry ? ` (${e.retry}s)` : ''}` : e.code === 403 ? t('aiNoView') : e.code === 401 ? t('signIn') : `${t('aiDown')}${e.message ? ' · ' + e.message : ''}`), 'err');
+  const fail = (e) => say(esc(e.code === 402 ? t('aiCredits') : e.code === 429 ? `${t('aiLimit')}${e.retry ? ` (${e.retry}s)` : ''}` : e.code === 403 ? t('aiNoView') : e.code === 401 ? t('signIn') : `${t('aiDown')}${e.message ? ' · ' + e.message : ''}`), 'err');
   const bindOrig = () => $('#m-orig')?.addEventListener('click', async () => { if (busy) return; lock(true); try { await save(null, t('mReverted')); } catch (e) { fail(e); } finally { lock(false); } });
   bindOrig();
   $('#m-file').addEventListener('change', async (ev) => {
@@ -1302,7 +1302,7 @@ function bindLayout(id, p) {
   let busy = false, variant = 10;
   const lock = (on) => { busy = on; $$('button, input', box).forEach((x) => (x.disabled = on)); box.classList.toggle('busy', on); };
   const current = () => posterLayoutOf(S.curPost);
-  const fail = (e) => toast(e.code === 429 ? t('aiLimit') : (e.message || t('aiDown')), 'err');
+  const fail = (e) => toast(e.code === 402 ? t('aiCredits') : e.code === 429 ? t('aiLimit') : (e.message || t('aiDown')), 'err');
   $$('[data-lay]', box).forEach((b) => b.addEventListener('click', async () => {
     if (busy) return; const n = Number(b.dataset.lay); const lay = current(); if (n === lay.count) return;
     const next = { count: n, slots: [] };

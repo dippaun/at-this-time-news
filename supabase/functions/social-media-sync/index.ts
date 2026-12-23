@@ -285,12 +285,12 @@ async function rewrite(text: string, place: string): Promise<Rewritten> {
   }
   return fallback();
 }
-async function generateRefPhoto(headline: string, summary: string, body: string, postId?: number): Promise<string | null> {
+async function generateRefPhoto(headline: string, summary: string, body: string, postId?: number, publishedAt?: string | null): Promise<string | null> {
   try {
     const r = await fetch(URL_ + '/functions/v1/media-ai', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + SERVICE, apikey: SERVICE },
-      body: JSON.stringify({ post_id: postId || undefined, headline, summary, body, apply: !!postId }),
+      body: JSON.stringify({ post_id: postId || undefined, headline, summary, body, apply: !!postId, published_at: publishedAt || undefined, kalavad: true, automated: true }),
       signal: AbortSignal.timeout(120000),
     });
     const j: any = await r.json().catch(() => ({}));
@@ -317,7 +317,7 @@ async function makeDraft(kind: string, id: number, uid: string, email: string) {
     const t0 = src.published_at || src.detected_at; at = t0 ? new Date(t0).toISOString() : null;
   }
   const c = await rewrite(text, place);
-  img = await generateRefPhoto(c.headline, c.summary, c.points.join('\n'));
+  img = await generateRefPhoto(c.headline, c.summary, c.points.join('\n'), undefined, at);
   const loc = c.location || place || 'કાલાવડ';
   let videoUrl: string | null = null, videoKind: string | null = null, videoPoster: string | null = img;
   if (kind === 'social' && (src.media_type === 'video' || src.platform === 'youtube')) {

@@ -153,7 +153,7 @@ export function sanitizePublicGujarati(text) {
 }
 
 /** Call media-ai in service mode: generate a new Gujarat photo from the private reference bank. Never uses article/publisher photos. */
-export async function generateKalavadRefPhoto({ headline, summary = '', body = '', postId = null, variant = 0 } = {}) {
+export async function generateKalavadRefPhoto({ headline, summary = '', body = '', postId = null, variant = 0, publishedAt = null, kalavad = true } = {}) {
   const secret = process.env.KALAVAD_SYNC_SECRET || '';
   if (secret.length < 32 || !headline) return null;
   const url = process.env.MEDIA_AI_URL || 'https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/media-ai';
@@ -161,7 +161,7 @@ export async function generateKalavadRefPhoto({ headline, summary = '', body = '
     const r = await fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-sync-secret': secret },
-      body: JSON.stringify({ headline, summary, body, post_id: postId || undefined, variant, apply: !!postId }),
+      body: JSON.stringify({ headline, summary, body, post_id: postId || undefined, variant, apply: !!postId, published_at: publishedAt || undefined, kalavad, automated: true }),
       signal: AbortSignal.timeout(120000),
     });
     const j = await r.json().catch(() => ({}));

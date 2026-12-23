@@ -94,7 +94,7 @@ Deno.serve(async (req) => {
       const existingStories = new Set((await sql`select id from public.stories`).map((r: any) => String(r.id)));
       const existingPosts = new Set((await sql`select id from public.posts`).map((r: any) => String(r.id)));
       const allStories = arr(body.stories).map((x: any) => ({ ...x, title: sanitizeHeadline(x.title), excerpt: sanitizePosterText(x.excerpt), body: sanitizePosterText(x.body) }));
-      const stories = allStories.filter((x: any) => isFreshNews(x.published_at) || existingStories.has(String(x.id)));
+      const stories = allStories.filter((x: any) => (x.kalavad === true || x.kalavad === 't') && (isFreshNews(x.published_at) || existingStories.has(String(x.id))));
       const keptStoryIds = new Set([...existingStories, ...stories.map((x: any) => String(x.id))]);
       const cleanParts = (cp: any) => {
         if (!cp || typeof cp !== 'object') return cp;

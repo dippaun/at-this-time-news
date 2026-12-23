@@ -9,6 +9,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import postgres from 'npm:postgres@3.4.5';
 import { Image, decode } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
 import { INDEX_PATH, REF_BUCKET, groundingPrompt, matchPhotoRefs, type PhotoIndex } from '../_shared/photo-refs.ts';
+import { isFreshNews, skipReason } from '../_shared/news-age.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -55,6 +56,40 @@ const clean = (s: string) => String(s || '').replace(/[\u{1F000}-\u{1FFFF}\u{260
 const timeout = (ms: number) => AbortSignal.timeout(ms);
 let diag: string[] = []; // per-request provider statuses (no secrets), returned on failure
 let geoOk = true; // false => reject aerial/satellite/map/cityscape/lake stock photos (story is not about weather/city/flood)
+const CREDITS_COOLDOWN_MS = 15 * 60 * 1000;
+const AUTO_POST_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+let creditsDownUntil = 0;
+class GeminiCreditsError extends Error {
+  status = 402;
+  constructor(message = 'Gemini prepaid credits are depleted') { super(message); }
+}
+const billingText = (status: number, body: string) => status === 402 || /prepayment credits are depleted|credits are depleted|billing|payment required/i.test(body);
+async function readGeminiFailure(r: Response, label: string): Promise<never | void> {
+  const body = await r.text().catch(() => '');
+  diag.push(`${label} ${r.status}`);
+  if (billingText(r.status, body)) {
+    creditsDownUntil = Date.now() + CREDITS_COOLDOWN_MS;
+    throw new GeminiCreditsError('Your prepayment credits are depleted');
+  }
+}
+function storyFacts(p: any, b: any): string {
+  const excerpt = String(p?.excerpt ?? '');
+  const body = String(p?.body ?? '');
+  const story = body && body.length > excerpt.length ? body : excerpt;
+  return clean(`${p?.summary || b?.summary || ''} ${story || b?.body || ''}`);
+}
+function overrideUrl(p: any): string {
+  const mo = p?.media_override;
+  if (mo && typeof mo === 'object' && mo.url) return String(mo.url);
+  if (typeof mo === 'string') { try { const o = JSON.parse(mo); return String(o?.url || ''); } catch { return ''; } }
+  return '';
+}
+function hasExistingPhoto(p: any): boolean {
+  const src = String(p?.media_override?.source || '');
+  const url = overrideUrl(p) || String(p?.story_image || '');
+  if (src && !['ai', 'ai-ref', ''].includes(src)) return true; // manual upload / editor photo
+  return /\/storage\/v1\/object\/public\/post-media\/ai\/ref-/.test(url) || src === 'ai-ref' || src === 'ai';
+}
 
 const SCENES: Record<string, string> = {
   agri: 'farm field with ripe crops in Saurashtra, Gujarat, a farmer seen from behind', Crime: 'police jeep parked outside a small-town police station in Gujarat at dusk, no faces',
@@ -66,35 +101,39 @@ function fallbackPrompt(focus: string, category: string) {
   const s = SCENES[focus] || SCENES[category] || SCENES.default;
   return indiaAiPrompt(`Documentary news photograph of a ${s}, Kalavad, Jamnagar district, natural daylight. No text, signs or logos.`);
 }
-async function aiPrompt(key: string, head: string, text: string, variant: number): Promise<string | null> {
+async function aiPrompt(key: string, head: string, text: string, variant: number, allowCooldownBypass = false): Promise<string | null> {
   const ask = `For this Gujarat news headline, write ONE English sentence (max 30 words) describing a photorealistic news photograph of the SPECIFIC subject of THAT story (the exact crop, product, vehicle, building, place or event named), set in authentic rural Gujarat / Saurashtra, India: Indian village streets, Indian farmers or villagers, Gujarat farmland, Indian vehicles, Indian government offices schools hospitals or temples, Saurashtra dryland cotton or groundnut fields, Indian monsoon summer or winter sunlight. Never a generic street or field scene. Forbidden: Western US or European architecture, American suburbs, Western police cars or ambulances, US road signs, English billboards, Fahrenheit, thermometers, or any temperature display. No text, signs, logos, watermarks or identifiable faces (people only from behind or far away). Never show officials, politicians or named persons. ${variant ? `Choose a different camera angle or moment than the obvious one (variant ${variant}).` : ''} Return JSON {"prompt": string}.\n\nHeadline: ${head}\nFacts: ${text.slice(0, 900)}`;
+  if (!allowCooldownBypass && Date.now() < creditsDownUntil) throw new GeminiCreditsError();
   for (const m of TEXT_MODELS) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: timeout(25000),
         headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ask }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.6, maxOutputTokens: 1200 } }) });
-      if (!r.ok) { diag.push(`text ${m} ${r.status}`); continue; }
+      if (!r.ok) { await readGeminiFailure(r, `text ${m}`); continue; }
       const j: any = await r.json();
+      creditsDownUntil = 0;
       const p = JSON.parse(j.candidates?.[0]?.content?.parts?.[0]?.text || '{}').prompt;
       if (p && String(p).length > 20) return clean(String(p)).slice(0, 300);
-    } catch { /* next model */ }
+    } catch (e) { if (e instanceof GeminiCreditsError) throw e; /* next model */ }
   }
   return null;
 }
 // POSTER_MODE=legacy_gemini re-enables the Gemini image models; default 'template' never calls them (Edge Function secret POSTER_MODE).
 const legacyGeminiImages = () => String(Deno.env.get('POSTER_MODE') || 'template').trim().toLowerCase() === 'legacy_gemini';
-async function geminiImage(key: string, prompt: string): Promise<{ bytes: Uint8Array; type: string; model: string } | null> {
+async function geminiImage(key: string, prompt: string, allowCooldownBypass = false): Promise<{ bytes: Uint8Array; type: string; model: string } | null> {
   if (!legacyGeminiImages()) return null;
+  if (!allowCooldownBypass && Date.now() < creditsDownUntil) throw new GeminiCreditsError();
   for (const m of IMAGE_MODELS) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: timeout(45000),
         headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${indiaAiPrompt(prompt)} Landscape 5:4.` }] }], generationConfig: { responseModalities: ['IMAGE'] } }) });
-      if (!r.ok) { diag.push(`image ${m} ${r.status}`); continue; }
+      if (!r.ok) { await readGeminiFailure(r, `image ${m}`); continue; }
       const j: any = await r.json();
+      creditsDownUntil = 0;
       const part = (j.candidates?.[0]?.content?.parts || []).find((p: any) => p.inlineData?.data);
       if (part) return { bytes: Uint8Array.from(atob(part.inlineData.data), (c) => c.charCodeAt(0)), type: part.inlineData.mimeType || 'image/png', model: m };
-    } catch { /* next */ }
+    } catch (e) { if (e instanceof GeminiCreditsError) throw e; /* next */ }
   }
   return null;
 }
@@ -188,11 +227,12 @@ async function geminiKeywords(key: string, text: string) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: timeout(15000),
         headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: KW_ASK(text) }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 300 } }) });
-      if (!r.ok) { diag.push(`translate ${m} ${r.status}`); return null; }
+      if (!r.ok) { await readGeminiFailure(r, `translate ${m}`); return null; }
       const j: any = await r.json();
+      creditsDownUntil = 0;
       const o = parseKw(String(j?.candidates?.[0]?.content?.parts?.[0]?.text || ''));
       if (o) return o;
-    } catch { return null; }
+    } catch (e) { if (e instanceof GeminiCreditsError) throw e; return null; }
   }
   return null;
 }
@@ -392,7 +432,7 @@ function bytesToB64(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode(...bytes.subarray(i, i + chunk));
   return btoa(s);
 }
-async function loadPhotoIndex(admin: ReturnType<typeof createClient>): Promise<PhotoIndex | null> {
+async function loadPhotoIndex(admin: any): Promise<PhotoIndex | null> {
   if (indexCache && Date.now() - indexCache.at < INDEX_TTL_MS) return indexCache.index;
   const { data, error } = await admin.storage.from(REF_BUCKET).download(INDEX_PATH);
   if (error || !data) { diag.push('ref index missing'); return null; }
@@ -403,7 +443,7 @@ async function loadPhotoIndex(admin: ReturnType<typeof createClient>): Promise<P
     return index;
   } catch { diag.push('ref index parse'); return null; }
 }
-async function loadRefJpeg(admin: ReturnType<typeof createClient>, path: string): Promise<{ mime: string; b64: string } | null> {
+async function loadRefJpeg(admin: any, path: string): Promise<{ mime: string; b64: string } | null> {
   const hit = refJpegCache.get(path); if (hit) return hit;
   const { data, error } = await admin.storage.from(REF_BUCKET).download(path);
   if (error || !data) { diag.push(`ref miss ${path}`); return null; }
@@ -414,21 +454,23 @@ async function loadRefJpeg(admin: ReturnType<typeof createClient>, path: string)
   refJpegCache.set(path, packed);
   return packed;
 }
-async function geminiRefImage(key: string, prompt: string, refs: { mime: string; b64: string }[]): Promise<{ bytes: Uint8Array; type: string; model: string } | null> {
+async function geminiRefImage(key: string, prompt: string, refs: { mime: string; b64: string }[], allowCooldownBypass = false): Promise<{ bytes: Uint8Array; type: string; model: string } | null> {
   const parts: Record<string, unknown>[] = [{ text: prompt }];
   for (const ref of refs) parts.push({ inlineData: { mimeType: ref.mime, data: ref.b64 } });
+  if (!allowCooldownBypass && Date.now() < creditsDownUntil) throw new GeminiCreditsError();
   for (const m of IMAGE_MODELS) {
     for (const modalities of [['IMAGE'], ['TEXT', 'IMAGE']] as const) {
       try {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: timeout(60000),
           headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
           body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: [...modalities] } }) });
-        if (!r.ok) { diag.push(`ref-image ${m} ${r.status}`); continue; }
+        if (!r.ok) { await readGeminiFailure(r, `ref-image ${m}`); continue; }
         const j: any = await r.json();
+        creditsDownUntil = 0;
         const part = (j.candidates?.[0]?.content?.parts || []).find((p: any) => p.inlineData?.data);
         if (part) return { bytes: Uint8Array.from(atob(part.inlineData.data), (c) => c.charCodeAt(0)), type: part.inlineData.mimeType || 'image/png', model: m };
         diag.push(`ref-image ${m} empty`);
-      } catch { diag.push(`ref-image ${m} error`); }
+      } catch (e) { if (e instanceof GeminiCreditsError) throw e; diag.push(`ref-image ${m} error`); }
     }
   }
   return null;
@@ -514,16 +556,57 @@ Deno.serve(async (req) => {
   try {
     let p: any = null;
     if (hasPost) {
-      [p] = await sql`select p.id, p.headline, p.summary, p.focus, p.category, s.title, s.body, s.excerpt from public.posts p left join public.stories s on s.id = p.story_id where p.id = ${postId}`;
+      try {
+        [p] = await sql`select p.id, p.headline, p.summary, p.focus, p.category, p.keyword, p.media_override, p.created_at,
+            s.title, s.body, s.excerpt, s.kalavad, s.published_at, s.image_url as story_image, s.tag as story_tag
+          from public.posts p left join public.stories s on s.id = p.story_id where p.id = ${postId}`;
+      } catch {
+        [p] = await sql`select p.id, p.headline, p.summary, p.focus, p.category, s.title, s.body, s.excerpt
+          from public.posts p left join public.stories s on s.id = p.story_id where p.id = ${postId}`;
+      }
       if (!p && !serviceMode) return json({ error: 'post not found' }, 404);
+    }
+    // Automated pipeline / service-mode calls: fresh primary Kalavad only, skip posts that already have a photo, per-post cooldown.
+    // Manual Admin remakes use the editor/admin JWT and are allowed on any draft Deep clicks.
+    if (serviceMode) {
+      if (Date.now() < creditsDownUntil) {
+        return json({ error: 'credits_depleted', message: 'Gemini prepaid credits are depleted. Photo generation is paused.', retry_after: Math.ceil((creditsDownUntil - Date.now()) / 1000) }, 402);
+      }
+      try {
+        const [cd] = await sql`select at from public.audit_log where action = 'media.ai.credits' and at > now() - interval '15 minutes' order by at desc limit 1`;
+        if (cd?.at) {
+          creditsDownUntil = Date.now() + CREDITS_COOLDOWN_MS;
+          return json({ error: 'credits_depleted', message: 'Gemini prepaid credits are depleted. Photo generation is paused.', retry_after: 900 }, 402);
+        }
+      } catch { /* audit_log unavailable: in-memory cooldown still applies */ }
+      const kalavad = p ? (p.kalavad === true || p.kalavad === 't' || p.keyword === 'kalavad' || p.story_tag === 'kalavad') : (b.kalavad !== false);
+      if (!kalavad) return json({ error: 'not_kalavad', message: 'Automated photo generation is limited to Kalavad stories', skipped: true }, 409);
+      const published = p?.published_at || b.published_at || p?.created_at;
+      if (published && !isFreshNews(published)) return json({ error: 'stale', message: `Automated photo generation is limited to Kalavad stories from the last 24 hours (${skipReason(published)})`, skipped: true }, 409);
+      if (!published && hasPost && p) return json({ error: 'stale', message: 'Automated photo generation needs a published_at timestamp', skipped: true }, 409);
+      if (p && hasExistingPhoto(p)) {
+        const url = overrideUrl(p) || String(p.story_image || '');
+        if (url) return json({ url, skipped: true, reason: 'already_has_photo', source: p.media_override?.source || 'ai-ref', kind: 'image' });
+        return json({ error: 'already_has_photo', message: 'This post already has a generated or manual photo', skipped: true }, 409);
+      }
+      if (hasPost) {
+        try {
+          const [recent] = await sql`select at from public.audit_log where action = 'media.ai' and entity_id = ${String(postId)} and actor_email = 'pipeline' and at > now() - interval '6 hours' limit 1`;
+          if (recent?.at) return json({ error: 'cooldown', message: 'Automated photo generation already ran for this post recently', skipped: true, retry_after: Math.ceil(AUTO_POST_COOLDOWN_MS / 1000) }, 429);
+        } catch { /* ignore */ }
+      }
     }
     const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'gemini_api_key' limit 1`;
     const key = (kv?.k as string | undefined) || Deno.env.get('GEMINI_API_KEY') || '';
-    const head = clean((p?.headline || p?.title || b.headline || b.title || ''));
-    const facts = clean(`${p?.summary || b.summary || ''} ${String(((p?.body && p.body.length > (p?.excerpt || '').length ? p.body : p?.excerpt) || b.body || ''))}`);
-    if (!head) return json({ error: 'bad request' }, 400);
+    const head = clean((p?.headline || p?.title || b?.headline || b?.title || ''));
+    const facts = storyFacts(p, b);
+    if (!head) return json({ error: 'bad request', message: 'headline is required' }, 400);
+    if (serviceMode && Date.now() < creditsDownUntil) {
+      return json({ error: 'credits_depleted', message: 'Gemini prepaid credits are depleted. Photo generation is paused.' }, 402);
+    }
     const t0 = Date.now();
-    const aiP = key ? await aiPrompt(key, head, facts, variant) : null;
+    const allowCooldownBypass = !serviceMode; // manual Admin JWT remakes retry live even if a warm isolate cached a pipeline 402
+    const aiP = key ? await aiPrompt(key, head, facts, variant, allowCooldownBypass) : null;
     let prompt = aiP || fallbackPrompt(p?.focus || b.focus || '', p?.category || b.category || '');
     const index = await loadPhotoIndex(admin);
     if (!index) return json({ error: 'image_unavailable', message: 'Photo reference bank is unavailable; use the branded frame', diag, fallback: 'branded-frame' }, 502);
@@ -533,7 +616,7 @@ Deno.serve(async (req) => {
     prompt = groundingPrompt(match, head, facts, prompt);
     let img: { bytes: Uint8Array; type: string } | null = null, via = 'gemini-ref', model = '';
     // Reference-grounded Gemini runs even when POSTER_MODE=template. Never Unsplash / Pexels / publisher photos on this path.
-    if (key) { const g = await geminiRefImage(key, prompt, refs); if (g) { img = g; model = g.model; } }
+    if (key) { const g = await geminiRefImage(key, prompt, refs, allowCooldownBypass); if (g) { img = g; model = g.model; } }
     if (!img) return json({ error: 'image_unavailable', message: 'Reference-grounded photo generation failed; use the branded frame', diag, fallback: 'branded-frame', beat: match.beat, matched_keywords: match.matched_keywords, ref_count: refs.length }, 502);
     try {
       const decoded = await decode(img.bytes) as Image;
@@ -550,6 +633,12 @@ Deno.serve(async (req) => {
       values (${serviceMode ? null : actorId}, ${actorEmail}, 'media.ai', 'post', ${String(hasPost ? postId : 'draft')}, ${sql.json({ via, model, ms: Date.now() - t0, path, beat: match.beat, ref_count: refs.length, source: 'ai-ref' } as any)})`.catch(() => {});
     return json({ url, prompt, via, model, beat: match.beat, matched_keywords: match.matched_keywords, ref_count: refs.length, ms: Date.now() - t0, kind: 'image', source: 'ai-ref', diag });
   } catch (e) {
+    if (e instanceof GeminiCreditsError) {
+      creditsDownUntil = Date.now() + CREDITS_COOLDOWN_MS;
+      await sql`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details)
+        values (${serviceMode ? null : actorId}, ${actorEmail}, 'media.ai.credits', 'gemini', 'credits', ${sql.json({ status: 402, message: 'prepayment credits depleted' } as any)})`.catch(() => {});
+      return json({ error: 'credits_depleted', message: 'Gemini prepaid credits are depleted. Photo generation is paused so retries do not spend more calls.', diag, fallback: 'branded-frame', retry_after: 900 }, 402);
+    }
     console.error('media-ai error', String((e as Error).message).slice(0, 200));
     return json({ error: 'ai_unavailable', message: 'Photo AI is unavailable right now', fallback: 'branded-frame' }, 502);
   }
