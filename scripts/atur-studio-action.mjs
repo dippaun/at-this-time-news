@@ -87,6 +87,8 @@ async function resolvePhotoForPost(post, customQuery, customUrl) {
     summary: post.summary || post.story_excerpt || '',
     body: post.story_body || post.summary || '',
     postId: post.id || POST_ID,
+    publishedAt: post.story_published_at || post.published_at || post.created_at,
+    kalavad: true,
   });
   if (generated) return { bytes: generated.bytes, via: generated.via, detail: generated.beat || 'ai-ref', url: generated.url };
   return null;

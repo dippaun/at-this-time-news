@@ -292,6 +292,8 @@ export function countClaude() {
 }
 
 export async function summarize(it: In, lang: 'en' | 'gu', cfg: AiConfig, wsId: number): Promise<Summary> {
+  // Non-Kalavad Gujarat stories stay extractive: Claude writes Kalavad, Gemini prepaid credits are not spent on the general portal.
+  if (!(it as any).tag) return scrubSource(extractive(it, lang), it.publisher);
   for (const p of chain(cfg.provider)) {
     if (p === 'extractive') break;
     if (!provStatus(p).available) continue;
@@ -306,7 +308,7 @@ export async function summarize(it: In, lang: 'en' | 'gu', cfg: AiConfig, wsId: 
       const msg = String(e?.message || e).slice(0, 200);
       kvSet(`${p}_last_error`, msg);
       // Back off: 429 -> server retryDelay (min 60s); auth/billing/model errors -> 15 min
-      const ms = e?.status === 429 ? Math.max(60e3, e.retryAfterMs || 0) : [400, 401, 403, 404].includes(e?.status) ? 15 * 60e3 : e?.status === 503 ? 60e3 : 0;
+      const ms = e?.status === 429 ? Math.max(60e3, e.retryAfterMs || 0) : [400, 401, 402, 403, 404].includes(e?.status) ? 15 * 60e3 : e?.status === 503 ? 60e3 : 0;
       if (ms) kvSet(`${p}_down_until`, String(Date.now() + ms));
       log(wsId, 'warn', `${p === 'gemini' ? 'Gemini' : 'Claude'} unavailable (${msg})${ms ? ` → backing off ${Math.round(ms / 60e3)} min` : ''}`);
     }

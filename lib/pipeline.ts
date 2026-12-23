@@ -9,7 +9,7 @@ import { renderPostV3, renderReelV3, renderDetailV3, hasRealImage } from './rend
 import { designFor, DEFAULT_DESIGN, type Design } from './design';
 import { loadImageDataUri } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
-import { applyKalavadRefPhoto, generateKalavadRefPhoto, isKalavadItem } from './kalavad-photo';
+import { applyKalavadRefPhoto, automatedPhotoSkipReason, generateKalavadRefPhoto, hasGeneratedAiRef, isKalavadItem, isPrimaryKalavadItem, reuseKalavadPhoto } from './kalavad-photo';
 import { runImageJobs } from './imagefix';
 import { validateStory, applyValidation } from './validator';
 import { refreshRates } from './mandi';
@@ -216,18 +216,26 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   const s = await summarize(it, lang, { provider: ws.settings.aiProvider, geminiModel: ws.settings.geminiModel, claudeModel: ws.settings.model }, wsId);
   const now = Date.now();
   // Kalavad drafts never keep a third-party publisher photo: generate a new reference-grounded Gujarat photo via media-ai.
+  // Automated generation is limited to fresh primary Kalavad stories that do not already have an ai-ref / manual photo.
   let img: { url: string; via: string } | null = null;
   if (isKalavadItem(it)) {
     const existingPost = d.prepare('SELECT id FROM posts WHERE item_id=?').get(itemId) as any;
-    const ref = await generateKalavadRefPhoto({
-      headline: s.headline || it.title, summary: s.summary || it.description || '', body: it.body || it.description || '',
-      postId: existingPost?.id, apply: false,
-    });
-    if (ref) { applyKalavadRefPhoto(it, ref); img = { url: ref.local, via: 'ai-ref' }; log(wsId, 'info', `Reference photo (${ref.beat || 'ai-ref'}) for "${s.headline.slice(0, 50)}"`); }
-    else {
-      d.prepare("UPDATE items SET image_url='', image_src='' WHERE id=?").run(it.id);
-      it.image_url = '';
-      log(wsId, 'warn', `Reference photo unavailable for "${s.headline.slice(0, 50)}"; branded frame will be used`);
+    if (hasGeneratedAiRef(it) && it.image_orig) {
+      const reused = await reuseKalavadPhoto({ url: String(it.image_orig), headline: s.headline || it.title, postId: existingPost?.id }).catch(() => null);
+      if (reused) { applyKalavadRefPhoto(it, reused); img = { url: reused.local, via: 'ai-ref' }; }
+    }
+    if (!img) {
+      const skip = isPrimaryKalavadItem(it) ? automatedPhotoSkipReason(it) : 'not a primary Kalavad story';
+      const ref = skip ? null : await generateKalavadRefPhoto({
+        headline: s.headline || it.title, summary: s.summary || it.description || '', body: it.body || it.description || '',
+        postId: existingPost?.id, apply: false, publishedAt: it.published_at, kalavad: true, item: it,
+      });
+      if (ref) { applyKalavadRefPhoto(it, ref); img = { url: ref.local, via: 'ai-ref' }; log(wsId, 'info', `Reference photo (${ref.beat || 'ai-ref'}) for "${s.headline.slice(0, 50)}"`); }
+      else if (!hasGeneratedAiRef(it)) {
+        d.prepare("UPDATE items SET image_url='', image_src='' WHERE id=?").run(it.id);
+        it.image_url = '';
+        log(wsId, 'warn', `Reference photo unavailable for "${s.headline.slice(0, 50)}"${skip ? ` (${skip})` : ''}; branded frame will be used`);
+      }
     }
   } else {
     img = await ensureItemImage(it, s.imagePrompt || fallbackScene(it.focus, s.category, `${s.headline} ${it.title}`), !!s.imagePrompt);
@@ -331,11 +339,12 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
         log(wsId, 'error', `Failed to build post for "${p.title.slice(0, 60)}": ${e.message}`);
       }
     }
-    // Gradually upgrade older fallback (extractive) posts with the AI provider: small batch per run
+    // Older extractive backfill is off by default (AI_BACKFILL_PER_RUN=0) so Gemini is not spent re-summarising non-Kalavad posts.
     let upgraded = 0;
-    if (aiStatus({ provider: ws!.settings.aiProvider }).active !== 'extractive') {
-      const old = d.prepare("SELECT id, item_id, lang FROM posts WHERE ws_id=? AND summarizer='extractive' AND status != 'rejected' ORDER BY CASE focus WHEN 'agri' THEN 0 WHEN 'industry' THEN 1 ELSE 2 END, created_at DESC LIMIT ?")
-        .all(wsId, Number(process.env.AI_BACKFILL_PER_RUN || 3)) as any[];
+    const backfillCap = Number(process.env.AI_BACKFILL_PER_RUN || 0);
+    if (backfillCap > 0 && aiStatus({ provider: ws!.settings.aiProvider }).active !== 'extractive') {
+      const old = d.prepare("SELECT p.id, p.item_id, p.lang FROM posts p JOIN items i ON i.id=p.item_id WHERE p.ws_id=? AND p.summarizer='extractive' AND p.status != 'rejected' AND i.tag='kalavad' AND i.kprimary=1 ORDER BY p.created_at DESC LIMIT ?")
+        .all(wsId, backfillCap) as any[];
       for (const o of old) {
         try {
           const r = await createPostForItem(wsId, o.item_id, o.lang === 'en' ? 'en' : 'gu');

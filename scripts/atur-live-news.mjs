@@ -264,7 +264,7 @@ async function main() {
       : `${place} વિસ્તારમાંથી તાજા સમાચાર: ${it.title}.`;
 
     // New original photo from the private Gujarat reference bank. Never copy the article / publisher image.
-    const resolved = DRY_RUN ? null : await generateKalavadRefPhoto({ headline: it.title, summary, body: it.excerpt || summary });
+    const resolved = DRY_RUN ? null : await generateKalavadRefPhoto({ headline: it.title, summary, body: it.excerpt || summary, publishedAt: it.publishedMs, kalavad: true });
 
     const slug = `live-${Date.now()}-${i + 1}`;
     const photoUrl = resolved?.url || null;

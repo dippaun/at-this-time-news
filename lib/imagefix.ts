@@ -15,8 +15,8 @@ import { db, kvGet, kvSet, log, getWorkspace, DATA_DIR } from './db';
 import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, writeJpeg, imageUsable, isYtThumb } from './media';
 import { fetchWithTimeout, sha, resolveGoogleNews } from './fetcher';
 import { readArticle } from './article';
-import { generateImage, batchPrompts, isGenericPrompt, cleanContext } from './imagegen';
-import { applyKalavadRefPhoto, generateKalavadRefPhoto } from './kalavad-photo';
+import { generateImage, isGenericPrompt, cleanContext } from './imagegen';
+import { applyKalavadRefPhoto, automatedPhotoSkipReason, generateKalavadRefPhoto, hasGeneratedAiRef, hasManualPhotoOverride, isPrimaryKalavadItem, reuseKalavadPhoto } from './kalavad-photo';
 import { photoGate, gateKindForSrc, gateCounters } from './photogate';
 import { SUBJECTS, storySubjects, commonsRelevance, colourTone, storyIsHistorical, archivalPhoto, imageBasisProblem } from './relevance';
 import { westernStockReject } from './india-photo';
@@ -152,6 +152,7 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
     const basisBad = have && !yt && !isCard && !!imageBasisProblem(it);
     if (basisBad && !gateBad) badRows.push(it);
     const kalavad = it.tag === 'kalavad';
+    const primaryKalavad = isPrimaryKalavadItem(it);
     const publisherKalavad = kalavad && have && ['publisher', 'commons', 'youtube', 'remote'].includes(String(it.image_src || ''));
     if (publisherKalavad) { /* Kalavad drafts never keep a third-party publisher / Commons photo */ }
     else if (have && !generic && !isCard && !yt && !gateBad && !basisBad) { res.ok++; continue; }
@@ -165,9 +166,16 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
       const cm = await commonsPhoto(it, text).catch(() => null);
       if (cm) { setImage(it, cm.url, 'commons', cm.credit); res.fixedFast++; res.ok++; log(wsId, 'info', `Image (commons) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); continue; }
     }
-    if (kalavad && Date.now() < deadline && (!have || publisherKalavad || isCard || yt || retryGate(`imgref:${it.id}`, 6))) {
-      const ref = await generateKalavadRefPhoto({ headline: it.headline || it.title, summary: it.description || '', body: it.body || it.description || '', postId: it.post_id }).catch(() => null);
-      if (ref) { applyKalavadRefPhoto(it, ref); res.ai++; res.ok++; log(wsId, 'info', `Reference photo (${ref.beat || 'ai-ref'}) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); continue; }
+    if (kalavad && Date.now() < deadline) {
+      if ((hasGeneratedAiRef(it) || hasManualPhotoOverride(it)) && !have && it.image_orig) {
+        const reused = await reuseKalavadPhoto({ url: String(it.image_orig), headline: it.headline || it.title, postId: it.post_id }).catch(() => null);
+        if (reused) { applyKalavadRefPhoto(it, reused); if (hasManualPhotoOverride(it)) { db().prepare("UPDATE items SET image_src=? WHERE id=?").run(String(it.image_src || 'admin'), it.id); } res.ok++; continue; }
+      }
+      const skip = primaryKalavad ? automatedPhotoSkipReason(it) : 'not a primary Kalavad story';
+      if (!skip) {
+        const ref = await generateKalavadRefPhoto({ headline: it.headline || it.title, summary: it.description || '', body: it.body || it.description || '', postId: it.post_id, publishedAt: it.published_at, kalavad: true, item: it }).catch(() => null);
+        if (ref) { applyKalavadRefPhoto(it, ref); res.ai++; res.ok++; log(wsId, 'info', `Reference photo (${ref.beat || 'ai-ref'}) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); continue; }
+      }
       if (publisherKalavad && (await headlineCard(it, wsId).catch(() => false))) { res.cards++; res.ok++; continue; }
     }
     if (!have || generic || isCard || yt || gateBad || basisBad || publisherKalavad) todoAi.push({ it, have, generic, isCard, yt, gateBad, basisBad });
@@ -176,13 +184,18 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
   const rank = (x: any) => (!x.have ? 0 : x.isCard ? 1 : x.yt || x.gateBad || x.basisBad ? 1 : 2); // missing, then headline cards, then generic stock-scene images
   todoAi.sort((a, b) => rank(a) - rank(b));
   // photos rejected for relevance (and cards left after them) skip the 6 h AI cool-down: otherwise the branded card replaced them before AI was retried
-  const batch = todoAi.filter((x) => !x.have || x.basisBad || (x.isCard && /^commons:/i.test(String(x.it.image_prompt || ''))) || retryGate(`imgai:${x.it.id}`, 6)).slice(0, aiCap);
+  const batch = todoAi.filter((x) => {
+    if (x.it.tag === 'kalavad') return !automatedPhotoSkipReason(x.it);
+    return !x.have || x.basisBad || (x.isCard && /^commons:/i.test(String(x.it.image_prompt || ''))) || retryGate(`imgai:${x.it.id}`, 6);
+  }).slice(0, aiCap);
   if (batch.length && Date.now() < deadline) {
-    const prompts = await batchPrompts(batch.map(({ it }) => ({ id: it.id, title: noEmoji(it.headline || it.title), focus: it.focus, category: it.category, text: cleanContext(it.body || it.description).slice(0, 500) }))).catch(() => ({} as Record<number, string>));
+    // Non-Kalavad image prompts stay extractive / category scenes: Gemini text is reserved for Kalavad.
+    const prompts = {} as Record<number, string>;
     for (const { it, have } of batch) {
       if (Date.now() > deadline) break;
       if (it.tag === 'kalavad') {
-        const ref = await generateKalavadRefPhoto({ headline: it.headline || it.title, summary: it.description || '', body: it.body || it.description || '', postId: it.post_id }).catch(() => null);
+        if (automatedPhotoSkipReason(it)) continue;
+        const ref = await generateKalavadRefPhoto({ headline: it.headline || it.title, summary: it.description || '', body: it.body || it.description || '', postId: it.post_id, publishedAt: it.published_at, kalavad: isPrimaryKalavadItem(it), item: it }).catch(() => null);
         if (ref) { applyKalavadRefPhoto(it, ref); res.ai++; if (!have) res.ok++; log(wsId, 'info', `Reference photo (${ref.beat || 'ai-ref'}) for "${noEmoji(it.headline || it.title).slice(0, 50)}"`); }
         continue;
       }

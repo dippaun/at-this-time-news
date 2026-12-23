@@ -237,9 +237,10 @@ const mediaApplied = (flags: string) => { try { return JSON.parse(flags || '{}')
 export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) => number; postWithItem: (id: number) => any }) {
   if (!remoteEnabled()) return null;
   const d = db();
-  const posts = d.prepare('SELECT p.*, i.tag, i.place, i.kplace FROM posts p JOIN items i ON i.id=p.item_id WHERE p.ws_id=? ORDER BY p.id DESC LIMIT 600').all(wsId) as any[];
+  // Kalavad Admin only: never push general Gujarat / non-Kalavad portal posts (they were landing in public.posts with Kalavad frame paths).
+  const posts = d.prepare("SELECT p.*, i.tag, i.place, i.kplace FROM posts p JOIN items i ON i.id=p.item_id WHERE p.ws_id=? AND i.tag='kalavad' AND i.kprimary=1 ORDER BY p.id DESC LIMIT 600").all(wsId) as any[];
   const itemIds = new Set(posts.map((p) => p.item_id));
-  const items = d.prepare("SELECT * FROM items WHERE ws_id=? AND ((tag='kalavad' AND kprimary=1) OR id IN (SELECT item_id FROM posts WHERE ws_id=?)) ORDER BY id DESC LIMIT 900").all(wsId, wsId) as any[];
+  const items = d.prepare("SELECT * FROM items WHERE ws_id=? AND tag='kalavad' AND kprimary=1 ORDER BY id DESC LIMIT 900").all(wsId) as any[];
   for (const p of posts) if (!items.some((i) => i.id === p.item_id)) itemIds.delete(p.item_id);
   const stories = items.map((i) => ({
     id: i.id, title: i.title, excerpt: String(i.description || i.body || '').slice(0, 700), body: String((i.body && i.body.length > String(i.description || '').length ? i.body : i.description) || '').slice(0, 6000), link: i.link, publisher: i.publisher,
