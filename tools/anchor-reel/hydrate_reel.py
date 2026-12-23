@@ -204,6 +204,48 @@ def _post_for_story(posts, story_id, post_ids):
     return wanted[0] if wanted else None
 
 
+def _table_cols(c, table):
+    return {r[1] for r in c.execute(f'pragma table_info({table})')}
+
+
+def _park_link_hash(c, item_id):
+    parked = 'hydrate-park-' + hashlib.sha1(f'{item_id}:{time.time_ns()}'.encode()).hexdigest()
+    c.execute('update items set link_hash=? where id=?', (parked, item_id))
+
+
+def _repoint_item_refs(c, old_id, sid):
+    """Keep posts (and mandi rows) attached after a stale items.id is replaced."""
+    c.execute('update posts set item_id=? where item_id=?', (sid, old_id))
+    if 'item_id' in _table_cols(c, 'mandi_rates'):
+        c.execute('update mandi_rates set item_id=? where item_id=?', (sid, old_id))
+
+
+def _release_link_hash(c, sid, ws, link_hash):
+    """If another items row already owns (ws_id, link_hash), free that unique key.
+
+    Live Kalavad / admin-request stories use Supabase ids that often differ from the
+    scout/pipeline id already stored for the same URL. INSERT then hits
+    UNIQUE(ws_id, link_hash). Park the stale hash first so sid can take it; the
+    caller merges dependents onto sid and drops the stale row afterwards.
+    """
+    owner = c.execute('select id from items where ws_id=? and link_hash=?', (ws, link_hash)).fetchone()
+    if not owner:
+        return None
+    old_id = int(owner[0])
+    if old_id == int(sid):
+        return None
+    _park_link_hash(c, old_id)
+    print('hydrate: stale item', old_id, 'shares link_hash with', sid)
+    return old_id
+
+
+def _drop_stale_item(c, old_id, sid):
+    if not old_id or int(old_id) == int(sid):
+        return
+    _repoint_item_refs(c, old_id, sid)
+    c.execute('delete from items where id=?', (old_id,))
+
+
 def upsert_bundle(bundle, db=None, download_images=True):
     """Upsert bundle stories/posts/mandi into SQLite. Returns resolved story ids."""
     db = db_path(db)
@@ -277,27 +319,52 @@ def upsert_bundle(bundle, db=None, download_images=True):
         tag = 'kalavad' if kalavad or (s.get('tag') or '') in ('kalavad', 'કાલાવડ') else (s.get('tag') or '')
         place = s.get('place') or (p or {}).get('location') or ''
 
+        stale_id = _release_link_hash(c, sid, ws, link_hash)
         existing = c.execute('select id, image_url from items where id=?', (sid,)).fetchone()
         if existing:
             c.execute(
-                '''update items set title=?, link=?, description=?, publisher=?, image_url=coalesce(nullif(?, ''), image_url),
+                '''update items set title=?, link=?, link_hash=?, title_hash=?, description=?, publisher=?, image_url=coalesce(nullif(?, ''), image_url),
                    published_at=?, category=?, focus=?, image_orig=coalesce(nullif(?, ''), image_orig), image_src=?,
                    tag=?, via=?, kscore=?, kprimary=?, place=?, kplace=?, body=?, media=? where id=?''',
-                (title, link, excerpt, s.get('publisher') or '', image_url, published, s.get('category') or (p or {}).get('category'),
+                (title, link, link_hash, title_hash, excerpt, s.get('publisher') or '', image_url, published, s.get('category') or (p or {}).get('category'),
                  s.get('focus') or (p or {}).get('focus'), image_orig, s.get('via') or 'supabase', tag, s.get('via') or 'supabase',
                  int(s.get('kscore') or 0), kalavad, place, place, body, media, sid),
             )
         else:
-            c.execute(
-                '''insert into items (id, ws_id, link_hash, title_hash, title, link, description, publisher, image_url, lang,
-                   published_at, fetched_at, category, focus, processed, image_orig, image_src, tag, via, kscore, kprimary,
-                   place, kplace, body, media)
-                   values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                (sid, ws, link_hash, title_hash, title, link, excerpt, s.get('publisher') or '', image_url, 'gu',
-                 published, now, s.get('category') or (p or {}).get('category') or '', s.get('focus') or (p or {}).get('focus') or '',
-                 1, image_orig, s.get('via') or 'supabase', tag, s.get('via') or 'supabase', int(s.get('kscore') or 0),
-                 kalavad, place, place, body, media),
-            )
+            try:
+                c.execute(
+                    '''insert into items (id, ws_id, link_hash, title_hash, title, link, description, publisher, image_url, lang,
+                       published_at, fetched_at, category, focus, processed, image_orig, image_src, tag, via, kscore, kprimary,
+                       place, kplace, body, media)
+                       values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                    (sid, ws, link_hash, title_hash, title, link, excerpt, s.get('publisher') or '', image_url, 'gu',
+                     published, now, s.get('category') or (p or {}).get('category') or '', s.get('focus') or (p or {}).get('focus') or '',
+                     1, image_orig, s.get('via') or 'supabase', tag, s.get('via') or 'supabase', int(s.get('kscore') or 0),
+                     kalavad, place, place, body, media),
+                )
+            except sqlite3.IntegrityError:
+                stale_id = stale_id or _release_link_hash(c, sid, ws, link_hash)
+                if c.execute('select 1 from items where id=?', (sid,)).fetchone():
+                    c.execute(
+                        '''update items set title=?, link=?, link_hash=?, title_hash=?, description=?, publisher=?, image_url=coalesce(nullif(?, ''), image_url),
+                           published_at=?, category=?, focus=?, image_orig=coalesce(nullif(?, ''), image_orig), image_src=?,
+                           tag=?, via=?, kscore=?, kprimary=?, place=?, kplace=?, body=?, media=? where id=?''',
+                        (title, link, link_hash, title_hash, excerpt, s.get('publisher') or '', image_url, published, s.get('category') or (p or {}).get('category'),
+                         s.get('focus') or (p or {}).get('focus'), image_orig, s.get('via') or 'supabase', tag, s.get('via') or 'supabase',
+                         int(s.get('kscore') or 0), kalavad, place, place, body, media, sid),
+                    )
+                else:
+                    c.execute(
+                        '''insert into items (id, ws_id, link_hash, title_hash, title, link, description, publisher, image_url, lang,
+                           published_at, fetched_at, category, focus, processed, image_orig, image_src, tag, via, kscore, kprimary,
+                           place, kplace, body, media)
+                           values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                        (sid, ws, link_hash, title_hash, title, link, excerpt, s.get('publisher') or '', image_url, 'gu',
+                         published, now, s.get('category') or (p or {}).get('category') or '', s.get('focus') or (p or {}).get('focus') or '',
+                         1, image_orig, s.get('via') or 'supabase', tag, s.get('via') or 'supabase', int(s.get('kscore') or 0),
+                         kalavad, place, place, body, media),
+                    )
+        _drop_stale_item(c, stale_id, sid)
 
         if p:
             pid = int(p['id'])
@@ -307,22 +374,30 @@ def upsert_bundle(bundle, db=None, download_images=True):
             hashtags = _json_text(p.get('hashtags'))
             status = p.get('status') or 'draft'
             row = c.execute('select id from posts where id=?', (pid,)).fetchone()
+            post_vals = (sid, headline, summary, p.get('caption') or '', keywords, hashtags, p.get('category') or '',
+                         p.get('focus') or '', p.get('score'), p.get('lang') or 'gu', p.get('template') or '', status, now, pid)
             if row:
                 c.execute(
                     '''update posts set item_id=?, headline=?, summary=?, caption=?, keywords=?, hashtags=?, category=?,
                        focus=?, score=?, lang=?, template=?, status=?, updated_at=? where id=?''',
-                    (sid, headline, summary, p.get('caption') or '', keywords, hashtags, p.get('category') or '',
-                     p.get('focus') or '', p.get('score'), p.get('lang') or 'gu', p.get('template') or '', status, now, pid),
+                    post_vals,
                 )
             else:
-                c.execute(
-                    '''insert into posts (id, ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus,
-                       score, lang, template, status, summarizer, rev, created_at, updated_at)
-                       values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                    (pid, ws, sid, headline, summary, p.get('caption') or '', keywords, hashtags, p.get('category') or '',
-                     p.get('focus') or '', p.get('score'), p.get('lang') or 'gu', p.get('template') or '', status,
-                     'hydrate', 1, now, now),
-                )
+                try:
+                    c.execute(
+                        '''insert into posts (id, ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus,
+                           score, lang, template, status, summarizer, rev, created_at, updated_at)
+                           values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                        (pid, ws, sid, headline, summary, p.get('caption') or '', keywords, hashtags, p.get('category') or '',
+                         p.get('focus') or '', p.get('score'), p.get('lang') or 'gu', p.get('template') or '', status,
+                         'hydrate', 1, now, now),
+                    )
+                except sqlite3.IntegrityError:
+                    c.execute(
+                        '''update posts set item_id=?, headline=?, summary=?, caption=?, keywords=?, hashtags=?, category=?,
+                           focus=?, score=?, lang=?, template=?, status=?, updated_at=? where id=?''',
+                        post_vals,
+                    )
         resolved.append(sid)
 
     for m in bundle.get('mandi_rates') or []:

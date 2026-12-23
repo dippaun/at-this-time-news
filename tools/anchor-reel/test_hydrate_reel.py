@@ -134,5 +134,130 @@ class HydrateReelTest(unittest.TestCase):
         self.assertTrue(facts['summary'])
 
 
+def _collision_schema(db):
+    c = sqlite3.connect(db)
+    c.executescript('''
+      CREATE TABLE workspaces (id INTEGER PRIMARY KEY);
+      INSERT INTO workspaces (id) VALUES (1);
+      CREATE TABLE items (
+        id INTEGER PRIMARY KEY, ws_id INTEGER NOT NULL, link_hash TEXT, title_hash TEXT,
+        title TEXT, link TEXT, description TEXT, publisher TEXT, image_url TEXT, lang TEXT,
+        published_at INTEGER, fetched_at INTEGER, category TEXT, focus TEXT, processed INTEGER DEFAULT 0,
+        UNIQUE(ws_id, link_hash)
+      );
+      CREATE TABLE posts (
+        id INTEGER PRIMARY KEY, ws_id INTEGER NOT NULL, item_id INTEGER REFERENCES items(id) ON DELETE CASCADE,
+        headline TEXT, summary TEXT, caption TEXT, keywords TEXT, hashtags TEXT, category TEXT, focus TEXT,
+        score REAL, lang TEXT, template TEXT, status TEXT, summarizer TEXT, rev INTEGER, created_at INTEGER, updated_at INTEGER
+      );
+      CREATE TABLE mandi_rates (
+        id INTEGER PRIMARY KEY, ws_id INTEGER NOT NULL, yard TEXT, date TEXT, commodity TEXT,
+        min_price REAL, max_price REAL, modal_price REAL, unit TEXT, item_id INTEGER, sample INTEGER DEFAULT 0,
+        created_at INTEGER, source TEXT DEFAULT '', arrival TEXT DEFAULT ''
+      );
+    ''')
+    c.commit()
+    c.close()
+
+
+class HydrateLinkHashCollisionTest(unittest.TestCase):
+    """Scout/pipeline row already owns (ws_id, link_hash) under a different items.id."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='reel-hydrate-hash-')
+        self.db = os.path.join(self.tmp, 'app.db')
+        os.environ['DATA_DIR'] = self.tmp
+        os.makedirs(os.path.join(self.tmp, 'media'), exist_ok=True)
+        _collision_schema(self.db)
+        self.link = 'https://example.test/kalavad/same-story'
+        self.link_hash = __import__('hashlib').sha1(self.link.encode()).hexdigest()
+        self.old_id = 15573
+        self.sid = 5000000099
+        self.old_post = 7142
+        c = sqlite3.connect(self.db)
+        c.execute(
+            '''insert into items (id, ws_id, link_hash, title_hash, title, link, description, publisher, image_url, lang,
+               published_at, fetched_at, category, focus, processed)
+               values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            (self.old_id, 1, self.link_hash, 'oldtitle', 'જૂનું મથાળું', self.link, 'old excerpt', 'scout',
+             'https://example.test/old.jpg', 'gu', 1, 1, 'Local', '', 1),
+        )
+        c.execute(
+            '''insert into posts (id, ws_id, item_id, headline, summary, caption, keywords, hashtags, category, focus,
+               score, lang, template, status, summarizer, rev, created_at, updated_at)
+               values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            (self.old_post, 1, self.old_id, 'જૂનું મથાળું', 'old summary', '', '[]', '[]', 'Local', '',
+             1, 'gu', '', 'draft', 'scout', 1, 1, 1),
+        )
+        c.commit()
+        c.close()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _bundle(self):
+        return {
+            'request': {'story_ids': [self.sid], 'post_ids': [5000002099]},
+            'stories': [{
+                'id': self.sid, 'title': 'કાલાવડમાં નવું લાઈવ મથાળું',
+                'excerpt': 'લાઈવ સારાંશ', 'body': 'લાઈવ બોડી ટેક્સ્ટ',
+                'link': self.link, 'image_url': 'https://example.test/live.jpg',
+                'published_at': '2026-12-23T10:00:00+00:00', 'tag': 'kalavad',
+                'place': 'કાલાવડ', 'kalavad': True, 'kscore': 90, 'category': 'Local', 'via': 'supabase',
+            }],
+            'posts': [{
+                'id': 5000002099, 'story_id': self.sid, 'headline': 'કાલાવડમાં નવું લાઈવ મથાળું',
+                'summary': 'લાઈવ સારાંશ', 'keywords': ['કાલાવડ'], 'category': 'Local', 'status': 'draft',
+            }],
+            'mandi_rates': [],
+        }
+
+    def test_upsert_rekeys_stale_link_hash_onto_supabase_id(self):
+        resolved = hydrate_reel.upsert_bundle(self._bundle(), db=self.db, download_images=False)
+        self.assertEqual(resolved, [self.sid])
+        c = sqlite3.connect(self.db)
+        c.row_factory = sqlite3.Row
+        row = c.execute('select id, title, body, image_url, description, link_hash from items where id=?', (self.sid,)).fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(row['title'], 'કાલાવડમાં નવું લાઈવ મથાળું')
+        self.assertEqual(row['body'], 'લાઈવ બોડી ટેક્સ્ટ')
+        self.assertEqual(row['description'], 'લાઈવ સારાંશ')
+        self.assertEqual(row['image_url'], 'https://example.test/live.jpg')
+        self.assertEqual(row['link_hash'], self.link_hash)
+        hashes = list(c.execute('select id from items where ws_id=1 and link_hash=?', (self.link_hash,)))
+        self.assertEqual([r[0] for r in hashes], [self.sid])
+        self.assertIsNone(c.execute('select 1 from items where id=?', (self.old_id,)).fetchone())
+        moved = c.execute('select item_id from posts where id=?', (self.old_post,)).fetchone()
+        self.assertEqual(moved[0], self.sid)
+        live_post = c.execute('select item_id, headline from posts where id=?', (5000002099,)).fetchone()
+        self.assertEqual(live_post[0], self.sid)
+        self.assertEqual(live_post[1], 'કાલાવડમાં નવું લાઈવ મથાળું')
+        c.close()
+
+    def test_existing_sid_takes_hash_owned_by_other_row(self):
+        c = sqlite3.connect(self.db)
+        other_hash = __import__('hashlib').sha1(b'https://example.test/other').hexdigest()
+        c.execute(
+            '''insert into items (id, ws_id, link_hash, title_hash, title, link, description, publisher, image_url, lang,
+               published_at, fetched_at, category, focus, processed)
+               values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            (self.sid, 1, other_hash, 'sidtitle', 'sid old', 'https://example.test/other', 'sid excerpt', 'supabase',
+             '', 'gu', 1, 1, 'Local', '', 1),
+        )
+        c.commit()
+        c.close()
+        resolved = hydrate_reel.upsert_bundle(self._bundle(), db=self.db, download_images=False)
+        self.assertEqual(resolved, [self.sid])
+        c = sqlite3.connect(self.db)
+        row = c.execute('select title, link_hash, body from items where id=?', (self.sid,)).fetchone()
+        self.assertEqual(row[0], 'કાલાવડમાં નવું લાઈવ મથાળું')
+        self.assertEqual(row[1], self.link_hash)
+        self.assertEqual(row[2], 'લાઈવ બોડી ટેક્સ્ટ')
+        self.assertIsNone(c.execute('select 1 from items where id=?', (self.old_id,)).fetchone())
+        owners = [r[0] for r in c.execute('select id from items where link_hash=?', (self.link_hash,))]
+        self.assertEqual(owners, [self.sid])
+        c.close()
+
+
 if __name__ == '__main__':
     unittest.main()
