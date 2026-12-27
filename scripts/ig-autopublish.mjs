@@ -4,6 +4,9 @@
 // Usage: node scripts/ig-autopublish.mjs [--limit=3]
 
 import { isAutoPublishEnabled, publishBatch } from '../lib/ig-autopublish.mjs';
+import fs from 'node:fs';
+import { callAturBridge } from './atur-bridge-client.mjs';
+import { MAX_NEWS_AGE_HOURS } from '../lib/news-age.mjs';
 
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
@@ -28,23 +31,37 @@ async function supa(pathAndQuery, init = {}) {
 
 async function main() {
   const live = isAutoPublishEnabled();
-  if (!SUPABASE_URL || !SUPABASE_KEY) {
-    console.log(JSON.stringify({ ok: true, live, dryRun: !live, note: 'SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not configured; nothing to publish.' }));
+  const useDirect = Boolean(SUPABASE_URL && SUPABASE_KEY);
+  const bridgeAvailable = String(process.env.ATUR_BRIDGE_WORKER_SECRET || '').trim().length >= 16 || fs.existsSync('/home/box/.atur-bridge-worker.key');
+  if (!useDirect && !bridgeAvailable) {
+    console.log(JSON.stringify({ ok: true, live, dryRun: !live, note: 'Neither SUPABASE_SERVICE_ROLE_KEY nor ATUR_BRIDGE_WORKER_SECRET configured; nothing to publish.' }));
     return;
   }
-  const rows = await supa(
-    `posts?select=id,headline,caption,frame_url,slides,status,ig_media_id,ig_published_at&status=eq.approved&ig_media_id=is.null&ig_published_at=is.null&order=id.asc&limit=${LIMIT}`
-  );
+  // Approved + not yet published, restricted to Kalavad stories within the strict 24h window, active posts, never promo id 7.
+  let rows;
+  if (useDirect) {
+    const since = new Date(Date.now() - MAX_NEWS_AGE_HOURS * 3600 * 1000).toISOString();
+    const until = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    rows = await supa(
+      `posts?select=id,headline,caption,frame_url,slides,status,ig_media_id,ig_published_at,stories!inner(published_at,kalavad)&status=eq.approved&ig_media_id=is.null&ig_published_at=is.null&id=neq.7&active=not.is.false&stories.kalavad=eq.true&stories.published_at=gte.${encodeURIComponent(since)}&stories.published_at=lte.${encodeURIComponent(until)}&order=id.asc&limit=${LIMIT}`
+    );
+  } else {
+    rows = (await callAturBridge({ op: 'list_ig_ready_posts', limit: LIMIT })).posts || [];
+  }
   const batch = await publishBatch(rows || [], {
     maxPerRun: LIMIT,
     onPublished: async ({ postId, ig_media_id, ig_published_at }) => {
-      await supa(`posts?id=eq.${encodeURIComponent(postId)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ ig_media_id, ig_published_at }),
-      });
+      if (useDirect) {
+        await supa(`posts?id=eq.${encodeURIComponent(postId)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ ig_media_id, ig_published_at }),
+        });
+      } else {
+        await callAturBridge({ op: 'mark_ig_published', post_id: postId, ig_media_id, ig_published_at });
+      }
     },
   });
-  console.log(JSON.stringify(batch, null, 2));
+  console.log(JSON.stringify({ source: useDirect ? 'supabase-direct' : 'atur-bridge', ready_post_ids: (rows || []).map((r) => r.id), ...batch }, null, 2));
   if (batch.failed > 0) process.exit(1);
 }
 

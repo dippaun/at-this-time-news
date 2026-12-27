@@ -232,6 +232,51 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
     return json({ ok: true, post_id: postId, rev: nextRev, frame_url, slides });
   }
 
+  // Instagram auto-publisher (worker only, HMAC-signed): approved, not-yet-published Kalavad posts whose story is within the 24h window.
+  // Mirrors scripts/ig-autopublish.mjs filters: status=approved, ig_media_id is null, ig_published_at is null.
+  // Extra safety: Kalavad stories only, story published within last 24h, active posts only, never protected promo id 7.
+  if (op === 'list_ig_ready_posts') {
+    const limit = Math.max(1, Math.min(10, Number(body.limit) || 3));
+    const rows = await sql`
+      select p.id, p.headline, p.caption, p.frame_url, p.slides, p.status, p.ig_media_id, p.ig_published_at,
+             s.published_at as story_published_at
+      from public.posts p
+      join public.stories s on s.id = p.story_id
+      where p.status = 'approved'
+        and p.ig_media_id is null
+        and p.ig_published_at is null
+        and p.id <> 7
+        and coalesce(p.active, true) = true
+        and s.kalavad = true
+        and s.published_at >= now() - interval '24 hours'
+        and s.published_at <= now() + interval '5 minutes'
+      order by p.id asc
+      limit ${limit}`;
+    return json({ ok: true, posts: rows });
+  }
+
+  // Record a successful Instagram publish. Only touches ig_media_id / ig_published_at, and only on an approved,
+  // still-unpublished post (never rewrites copy, never re-marks an already published post).
+  if (op === 'mark_ig_published') {
+    const postId = Number(body.post_id);
+    const mediaId = String(body.ig_media_id || '').trim().slice(0, 64);
+    if (!Number.isInteger(postId) || postId <= 0 || postId === 7) return json({ error: 'invalid post_id' }, 400);
+    if (!/^[0-9]{5,64}$/.test(mediaId)) return json({ error: 'invalid ig_media_id' }, 400);
+    const publishedAt = body.ig_published_at && !Number.isNaN(Date.parse(String(body.ig_published_at)))
+      ? new Date(String(body.ig_published_at)).toISOString()
+      : new Date().toISOString();
+    const rows = await sql`
+      update public.posts
+      set ig_media_id = ${mediaId}, ig_published_at = ${publishedAt}
+      where id = ${postId}
+        and status = 'approved'
+        and ig_media_id is null
+        and ig_published_at is null
+      returning id, ig_media_id, ig_published_at`;
+    if (!rows.length) return json({ ok: false, error: 'post not approved or already marked published', post_id: postId }, 409);
+    return json({ ok: true, post_id: postId, ig_media_id: rows[0].ig_media_id, ig_published_at: rows[0].ig_published_at });
+  }
+
   if (op === 'upsert_reel') {
     const tag = String(body.tag || '').slice(0, 120);
     const url = String(body.url || '').slice(0, 1000);

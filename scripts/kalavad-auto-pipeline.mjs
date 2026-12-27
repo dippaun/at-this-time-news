@@ -301,9 +301,21 @@ async function listRecentStories(limit = 300) {
   return r.stories || [];
 }
 
+// Instagram-eligible posts: approved + not yet published (same filters as scripts/ig-autopublish.mjs), further limited to
+// Kalavad stories published within the strict 24h window, active posts only, never the protected promo id 7.
+const IG_READY_SELECT = 'id,headline,caption,frame_url,slides,status,ig_media_id,ig_published_at,active,stories!inner(published_at,kalavad)';
+
 async function listReadyPostsForIg(limit = 5) {
-  if (!USE_DIRECT_SUPABASE) return [];
-  return (await supaRest(`posts?select=id,headline,caption,frame_url,slides,status,ig_media_id,ig_published_at&status=eq.approved&ig_media_id=is.null&ig_published_at=is.null&order=id.asc&limit=${limit}`)) || [];
+  if (!USE_DIRECT_SUPABASE) {
+    const r = await callAturBridge({ op: 'list_ig_ready_posts', limit });
+    return r.posts || [];
+  }
+  const since = new Date(Date.now() - MAX_NEWS_AGE_HOURS * 3600 * 1000).toISOString();
+  const until = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+  const rows = (await supaRest(
+    `posts?select=${IG_READY_SELECT}&status=eq.approved&ig_media_id=is.null&ig_published_at=is.null&id=neq.7&active=not.is.false&stories.kalavad=eq.true&stories.published_at=gte.${encodeURIComponent(since)}&stories.published_at=lte.${encodeURIComponent(until)}&order=id.asc&limit=${limit}`
+  )) || [];
+  return rows;
 }
 
 async function markPostPublished({ postId, ig_media_id, ig_published_at }) {
@@ -313,7 +325,7 @@ async function markPostPublished({ postId, ig_media_id, ig_published_at }) {
       body: JSON.stringify({ ig_media_id, ig_published_at }),
     });
   } else {
-    await callAturBridge({ op: 'update_post', post_id: postId, patch: { ig_media_id, ig_published_at } });
+    await callAturBridge({ op: 'mark_ig_published', post_id: postId, ig_media_id, ig_published_at });
   }
 }
 
@@ -541,11 +553,23 @@ async function main() {
 
   // 5. Instagram Graph API Auto-Publisher (strictly DRY-RUN unless IG_AUTOPUBLISH_ENABLED === 'true' + credentials)
   if (!SKIP_IG && !DRY_RUN) {
-    const ready = await listReadyPostsForIg(Number(process.env.IG_MAX_POSTS_PER_RUN || 3)).catch(() => []);
-    if (ready.length > 0) {
-      summary.ig_publish = await publishBatch(ready, { onPublished: markPostPublished });
+    const igSource = USE_DIRECT_SUPABASE ? 'supabase-direct' : 'atur-bridge';
+    let ready = [];
+    let listError = null;
+    try {
+      ready = await listReadyPostsForIg(Number(process.env.IG_MAX_POSTS_PER_RUN || 3));
+    } catch (e) {
+      listError = String(e?.message || e).slice(0, 300);
+    }
+    if (listError) {
+      summary.ig_publish = { live: isAutoPublishEnabled(), dryRun: !isAutoPublishEnabled(), source: igSource, attempted: 0, published: 0, skipped: 0, error: listError };
+    } else if (ready.length > 0) {
+      summary.ig_publish = { source: igSource, ready_post_ids: ready.map((p) => p.id), ...(await publishBatch(ready, { onPublished: markPostPublished })) };
     } else {
-      summary.ig_publish = { live: isAutoPublishEnabled(), dryRun: !isAutoPublishEnabled(), attempted: 0, published: 0, skipped: 0 };
+      summary.ig_publish = {
+        live: isAutoPublishEnabled(), dryRun: !isAutoPublishEnabled(), source: igSource, attempted: 0, published: 0, skipped: 0,
+        note: 'No approved, unpublished Kalavad posts within the 24h window were waiting for Instagram.',
+      };
     }
   } else {
     summary.ig_publish = { live: false, dryRun: true, skipped_stage: true };
