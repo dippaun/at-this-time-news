@@ -59,6 +59,7 @@ export async function renderAndUploadPosters({
   slug,
   headline,
   summary,
+  body,
   points,
   chips,
   slide2,
@@ -86,6 +87,7 @@ export async function renderAndUploadPosters({
   const s2 = await renderPosterDetail({
     headline,
     summary,
+    body,
     points,
     chips,
     slide2,
@@ -105,6 +107,7 @@ export async function renderAndUploadPosters({
       slide2_url: `dry-run://posters/atur/${slug}-s2.jpg`,
       bytes1: jpg1.length,
       bytes2: jpg2.length,
+      slide2_points: s2.meta?.slide2Points || [],
     };
   }
 
@@ -114,7 +117,7 @@ export async function renderAndUploadPosters({
       uploadFn('posters', `atur/${slug}-s1.jpg`, jpg1, 'image/jpeg'),
       uploadFn('posters', `atur/${slug}-s2.jpg`, jpg2, 'image/jpeg'),
     ]);
-    return { frame_url: d1, slide2_url: d2, bytes1: jpg1.length, bytes2: jpg2.length };
+    return { frame_url: d1, slide2_url: d2, bytes1: jpg1.length, bytes2: jpg2.length, slide2_points: s2.meta?.slide2Points || [] };
   }
 
   const [u1, u2] = await Promise.all([
@@ -139,6 +142,7 @@ export async function renderAndUploadPosters({
     slide2_url: u2.public_url,
     bytes1: jpg1.length,
     bytes2: jpg2.length,
+    slide2_points: s2.meta?.slide2Points || [],
   };
 }
 

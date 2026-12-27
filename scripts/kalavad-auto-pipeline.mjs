@@ -465,6 +465,7 @@ async function main() {
       slide2Url: posters.slide2_url,
       slide1Bytes: posters.bytes1,
       slide2Bytes: posters.bytes2,
+      slide2Points: posters.slide2_points,
       renderFailed: !(posters.frame_url && posters.slide2_url),
       dryRun: DRY_RUN,
     }, process.env, startedAt);

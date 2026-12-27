@@ -391,3 +391,52 @@ test('Auto-approve: NEVER approves no-content queue, rejected, stale, unsourced,
   road.decision = { isNews: true, sourceName: 'Gujarat Samachar' };
   assert.equal(decideAutoApproveStatus(road, ON, APPROVE_NOW).status, 'draft');
 });
+
+test('Auto-approve: Slide 2 back side must carry full substantive content (no stub / empty back side)', () => {
+  const base = goodStory();
+  const stub = { ...base, slide2Points: ['કાલાવડમાં સમાચાર...'] };
+  const empty = { ...base, slide2Points: [] };
+  const one = { ...base, slide2Points: ['કાલાવડ તાલુકાના સતીયા ગામે જમીનના જૂના વિવાદમાં બે પરિવારો વચ્ચે મારામારી થઈ હતી.'] };
+  for (const [name, c] of Object.entries({ stub, empty, one })) {
+    const r = decideAutoApproveStatus(withDecision(c), ON, APPROVE_NOW);
+    assert.equal(r.status, 'draft', name + ' must stay draft: ' + JSON.stringify(r.reasons));
+  }
+  const full = decideAutoApproveStatus(withDecision(base), ON, APPROVE_NOW);
+  assert.equal(full.status, 'approved', JSON.stringify(full.reasons));
+});
+
+test('Slide 2 copy: full article body becomes complete bullets (no "..." stubs, nothing dropped)', async () => {
+  const { resolveSlide2, slide2ContentCheck } = await import('../lib/slide2.mjs');
+  const headline = 'કાલાવડમાં જાહેરમાં તીનપત્તીનો જુગાર રમતા બે શખ્સો ઝડપાયા, રૂ.900 રોકડ કબજે';
+  const body = [
+    'જામનગર: કાલાવડ તાલુકાના મીઠી વીરડી ગામે ફોરેસ્ટ કચેરી પાસે જાહેરમાં ગંજીપત્તાના પાનાં વડે તીનપત્તીનો જુગાર રમી રહેલા બે શખ્સોને કાલાવડ ટાઉન પોલીસે ઝડપી લીધા છે. પોલીસ દ્વારા બંને શખ્સો પાસેથી તથા જુગારના સ્થળેથી કુલ રૂ.900ની રોકડ અને ગંજીપત્તાનાં 52 પાનાં કબજે કરવામાં આવ્યાં છે.',
+    'દરોડા દરમિયાન જુગાર રમતા રાજુભાઈ રવજીભાઈ વાઘેલા (ઉ.વ.27) અને સુનીલભાઈ ગાંડુભાઈ વાઘેલા (ઉ.વ.25), બંને રહે. મીઠી વીરડી, ભલાવડ, તા. કાલાવડને ઝડપી લેવામાં આવ્યા હતા. પોલીસને રાજુભાઈ પાસેથી રૂ.350, સુનીલભાઈ પાસેથી રૂ.400 અને જુગારના સ્થળેથી રૂ.150 મળી કુલ રૂ.900ની રોકડ મળી આવી હતી.',
+    'પોલીસે બંને શખ્સો વિરુદ્ધ જુગારધારા કલમ 12 મુજબ ગુનો નોંધી આગળની તપાસ હાથ ધરી છે.',
+  ].join('\n');
+  const r = resolveSlide2({ headline, summary: body.slice(0, 200), body, source: 'Gujarat Samachar' });
+  const joined = r.points.join(' ');
+  assert.ok(r.points.length >= 3 && r.points.length <= 5, JSON.stringify(r.points));
+  assert.ok(!/\.\.\./.test(joined), 'no ellipsis stubs');
+  assert.ok(joined.includes('આગળની તપાસ હાથ ધરી છે'), 'last sentence kept');
+  assert.ok(joined.includes('ગંજીપત્તાનાં 52 પાનાં કબજે કરવામાં આવ્યાં છે'), 'truncated summary sentence restored from body');
+  assert.ok(joined.includes('રૂ.350, સુનીલભાઈ'), 'amount list not split');
+  assert.equal(slide2ContentCheck(r.points).ok, true);
+});
+
+test('Slide layout: shared ATM layout auto-fits Gujarati headline/bullets without clipping containers', async () => {
+  const { atmDetailTree, atmPostTree } = await import('../lib/atm-layout.mjs');
+  const headline = 'કાલાવડમાં જાહેરમાં તીનપત્તીનો જુગાર રમતા બે શખ્સો ઝડપાયા, રૂ.900 રોકડ કબજે';
+  const points = JSON.parse('["કાલાવડ તાલુકાના મીઠી વીરડી ગામે ફોરેસ્ટ કચેરી પાસે જાહેરમાં તીનપત્તીનો જુગાર રમતા બે શખ્સોને કાલાવડ ટાઉન પોલીસે ઝડપી લીધા છે.","પોલીસે બંને શખ્સો પાસેથી તથા જુગારના સ્થળેથી કુલ રૂ.900ની રોકડ અને ગંજીપત્તાનાં 52 પાનાં કબજે કર્યા છે.","ઝડપાયેલા બંને આરોપીઓ રહે. મીઠી વીરડી, ભલાવડ, તા. કાલાવડના છે; પોલીસે પંચો સાથે સ્થળ પર દરોડો પાડ્યો હતો.","પોલીસે બંને શખ્સો વિરુદ્ધ જુગારધારા કલમ 12 મુજબ ગુનો નોંધી આગળની તપાસ હાથ ધરી છે."]');
+  const flat = [];
+  const walk = (n) => { if (!n || typeof n !== 'object') return; if (Array.isArray(n)) return n.forEach(walk); if (n.props) { flat.push(n.props); walk(n.props.children); } };
+  walk(atmDetailTree({ headline, points, band: 'x', bandH: 270, location: 'કાલાવડ' }));
+  const head = flat.find((p) => p.children === headline);
+  assert.ok(head, 'headline node');
+  assert.equal(head.style.lineClamp, undefined, 'headline not line-clamped');
+  assert.equal(head.style.flexShrink, 0, 'headline never shrunk by flexbox');
+  assert.ok(head.style.lineHeight >= 1.4, 'generous Gujarati line-height');
+  assert.ok(head.style.paddingBottom >= 4, 'bottom pad for matras');
+  walk(atmPostTree({ headline, band: 'x', bandH: 270, location: 'કાલાવડ' }));
+  const h1 = flat.filter((p) => p.children === headline);
+  assert.ok(h1.every((p) => p.style.lineClamp === undefined && p.style.lineHeight >= 1.4));
+});
