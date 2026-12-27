@@ -23,6 +23,8 @@ import { syncAds, adBandDataUri, AD_BAND } from './ads';
 import { richCaption, backfillRichCaptions } from './caption';
 import { sanitizeHeadline, sanitizePosterText, stripNewsBoilerplate } from './gujarati-text';
 import { MAX_NEWS_AGE_HOURS, MAX_NEWS_AGE_MS, isFreshNews, skipReason } from './news-age';
+import { evaluateNewsCandidate } from './news-engine';
+import { inspectPhotoCandidate } from './real-photo';
 /** v2 templates show the ad band through the sponsor strip slot (same 1080x170 band as v3). */
 const withAd = (st: WorkspaceSettings, ad: string | null): WorkspaceSettings => (ad ? { ...st, sponsorUrl: ad, sponsorH: AD_BAND.post.h } : st);
 
@@ -91,7 +93,7 @@ async function layoutPhotos(fl: any, p: any): Promise<{ photos?: FrameData['phot
   return { photos, photoCount: count };
 }
 
-export async function frameDataForPost(p: any): Promise<FrameData & { points?: string[]; body?: string[]; slide2?: unknown }> {
+export async function frameDataForPost(p: any): Promise<FrameData & { points?: string[]; body?: string[]; slide2?: unknown; publisher?: string }> {
   const fl = JSON.parse(p.flags || '{}');
   const kh = fl.kh === p.headline && fl.hook ? { kicker: fl.kicker || '', hook: fl.hook } : {}; // AI kicker/hook only while the headline is unedited
   return {
@@ -106,6 +108,7 @@ export async function frameDataForPost(p: any): Promise<FrameData & { points?: s
     points: Array.isArray(fl.cap?.points) ? fl.cap.points.map((x: any) => noEmoji(String(x))).filter(Boolean) : [],
     body: Array.isArray(fl.cap?.body) ? fl.cap.body.map((x: any) => noEmoji(String(x))).filter(Boolean) : [],
     slide2: fl.slide2 || null,
+    publisher: p.publisher || '',
   };
 }
 /** Official rates for an agri post only when it is about a yard we really have rates for (carousel slide 3). */
@@ -203,11 +206,11 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
     const art = await enrichItem(it);
     if (art.text.length > (it.description || '').length) it.description = art.text.slice(0, 3500);
   }
-  if (!it.description || (!isKalavadItem(it) && !it.image_url)) {
+  if (!it.description || !it.image_url) {
     const e = await enrichFromPage(it.link);
-    if (!isKalavadItem(it) && e.image && !it.image_url) it.image_url = e.image;
+    if (e.image && !it.image_url) it.image_url = e.image;
     if (e.description && !it.description) it.description = e.description;
-    d.prepare('UPDATE items SET image_url=?, description=? WHERE id=?').run(isKalavadItem(it) ? (it.image_url || '') : (it.image_url || ''), it.description || '', it.id);
+    d.prepare('UPDATE items SET image_url=?, description=? WHERE id=?').run(it.image_url || '', it.description || '', it.id);
   }
   it.title = sanitizeHeadline(it.title) || it.title;
   it.description = sanitizePosterText(it.description || '', { collapse: false });
@@ -215,18 +218,38 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   const lang = langOverride || ws.settings.language;
   const s = await summarize(it, lang, { provider: ws.settings.aiProvider, geminiModel: ws.settings.geminiModel, claudeModel: ws.settings.model }, wsId);
   const now = Date.now();
-  // Kalavad drafts never keep a third-party publisher photo: generate a new reference-grounded Gujarat photo via media-ai.
-  // Automated generation is limited to fresh primary Kalavad stories that do not already have an ai-ref / manual photo.
+  // Real-photo-first rule (Dec 27, 2026):
+  // 1. Run deterministic News Decision Engine before any AI image generation.
+  // 2. If the article has a clean, non-watermarked real photo, use it directly (zero AI cost).
+  // 3. Fall back to the Gujarat reference-grounded AI photo generator ONLY when no usable real photo exists or it is watermarked.
   let img: { url: string; via: string } | null = null;
   if (isKalavadItem(it)) {
     const existingPost = d.prepare('SELECT id, status, flags FROM posts WHERE item_id=?').get(itemId) as any;
-    if (hasGeneratedAiRef(it) && it.image_orig) {
+    const engineDecision = evaluateNewsCandidate({
+      title: it.title,
+      headline: s.headline,
+      summary: s.summary,
+      body: it.body || it.description || '',
+      publisher: it.publisher || '',
+      link: it.link || '',
+      publishedAt: it.published_at,
+    });
+    if (it.image_url && !hasGeneratedAiRef(it)) {
+      const realCheck = inspectPhotoCandidate({ url: String(it.image_url) });
+      if (realCheck.usable && (await loadImageDataUri(it.image_url))) {
+        img = { url: String(it.image_url), via: 'publisher-real' };
+        log(wsId, 'info', `Using clean real article photo for "${s.headline.slice(0, 50)}" (zero AI)`);
+      }
+    }
+    if (!img && hasGeneratedAiRef(it) && it.image_orig) {
       const reused = await reuseKalavadPhoto({ url: String(it.image_orig), headline: s.headline || it.title, postId: existingPost?.id }).catch(() => null);
       if (reused) { applyKalavadRefPhoto(it, reused); img = { url: reused.local, via: 'ai-ref' }; }
     }
     if (!img) {
-      // Skip Gemini for stories already in / about to enter the "no basic news content" queue. Editors remake photos from Admin.
-      let skip = isPrimaryKalavadItem(it) ? automatedPhotoSkipReason(it) : 'not a primary Kalavad story';
+      // Skip Gemini for stories rejected by the News Decision Engine or in the "no basic news content" queue.
+      let skip = !engineDecision.isNews
+        ? `no basic news content (engine: ${engineDecision.hardFailReason || `score=${engineDecision.score}`})`
+        : (isPrimaryKalavadItem(it) ? automatedPhotoSkipReason(it) : 'not a primary Kalavad story');
       if (!skip && existingPost && isNoContentPost(existingPost.status, existingPost.flags)) skip = 'no basic news content queue';
       if (!skip && textFailsBasicNews(
         { ...it, description: it.description },

@@ -1,0 +1,2207 @@
+{
+  "version": "1.0.0",
+  "generated_at": "2026-12-27",
+  "sources": [
+    "gujarat-news-bank/gujarati_headline_patterns.json",
+    "gujarat-news-bank/photo_reference_index.json",
+    "config/keywords.json",
+    "supabase/public.posts (historical rejected vs draft/approved analysis)"
+  ],
+  "threshold": 55,
+  "headline_length": {
+    "median": 60,
+    "p10": 32,
+    "p90": 87,
+    "mean": 61.1
+  },
+  "kalavad_aliases": [
+    "કાલાવડ",
+    "કાલાવાડ",
+    "કાલાવડમાં",
+    "કાલાવડના",
+    "કાલાવડની",
+    "કાલાવડનો",
+    "kalavad",
+    "kalawad",
+    "कालावड"
+  ],
+  "villages": [
+    {
+      "en": "Anandpar",
+      "gu": "આણંદપર"
+    },
+    {
+      "en": "Arala",
+      "gu": "અરલા"
+    },
+    {
+      "en": "Balambhadi",
+      "gu": "બાલંભડી"
+    },
+    {
+      "en": "Bamangam",
+      "gu": "બામણગામ"
+    },
+    {
+      "en": "Banga",
+      "gu": "બાંગા"
+    },
+    {
+      "en": "Bava Khakhariya",
+      "gu": "બાવા ખાખરિયા"
+    },
+    {
+      "en": "Bediya",
+      "gu": "બેડિયા"
+    },
+    {
+      "en": "Beraja",
+      "gu": "બેરાજા"
+    },
+    {
+      "en": "Bhagat Khijadiya",
+      "gu": "ભગત ખીજડિયા"
+    },
+    {
+      "en": "Bhangda",
+      "gu": "ભાંગડા"
+    },
+    {
+      "en": "Bhayu Khakhariya",
+      "gu": "ભાયુ ખાખરિયા"
+    },
+    {
+      "en": "Bhimanugam",
+      "gu": "ભીમાનુગામ"
+    },
+    {
+      "en": "Chhatar",
+      "gu": "છતર"
+    },
+    {
+      "en": "Chela Bedi",
+      "gu": "ચેલા બેડી"
+    },
+    {
+      "en": "Dangarvada",
+      "gu": "ડાંગરવાડા"
+    },
+    {
+      "en": "Dhundhoraji",
+      "gu": "ધુંધોરાજી"
+    },
+    {
+      "en": "Dudhala",
+      "gu": "દુધાળા"
+    },
+    {
+      "en": "Dungrani Devaliya",
+      "gu": "ડુંગરાણી દેવળિયા"
+    },
+    {
+      "en": "Fagas",
+      "gu": "ફગાસ"
+    },
+    {
+      "en": "Galpadar",
+      "gu": "ગાલપાદર"
+    },
+    {
+      "en": "Golaniya",
+      "gu": "ગોલાણિયા"
+    },
+    {
+      "en": "Hansthal",
+      "gu": "હંસથલ"
+    },
+    {
+      "en": "Haripar",
+      "gu": "હરીપર"
+    },
+    {
+      "en": "Jalansar",
+      "gu": "જલણસર"
+    },
+    {
+      "en": "Jamvali",
+      "gu": "જામવાળી"
+    },
+    {
+      "en": "Jashapar",
+      "gu": "જશાપર"
+    },
+    {
+      "en": "Jivapar",
+      "gu": "જીવાપર"
+    },
+    {
+      "en": "Juvanpar",
+      "gu": "જુવાનપર"
+    },
+    {
+      "en": "Kalmeghada",
+      "gu": "કાલમેઘડા"
+    },
+    {
+      "en": "Khad Dhoraji",
+      "gu": "ખડ ધોરાજી"
+    },
+    {
+      "en": "Khan Kotda",
+      "gu": "ખાન કોટડા"
+    },
+    {
+      "en": "Khandhera",
+      "gu": "ખંઢેરા"
+    },
+    {
+      "en": "Kharedi",
+      "gu": "ખરેડી"
+    },
+    {
+      "en": "Khimani Sanosara",
+      "gu": "ખીમાણી સણોસરા"
+    },
+    {
+      "en": "Kotha Bhadukiya",
+      "gu": "કોઠા ભાડુકિયા"
+    },
+    {
+      "en": "Laloi",
+      "gu": "લાલોઈ"
+    },
+    {
+      "en": "Machhalivad",
+      "gu": "મચ્છલીવડ"
+    },
+    {
+      "en": "Machharda",
+      "gu": "મચ્છરડા"
+    },
+    {
+      "en": "Makaji Meghpar",
+      "gu": "મકાજી મેઘપર"
+    },
+    {
+      "en": "Makha Karod",
+      "gu": "મખા કરોડ"
+    },
+    {
+      "en": "Makrani Sanosara",
+      "gu": "મકરાણી સણોસરા"
+    },
+    {
+      "en": "Mevasa",
+      "gu": "મેવાસા"
+    },
+    {
+      "en": "Moridad",
+      "gu": "મોરીદડ"
+    },
+    {
+      "en": "Morvadi",
+      "gu": "મોરવાડી"
+    },
+    {
+      "en": "Mota Bhadukiya",
+      "gu": "મોટા ભાડુકિયા"
+    },
+    {
+      "en": "Mota Panchdevda",
+      "gu": "મોટા પાંચદેવડા"
+    },
+    {
+      "en": "Mota Vadala",
+      "gu": "મોટા વડાળા"
+    },
+    {
+      "en": "Moti Bhagedi",
+      "gu": "મોટી ભગેડી"
+    },
+    {
+      "en": "Moti Matli",
+      "gu": "મોટી માટલી"
+    },
+    {
+      "en": "Moti Nagajar",
+      "gu": "મોટી નાગાજર"
+    },
+    {
+      "en": "Moti Vavdi",
+      "gu": "મોટી વાવડી"
+    },
+    {
+      "en": "Mulila",
+      "gu": "મુળીલા"
+    },
+    {
+      "en": "Nagpur",
+      "gu": "નાગપુર"
+    },
+    {
+      "en": "Nana Badanpar",
+      "gu": "નાના બાડાનપર"
+    },
+    {
+      "en": "Nana Panchdevda",
+      "gu": "નાના પાંચદેવડા"
+    },
+    {
+      "en": "Nana Vadala",
+      "gu": "નાના વડાળા"
+    },
+    {
+      "en": "Nani Bhagedi",
+      "gu": "નાની ભગેડી"
+    },
+    {
+      "en": "Nani Bhalsan",
+      "gu": "નાની ભલસાણ"
+    },
+    {
+      "en": "Nani Nagajar",
+      "gu": "નાની નાગાજર"
+    },
+    {
+      "en": "Nani Vavdi",
+      "gu": "નાની વાવડી"
+    },
+    {
+      "en": "Napaniya Khijadiya",
+      "gu": "નપાણિયા ખીજડિયા"
+    },
+    {
+      "en": "Navagam",
+      "gu": "નવાગામ"
+    },
+    {
+      "en": "Navania Khakhariya",
+      "gu": "નવાનિયા ખાખરિયા"
+    },
+    {
+      "en": "Nikava",
+      "gu": "નિકાવા"
+    },
+    {
+      "en": "Pata Meghpar",
+      "gu": "પાટા મેઘપર"
+    },
+    {
+      "en": "Pithadiya",
+      "gu": "પીઠડિયા"
+    },
+    {
+      "en": "Prabhuji Pipaliya",
+      "gu": "પ્રભુજી પીપળિયા"
+    },
+    {
+      "en": "Rajda",
+      "gu": "રાજડા"
+    },
+    {
+      "en": "Rajsthali",
+      "gu": "રાજસ્થળી"
+    },
+    {
+      "en": "Rampar",
+      "gu": "રામપર"
+    },
+    {
+      "en": "Mota Vadala",
+      "gu": "મોટાવડાળા"
+    },
+    {
+      "en": "Mota Vadala",
+      "gu": "મોટા વડાલા"
+    },
+    {
+      "en": "Satiya",
+      "gu": "સતીયા"
+    },
+    {
+      "en": "Satiya",
+      "gu": "સતિયા"
+    },
+    {
+      "en": "Shitala",
+      "gu": "શીતળા"
+    },
+    {
+      "en": "Shitala",
+      "gu": "શીતલા"
+    },
+    {
+      "en": "Jasapar",
+      "gu": "જસાપર"
+    },
+    {
+      "en": "Sanosara",
+      "gu": "સણોસરા"
+    },
+    {
+      "en": "Nana Vadala",
+      "gu": "નાનાવડાળા"
+    },
+    {
+      "en": "Pipar",
+      "gu": "પીપર"
+    },
+    {
+      "en": "Rinu",
+      "gu": "રીણું"
+    },
+    {
+      "en": "Haripar",
+      "gu": "હરિપર"
+    },
+    {
+      "en": "Sarvaniya",
+      "gu": "સરવાણીયા"
+    },
+    {
+      "en": "Deri",
+      "gu": "ડેરી"
+    }
+  ],
+  "other_places": [
+    "જામજોધપુર",
+    "લાલપુર",
+    "ધ્રોલ",
+    "જોડિયા",
+    "ખંભાળિયા",
+    "દ્વારકા",
+    "ભાણવડ",
+    "કલ્યાણપુર",
+    "વેરાડ",
+    "રાજકોટ",
+    "ગોંડલ",
+    "જેતપુર",
+    "મોરબી",
+    "પોરબંદર",
+    "અમરેલી",
+    "જુનાગઢ",
+    "ઉપલેટા",
+    "લોધિકા",
+    "પડધરી",
+    "બોટાદ",
+    "સુરેન્દ્રનગર",
+    "કચ્છ",
+    "અમદાવાદ",
+    "સુરત",
+    "વડોદરા",
+    "ગાંધીનગર",
+    "ધોરાજી",
+    "પાટણ",
+    "મુળી",
+    "jamjodhpur",
+    "lalpur",
+    "dhrol",
+    "jodiya",
+    "khambhalia",
+    "dwarka",
+    "bhanvad",
+    "kalyanpur",
+    "verad",
+    "rajkot",
+    "gondal",
+    "jetpur",
+    "morbi",
+    "porbandar",
+    "amreli",
+    "junagadh",
+    "upleta",
+    "lodhika",
+    "paddhari",
+    "botad",
+    "surendranagar",
+    "kutch",
+    "ahmedabad",
+    "surat",
+    "vadodara",
+    "gandhinagar",
+    "dhoraji",
+    "patan"
+  ],
+  "unverified_publishers": [
+    "instagram",
+    "facebook",
+    "fb",
+    "twitter",
+    "x",
+    "youtube",
+    "whatsapp",
+    "telegram",
+    "threads",
+    "snapchat",
+    "tiktok",
+    "pinterest",
+    "reddit",
+    "unknown",
+    "anonymous",
+    "user",
+    "reel",
+    "reels",
+    "google",
+    "google news",
+    "local-radar",
+    "social"
+  ],
+  "trusted_news_publishers": [
+    "divya bhaskar",
+    "gujarat samachar",
+    "sandesh",
+    "akila news",
+    "akila",
+    "gstv",
+    "tv9 gujarati",
+    "abp asmita",
+    "vtv gujarati",
+    "zee 24 kalak",
+    "zee24kalak",
+    "news18 gujarati",
+    "khabar gujarat",
+    "my samachar",
+    "abtak media",
+    "rakhewal daily",
+    "gujarat post",
+    "chitralekha",
+    "phulchhab",
+    "nobat",
+    "jamnagar",
+    "gujarat mitra",
+    "kutchmitra",
+    "saurashtra samachar",
+    "aajkaal",
+    "times of india",
+    "indian express",
+    "the indian express",
+    "ani news",
+    "pti",
+    "news on air",
+    "imd",
+    "gujarat police",
+    "dd news gujarati",
+    "gujarat first",
+    "mantavya news",
+    "gujarat tak",
+    "iamgujarat",
+    "vibes of india",
+    "deshgujarat",
+    "connect gujarat",
+    "bajar bhav",
+    "apmc"
+  ],
+  "top_gujarati_keywords": [
+    "ભારત",
+    "સામે",
+    "કોરોના",
+    "થશે",
+    "મોત",
+    "હવે",
+    "ગુજરાતમાં",
+    "જોઈ",
+    "હોય",
+    "ચોખ્ખે",
+    "પોલીસ",
+    "સરકાર",
+    "પ્રથમ",
+    "કેન્દ્ર",
+    "પાણી",
+    "વધારો",
+    "પાસે",
+    "જશે",
+    "શરૂ",
+    "દીધો",
+    "બાદ",
+    "ગામે",
+    "વચ્ચે",
+    "કરતા",
+    "ફરિયાદ",
+    "મોટો",
+    "બંધ",
+    "માત્ર",
+    "અમદાવાદમાં",
+    "વિજય",
+    "ખેડૂતો",
+    "અલગ",
+    "વર્ષ",
+    "જપ્ત",
+    "વર્ષના",
+    "વીડિયો",
+    "નથી",
+    "લાખ",
+    "યુવક",
+    "કારણે",
+    "બાબતે",
+    "લોકોની",
+    "ટીમ",
+    "નવા",
+    "કહી",
+    "ચિંતા",
+    "ઝડપાયો",
+    "જીવ",
+    "આટલા",
+    "સૌથી",
+    "તમે",
+    "ઉજવણી",
+    "બેઠક",
+    "માર્ચ",
+    "મહિલા",
+    "સંપત્તિ",
+    "પશુ",
+    "ધ્યાન",
+    "બચાવવા",
+    "સંક્રમણ",
+    "મહિનાથી",
+    "રસી",
+    "દીધું",
+    "વધારી",
+    "કરોડોની",
+    "રોડ",
+    "મુકી",
+    "બેકાબૂ",
+    "લાગશે",
+    "પ્રોપર્ટી",
+    "રૂપિયાનો",
+    "લેવાના",
+    "માગ",
+    "સપાટો",
+    "એલાન",
+    "જોખમમાં",
+    "મોતના",
+    "પક્ષી",
+    "આંખો",
+    "બોલિંગ",
+    "અમદાવાદની",
+    "પીવાનું",
+    "સંબંધ",
+    "લડી",
+    "ફ્રાન્સમાં",
+    "બાળકની",
+    "મોંઘુ",
+    "ડિસેમ્બરના",
+    "ફાટી",
+    "ખફા",
+    "ઉપર",
+    "જાદુ",
+    "બંધનું",
+    "મૂડમાં",
+    "કેસ",
+    "જસ્ટિન",
+    "બોલાવ્યો",
+    "માલ્યાની",
+    "ટિપ્પણીથી",
+    "બચ્ચાને",
+    "કેનેડાને",
+    "મહામારીનું",
+    "આંકડાએ",
+    "ટ્રૂડોની",
+    "ઘઘલાવતા",
+    "રાખ્યું",
+    "થતા",
+    "ડખો",
+    "અહીંયા",
+    "હેકર્સો",
+    "ખાબક્યાં",
+    "મામલે",
+    "દિવાળી",
+    "મળેલી",
+    "ઇન્સ્ટાગ્રામ",
+    "સહિત",
+    "શારિરીક",
+    "મોડલે",
+    "માણ્યા",
+    "ચોરી"
+  ],
+  "top_saurashtra_keywords": [
+    "સામે",
+    "મોત",
+    "ભારત",
+    "વચ્ચે",
+    "બાદ",
+    "પોલીસ",
+    "લાખ",
+    "ગામે",
+    "દિવાળી",
+    "મહિલા",
+    "નવા",
+    "રોડ",
+    "નથી",
+    "વર્ષ",
+    "પાસે",
+    "હવે",
+    "ટકા",
+    "પાંચ",
+    "હુમલો",
+    "સૌથી",
+    "શરૂ",
+    "થશે",
+    "બંધ",
+    "ઉપર",
+    "સહિત",
+    "ચાર",
+    "નજીક",
+    "કરતા",
+    "પ્રથમ",
+    "ફરિયાદ",
+    "ભારતીય",
+    "નવી",
+    "વર્લ્ડ",
+    "ગુજરાતમાં",
+    "વધારો",
+    "ચોરી",
+    "આપી",
+    "પાક",
+    "ગુજરાત",
+    "ઝડપાયો",
+    "કરોડ",
+    "દિવસ",
+    "ટીમ",
+    "શખ્સ",
+    "ઘટાડો",
+    "સરકારી",
+    "જાહેર",
+    "કરોડની",
+    "કેસમાં",
+    "ઉજવણી",
+    "કારણે",
+    "વર્ષની",
+    "ઝડપાયા",
+    "અમેરિકા",
+    "દારૂ",
+    "વાત",
+    "છતાં",
+    "હજાર",
+    "ભાવ",
+    "જિલ્લામાં"
+  ],
+  "top_kalavad_context_keywords": [
+    "વરસાદ",
+    "કાલાવડ",
+    "ઇંચ",
+    "ભારે",
+    "ગામે",
+    "જામનગર",
+    "હતો",
+    "ગુજરાતમાં",
+    "ઈંચ",
+    "તાલુકામાં",
+    "સૌરાષ્ટ્ર",
+    "તાલુકાના",
+    "દક્ષિણ",
+    "મોટા",
+    "કાલાવડમાં",
+    "રાજકોટ",
+    "પોલીસે",
+    "કલાકમાં",
+    "રાજ્યમાં",
+    "મળી",
+    "મોત",
+    "તપાસ",
+    "રમતા",
+    "રાજ્યના",
+    "છેલ્લા",
+    "બાદ",
+    "સૌરાષ્ટ્રમાં",
+    "કાલાવડના",
+    "હાથ",
+    "થયું",
+    "જામનગરના",
+    "ગુજરાત",
+    "કારણે",
+    "સૌથી",
+    "પડી",
+    "પોલીસ",
+    "ગાંધીનગર",
+    "ભાગોમાં",
+    "પાણી",
+    "ફરી",
+    "જિલ્લાના",
+    "બીજી",
+    "જુદા",
+    "નોંધાયો",
+    "અનેક",
+    "ધરી",
+    "વચ્ચે",
+    "ભાવનગર",
+    "વરસ્યો",
+    "વિસ્તારોમાં",
+    "અમદાવાદ",
+    "શરૂ",
+    "કરીને",
+    "પગલે",
+    "મોરબી",
+    "સક્રિય",
+    "જોર",
+    "સ્થિતિ",
+    "કચ્છ",
+    "જારી"
+  ],
+  "local_vocabulary": {
+    "places": [
+      {
+        "term": "કાલાવડ",
+        "headline_count": 38,
+        "article_count": 90
+      },
+      {
+        "term": "કાલાવાડ",
+        "headline_count": 2,
+        "article_count": 26
+      },
+      {
+        "term": "જામનગર",
+        "headline_count": 516,
+        "article_count": 2929
+      },
+      {
+        "term": "સૌરાષ્ટ્ર",
+        "headline_count": 512,
+        "article_count": 1877
+      },
+      {
+        "term": "રાજકોટ",
+        "headline_count": 1029,
+        "article_count": 5491
+      },
+      {
+        "term": "ગોંડલ",
+        "headline_count": 176,
+        "article_count": 468
+      },
+      {
+        "term": "ધ્રોલ",
+        "headline_count": 20,
+        "article_count": 63
+      },
+      {
+        "term": "જામજોધપુર",
+        "headline_count": 49,
+        "article_count": 105
+      },
+      {
+        "term": "લાલપુર",
+        "headline_count": 39,
+        "article_count": 104
+      },
+      {
+        "term": "જોડિયા",
+        "headline_count": 15,
+        "article_count": 47
+      },
+      {
+        "term": "ભાણવડ",
+        "headline_count": 18,
+        "article_count": 53
+      },
+      {
+        "term": "હલાર",
+        "headline_count": 0,
+        "article_count": 0
+      },
+      {
+        "term": "પંથક",
+        "headline_count": 467,
+        "article_count": 1455
+      },
+      {
+        "term": "તાલુકો",
+        "headline_count": 48,
+        "article_count": 150
+      },
+      {
+        "term": "તાલુકાના",
+        "headline_count": 874,
+        "article_count": 6365
+      },
+      {
+        "term": "ગામ",
+        "headline_count": 6140,
+        "article_count": 26389
+      },
+      {
+        "term": "ગ્રામજનો",
+        "headline_count": 179,
+        "article_count": 1378
+      },
+      {
+        "term": "સીમ",
+        "headline_count": 734,
+        "article_count": 2903
+      },
+      {
+        "term": "વાડી",
+        "headline_count": 789,
+        "article_count": 3189
+      },
+      {
+        "term": "નેસ",
+        "headline_count": 294,
+        "article_count": 2910
+      }
+    ],
+    "agriculture_mandi": [
+      {
+        "term": "ખેડૂત",
+        "headline_count": 3155,
+        "article_count": 9177
+      },
+      {
+        "term": "ખેતી",
+        "headline_count": 394,
+        "article_count": 2977
+      },
+      {
+        "term": "પાક",
+        "headline_count": 2018,
+        "article_count": 6905
+      },
+      {
+        "term": "કપાસ",
+        "headline_count": 216,
+        "article_count": 674
+      },
+      {
+        "term": "મગફળી",
+        "headline_count": 459,
+        "article_count": 882
+      },
+      {
+        "term": "જીરું",
+        "headline_count": 2,
+        "article_count": 28
+      },
+      {
+        "term": "તલ",
+        "headline_count": 650,
+        "article_count": 3549
+      },
+      {
+        "term": "ઘઉં",
+        "headline_count": 80,
+        "article_count": 283
+      },
+      {
+        "term": "ડુંગળી",
+        "headline_count": 86,
+        "article_count": 180
+      },
+      {
+        "term": "ધાણા",
+        "headline_count": 16,
+        "article_count": 60
+      },
+      {
+        "term": "ચણા",
+        "headline_count": 26,
+        "article_count": 171
+      },
+      {
+        "term": "એરંડા",
+        "headline_count": 36,
+        "article_count": 126
+      },
+      {
+        "term": "બાજરી",
+        "headline_count": 24,
+        "article_count": 671
+      },
+      {
+        "term": "માર્કેટિંગ યાર્ડ",
+        "headline_count": 46,
+        "article_count": 145
+      },
+      {
+        "term": "માર્કેટ યાર્ડ",
+        "headline_count": 53,
+        "article_count": 192
+      },
+      {
+        "term": "એપીએમસી",
+        "headline_count": 56,
+        "article_count": 203
+      },
+      {
+        "term": "ટેકાના ભાવ",
+        "headline_count": 233,
+        "article_count": 482
+      },
+      {
+        "term": "આવક",
+        "headline_count": 624,
+        "article_count": 2957
+      },
+      {
+        "term": "વાવણી",
+        "headline_count": 55,
+        "article_count": 244
+      },
+      {
+        "term": "લણણી",
+        "headline_count": 3,
+        "article_count": 38
+      },
+      {
+        "term": "પશુપાલક",
+        "headline_count": 39,
+        "article_count": 234
+      },
+      {
+        "term": "પશુધન",
+        "headline_count": 7,
+        "article_count": 69
+      },
+      {
+        "term": "દૂધ",
+        "headline_count": 245,
+        "article_count": 2204
+      },
+      {
+        "term": "ગાય",
+        "headline_count": 427,
+        "article_count": 2604
+      },
+      {
+        "term": "ભેંસ",
+        "headline_count": 81,
+        "article_count": 247
+      },
+      {
+        "term": "ઘેટા",
+        "headline_count": 22,
+        "article_count": 66
+      },
+      {
+        "term": "ખરવા-મોવાસા",
+        "headline_count": 0,
+        "article_count": 0
+      },
+      {
+        "term": "રસીકરણ",
+        "headline_count": 52,
+        "article_count": 483
+      },
+      {
+        "term": "ખાતર",
+        "headline_count": 200,
+        "article_count": 2224
+      },
+      {
+        "term": "બિયારણ",
+        "headline_count": 48,
+        "article_count": 172
+      },
+      {
+        "term": "વીમો",
+        "headline_count": 15,
+        "article_count": 97
+      },
+      {
+        "term": "પાક નુકસાન",
+        "headline_count": 65,
+        "article_count": 88
+      },
+      {
+        "term": "સહાય",
+        "headline_count": 584,
+        "article_count": 2304
+      }
+    ],
+    "water_monsoon": [
+      {
+        "term": "વરસાદ",
+        "headline_count": 2299,
+        "article_count": 4992
+      },
+      {
+        "term": "મેઘમહેર",
+        "headline_count": 25,
+        "article_count": 80
+      },
+      {
+        "term": "ચોમાસું",
+        "headline_count": 19,
+        "article_count": 136
+      },
+      {
+        "term": "ડેમ",
+        "headline_count": 550,
+        "article_count": 2702
+      },
+      {
+        "term": "ચેકડેમ",
+        "headline_count": 14,
+        "article_count": 135
+      },
+      {
+        "term": "નદી",
+        "headline_count": 504,
+        "article_count": 2411
+      },
+      {
+        "term": "ધોરાવડી",
+        "headline_count": 0,
+        "article_count": 0
+      },
+      {
+        "term": "સિંચાઈ",
+        "headline_count": 66,
+        "article_count": 402
+      },
+      {
+        "term": "કેનાલ",
+        "headline_count": 314,
+        "article_count": 604
+      },
+      {
+        "term": "પાણી",
+        "headline_count": 3547,
+        "article_count": 10442
+      },
+      {
+        "term": "તળાવ",
+        "headline_count": 464,
+        "article_count": 1461
+      },
+      {
+        "term": "કૂવો",
+        "headline_count": 4,
+        "article_count": 16
+      },
+      {
+        "term": "બોર",
+        "headline_count": 976,
+        "article_count": 6124
+      },
+      {
+        "term": "ઓવરફ્લો",
+        "headline_count": 25,
+        "article_count": 94
+      },
+      {
+        "term": "ઇંચ",
+        "headline_count": 170,
+        "article_count": 533
+      },
+      {
+        "term": "વાવાઝોડું",
+        "headline_count": 87,
+        "article_count": 198
+      }
+    ],
+    "civic_admin": [
+      {
+        "term": "ગ્રામ પંચાયત",
+        "headline_count": 419,
+        "article_count": 981
+      },
+      {
+        "term": "તાલુકા પંચાયત",
+        "headline_count": 143,
+        "article_count": 878
+      },
+      {
+        "term": "જિલ્લા પંચાયત",
+        "headline_count": 101,
+        "article_count": 799
+      },
+      {
+        "term": "સરપંચ",
+        "headline_count": 255,
+        "article_count": 2530
+      },
+      {
+        "term": "તલાટી",
+        "headline_count": 126,
+        "article_count": 489
+      },
+      {
+        "term": "મામલતદાર",
+        "headline_count": 638,
+        "article_count": 1064
+      },
+      {
+        "term": "કલેક્ટર",
+        "headline_count": 200,
+        "article_count": 1119
+      },
+      {
+        "term": "ધારાસભ્ય",
+        "headline_count": 418,
+        "article_count": 2722
+      },
+      {
+        "term": "સાંસદ",
+        "headline_count": 191,
+        "article_count": 2463
+      },
+      {
+        "term": "પ્રાંત અધિકારી",
+        "headline_count": 30,
+        "article_count": 377
+      },
+      {
+        "term": "રજૂઆત",
+        "headline_count": 414,
+        "article_count": 3514
+      },
+      {
+        "term": "આવેદનપત્ર",
+        "headline_count": 133,
+        "article_count": 615
+      },
+      {
+        "term": "વિરોધ",
+        "headline_count": 842,
+        "article_count": 6191
+      },
+      {
+        "term": "સુશાસન સપ્તાહ",
+        "headline_count": 0,
+        "article_count": 0
+      },
+      {
+        "term": "જનસુનાવણી",
+        "headline_count": 0,
+        "article_count": 0
+      },
+      {
+        "term": "ગ્રામસભા",
+        "headline_count": 51,
+        "article_count": 82
+      },
+      {
+        "term": "વિકાસ કામ",
+        "headline_count": 53,
+        "article_count": 234
+      },
+      {
+        "term": "રસ્તો",
+        "headline_count": 183,
+        "article_count": 1281
+      },
+      {
+        "term": "વીજળી",
+        "headline_count": 127,
+        "article_count": 976
+      },
+      {
+        "term": "પીવાનું પાણી",
+        "headline_count": 1463,
+        "article_count": 1610
+      }
+    ],
+    "police_accident": [
+      {
+        "term": "પોલીસ",
+        "headline_count": 4374,
+        "article_count": 30797
+      },
+      {
+        "term": "ફરિયાદ",
+        "headline_count": 2154,
+        "article_count": 8510
+      },
+      {
+        "term": "ગુનો નોંધાયો",
+        "headline_count": 104,
+        "article_count": 515
+      },
+      {
+        "term": "ઝડપાયો",
+        "headline_count": 1611,
+        "article_count": 648
+      },
+      {
+        "term": "ધરપકડ",
+        "headline_count": 930,
+        "article_count": 4502
+      },
+      {
+        "term": "આરોપી",
+        "headline_count": 1802,
+        "article_count": 10413
+      },
+      {
+        "term": "અકસ્માત",
+        "headline_count": 1475,
+        "article_count": 4874
+      },
+      {
+        "term": "ટક્કર",
+        "headline_count": 420,
+        "article_count": 1007
+      },
+      {
+        "term": "ઇજાગ્રસ્ત",
+        "headline_count": 65,
+        "article_count": 1065
+      },
+      {
+        "term": "સારવાર",
+        "headline_count": 368,
+        "article_count": 7066
+      },
+      {
+        "term": "મોત",
+        "headline_count": 6627,
+        "article_count": 13298
+      },
+      {
+        "term": "ઘટના",
+        "headline_count": 1209,
+        "article_count": 12622
+      }
+    ],
+    "temple_culture": [
+      {
+        "term": "મંદિર",
+        "headline_count": 1694,
+        "article_count": 4654
+      },
+      {
+        "term": "ખોડલધામ",
+        "headline_count": 10,
+        "article_count": 44
+      },
+      {
+        "term": "મહોત્સવ",
+        "headline_count": 517,
+        "article_count": 986
+      },
+      {
+        "term": "દશાબ્દિ",
+        "headline_count": 0,
+        "article_count": 0
+      },
+      {
+        "term": "પાટોત્સવ",
+        "headline_count": 82,
+        "article_count": 109
+      },
+      {
+        "term": "અન્નકૂટ",
+        "headline_count": 81,
+        "article_count": 141
+      },
+      {
+        "term": "ઉજવણી",
+        "headline_count": 1667,
+        "article_count": 3349
+      },
+      {
+        "term": "મહાપ્રસાદ",
+        "headline_count": 7,
+        "article_count": 227
+      },
+      {
+        "term": "ભક્તો",
+        "headline_count": 180,
+        "article_count": 1149
+      },
+      {
+        "term": "આમંત્રણ",
+        "headline_count": 70,
+        "article_count": 435
+      },
+      {
+        "term": "સ્નેહમિલન",
+        "headline_count": 177,
+        "article_count": 221
+      },
+      {
+        "term": "મેળો",
+        "headline_count": 150,
+        "article_count": 255
+      },
+      {
+        "term": "ડાયરો",
+        "headline_count": 861,
+        "article_count": 57
+      },
+      {
+        "term": "લોકસાહિત્ય",
+        "headline_count": 1,
+        "article_count": 38
+      }
+    ],
+    "education_health": [
+      {
+        "term": "શાળા",
+        "headline_count": 1665,
+        "article_count": 5799
+      },
+      {
+        "term": "પ્રાથમિક શાળા",
+        "headline_count": 218,
+        "article_count": 869
+      },
+      {
+        "term": "વિદ્યાર્થીઓ",
+        "headline_count": 946,
+        "article_count": 4749
+      },
+      {
+        "term": "શિક્ષક",
+        "headline_count": 1650,
+        "article_count": 3235
+      },
+      {
+        "term": "આરોગ્ય કેન્દ્ર",
+        "headline_count": 56,
+        "article_count": 359
+      },
+      {
+        "term": "પ્રાથમિક આરોગ્ય કેન્દ્ર",
+        "headline_count": 12,
+        "article_count": 136
+      },
+      {
+        "term": "સામુહિક આરોગ્ય કેન્દ્ર",
+        "headline_count": 5,
+        "article_count": 66
+      },
+      {
+        "term": "કેમ્પ",
+        "headline_count": 729,
+        "article_count": 1743
+      },
+      {
+        "term": "નિદાન",
+        "headline_count": 127,
+        "article_count": 359
+      },
+      {
+        "term": "રસીકરણ",
+        "headline_count": 52,
+        "article_count": 483
+      }
+    ]
+  },
+  "beats": {
+    "agriculture_farmer": {
+      "label": "Agriculture / Farmer / Fields",
+      "category": "ખેતી",
+      "keywords": [
+        "ખેડૂત",
+        "ખેડૂતો",
+        "ખેતી",
+        "પાક",
+        "વાવેતર",
+        "સિંચાઈ",
+        "ખાતર",
+        "બિયારણ",
+        "કૃષિ",
+        "ખેતર",
+        "વાડી",
+        "વાવણી",
+        "લણણી",
+        "ટ્રેક્ટર",
+        "ખેતમજૂર",
+        "પાક નુકસાન",
+        "કમોસમી",
+        "માવઠું",
+        "વીમો",
+        "farmer",
+        "farmers",
+        "farm",
+        "farming",
+        "agriculture",
+        "agricultural",
+        "crop",
+        "crops",
+        "harvest",
+        "sowing",
+        "tractor",
+        "field",
+        "farmland",
+        "crop damage",
+        "crop insurance",
+        "fertilizer",
+        "seeds"
+      ]
+    },
+    "cotton": {
+      "label": "Cotton crop",
+      "category": "ખેતી",
+      "keywords": [
+        "કપાસ",
+        "કપાસના",
+        "જીનીંગ",
+        "કપાસિયા",
+        "રૂ",
+        "cotton",
+        "kapas"
+      ]
+    },
+    "groundnut": {
+      "label": "Groundnut / Oilseed crop",
+      "category": "ખેતી",
+      "keywords": [
+        "મગફળી",
+        "મગફળીના",
+        "ટેકાના ભાવ",
+        "ખરીદી",
+        "શીંગ",
+        "તલ",
+        "એરંડા",
+        "તેલીબિયાં",
+        "દિવેલા",
+        "groundnut",
+        "peanut",
+        "peanuts",
+        "sesame",
+        "castor",
+        "oilseed"
+      ]
+    },
+    "mandi_market": {
+      "label": "Mandi / Market yard / Vegetable market",
+      "category": "બજાર ભાવ",
+      "keywords": [
+        "યાર્ડ",
+        "માર્કેટિંગ યાર્ડ",
+        "એપીએમસી",
+        "બજાર ભાવ",
+        "હરાજી",
+        "મણ",
+        "જીરું",
+        "ધાણા",
+        "ઘઉં",
+        "ડુંગળી",
+        "લસણ",
+        "માર્કેટ યાર્ડ",
+        "બજાર",
+        "શાકભાજી",
+        "ભાવ",
+        "ટેકાના ભાવ",
+        "આવક",
+        "વેપારી",
+        "mandi",
+        "market yard",
+        "apmc",
+        "market",
+        "vegetable market",
+        "auction",
+        "traders",
+        "price",
+        "prices"
+      ]
+    },
+    "livestock_dairy": {
+      "label": "Livestock / Dairy / Animal husbandry / Veterinary",
+      "category": "ખેતી",
+      "keywords": [
+        "પશુપાલન",
+        "ગૌશાળા",
+        "દૂધ",
+        "ડેરી",
+        "પશુ",
+        "ગાય",
+        "પશુઓ",
+        "પશુપાલક",
+        "ભેંસ",
+        "ઘેટા",
+        "બકરા",
+        "માલધારી",
+        "પશુ ચિકિત્સા",
+        "રસીકરણ",
+        "ખરવા",
+        "મોવાસા",
+        "ઢોર",
+        "livestock",
+        "cattle",
+        "cow",
+        "cows",
+        "buffalo",
+        "sheep",
+        "goat",
+        "goats",
+        "dairy",
+        "milk",
+        "animal husbandry",
+        "veterinary",
+        "vaccination",
+        "maldhari"
+      ]
+    },
+    "rain_monsoon": {
+      "label": "Rain / Monsoon",
+      "category": "હવામાન",
+      "keywords": [
+        "વરસાદ",
+        "મેઘરાજા",
+        "ઇંચ",
+        "ધોધમાર",
+        "ચોમાસું",
+        "માવઠું",
+        "વરસાદી",
+        "મેઘમહેર",
+        "ચોમાસુ",
+        "ઝાપટાં",
+        "કમોસમી વરસાદ",
+        "ગાજવીજ",
+        "rain",
+        "rainfall",
+        "monsoon",
+        "showers",
+        "rainy",
+        "downpour"
+      ]
+    },
+    "flood_waterlogging": {
+      "label": "Flood / Waterlogging",
+      "category": "હવામાન",
+      "keywords": [
+        "પૂર",
+        "પાણી ભરાયા",
+        "જળબંબાકાર",
+        "તણાયા",
+        "પૂરની",
+        "ભરાયેલા પાણી",
+        "રેલ",
+        "જળબોળ",
+        "flood",
+        "floods",
+        "flooding",
+        "waterlogging",
+        "waterlogged",
+        "inundated"
+      ]
+    },
+    "dam_river_water": {
+      "label": "Dam / River / Lake / Water supply / Irrigation",
+      "category": "પાણી",
+      "keywords": [
+        "ડેમ",
+        "નદી",
+        "ચેકડેમ",
+        "તળાવ",
+        "પાણી",
+        "કેનાલ",
+        "જળાશય",
+        "ઓવરફ્લો",
+        "નહેર",
+        "પીવાનું પાણી",
+        "પાણી પુરવઠો",
+        "ટેન્કર",
+        "કૂવો",
+        "બોર",
+        "ભૂગર્ભ જળ",
+        "ધોરાવડી",
+        "dam",
+        "reservoir",
+        "river",
+        "lake",
+        "pond",
+        "check dam",
+        "canal",
+        "water",
+        "drinking water",
+        "water supply",
+        "water tanker",
+        "well",
+        "borewell",
+        "irrigation",
+        "water shortage"
+      ]
+    },
+    "road_highway": {
+      "label": "Road / Highway / Bridge / Infrastructure",
+      "category": "સ્થાનિક",
+      "keywords": [
+        "રોડ",
+        "હાઈવે",
+        "હાઇવે",
+        "રસ્તો",
+        "બ્રિજ",
+        "પુલ",
+        "ફોર-લેન",
+        "ટ્રાફિક",
+        "બસ",
+        "રસ્તા",
+        "માર્ગ",
+        "ધોરીમાર્ગ",
+        "સડક",
+        "ડામર",
+        "ખાડા",
+        "ઓવરબ્રિજ",
+        "road",
+        "roads",
+        "highway",
+        "bridge",
+        "street",
+        "potholes",
+        "road work",
+        "flyover"
+      ]
+    },
+    "accident": {
+      "label": "Road accident / Fire / Rescue",
+      "category": "અકસ્માત",
+      "keywords": [
+        "અકસ્માત",
+        "ટ્રક",
+        "બાઈક",
+        "બાઇક",
+        "કાર",
+        "અડફેટે",
+        "ઈજાગ્રસ્ત",
+        "ઇજાગ્રસ્ત",
+        "મોત",
+        "મૃત્યુ",
+        "પલટી",
+        "ટક્કર",
+        "અથડામણ",
+        "આગ",
+        "બચાવ",
+        "એમ્બ્યુલન્સ",
+        "ફાયર",
+        "ટ્રેક્ટર પલટી",
+        "accident",
+        "crash",
+        "collision",
+        "overturned",
+        "fire",
+        "rescue",
+        "ambulance",
+        "fire brigade",
+        "injured"
+      ]
+    },
+    "police_crime": {
+      "label": "Police / Crime",
+      "category": "ક્રાઇમ",
+      "keywords": [
+        "પોલીસ",
+        "દરોડા",
+        "ઝડપાયા",
+        "ધરપકડ",
+        "ફરિયાદ",
+        "ગુનો",
+        "જુગાર",
+        "દારૂ",
+        "ચોરી",
+        "હુમલો",
+        "હત્યા",
+        "મારામારી",
+        "તપાસ",
+        "લૂંટ",
+        "ગાંજો",
+        "બુટલેગર",
+        "ધાડ",
+        "ગિરફ્તાર",
+        "આરોપી",
+        "ઠગાઈ",
+        "જેલ",
+        "પોલીસ મથક",
+        "police",
+        "crime",
+        "theft",
+        "robbery",
+        "murder",
+        "arrest",
+        "arrested",
+        "accused",
+        "fir",
+        "complaint",
+        "liquor",
+        "gambling",
+        "fraud",
+        "attack",
+        "jail",
+        "police station"
+      ]
+    },
+    "court_legal": {
+      "label": "Court / Legal",
+      "category": "કાયદો",
+      "keywords": [
+        "કોર્ટ",
+        "અદાલત",
+        "જામીન",
+        "સજા",
+        "કેસ",
+        "વકીલ",
+        "ન્યાયાલય",
+        "હાઇકોર્ટ",
+        "સુપ્રીમ",
+        "ચુકાદો",
+        "ન્યાયાધીશ",
+        "court",
+        "high court",
+        "supreme court",
+        "judge",
+        "verdict",
+        "bail",
+        "lawyer",
+        "legal",
+        "judiciary"
+      ]
+    },
+    "temple_religion": {
+      "label": "Temple / Religious",
+      "category": "સંસ્કૃતિ",
+      "keywords": [
+        "મંદિર",
+        "દર્શન",
+        "મહોત્સવ",
+        "કથા",
+        "યજ્ઞ",
+        "શિવાલય",
+        "ખોડલધામ",
+        "ધાર્મિક",
+        "પૂજા",
+        "મંદિરે",
+        "મૂર્તિ",
+        "પ્રાણ પ્રતિષ્ઠા",
+        "આરતી",
+        "ભક્તો",
+        "માતાજી",
+        "મહાદેવ",
+        "સંત",
+        "આશ્રમ",
+        "પાટોત્સવ",
+        "અન્નકૂટ",
+        "યાત્રા",
+        "સત્સંગ",
+        "temple",
+        "shrine",
+        "deity",
+        "idol",
+        "aarti",
+        "prayer",
+        "darshan",
+        "devotees",
+        "religious",
+        "pilgrimage",
+        "ashram",
+        "spiritual"
+      ]
+    },
+    "festival_culture": {
+      "label": "Festival / Culture / Fair",
+      "category": "સંસ્કૃતિ",
+      "keywords": [
+        "ઉત્સવ",
+        "મેળો",
+        "ગરબા",
+        "નવરાત્રી",
+        "દિવાળી",
+        "હોળી",
+        "સમારોહ",
+        "સન્માન",
+        "કાર્યક્રમ",
+        "વિદાય સમારોહ",
+        "મહોત્સવ",
+        "ઉજવણી",
+        "તહેવાર",
+        "નવરાત્રિ",
+        "જન્માષ્ટમી",
+        "લોકડાયરો",
+        "ડાયરો",
+        "સાંસ્કૃતિક",
+        "સ્નેહમિલન",
+        "રંગોળી",
+        "ઉત્તરાયણ",
+        "પતંગ",
+        "festival",
+        "celebration",
+        "navratri",
+        "garba",
+        "diwali",
+        "holi",
+        "fair",
+        "mela",
+        "cultural",
+        "folk",
+        "utsav",
+        "mahotsav",
+        "gathering"
+      ]
+    },
+    "school_education": {
+      "label": "School / College / Exam",
+      "category": "શિક્ષણ",
+      "keywords": [
+        "શાળા",
+        "સ્કૂલ",
+        "શિક્ષક",
+        "આચાર્ય",
+        "વિદ્યાર્થી",
+        "પરીક્ષા",
+        "કોલેજ",
+        "શિક્ષણ",
+        "બદલી",
+        "શાળાના",
+        "વિદ્યાર્થીઓ",
+        "બોર્ડ",
+        "ધોરણ",
+        "પ્રવેશ",
+        "યુનિવર્સિટી",
+        "વિદ્યાલય",
+        "અભ્યાસ",
+        "તાલીમ",
+        "school",
+        "students",
+        "teacher",
+        "education",
+        "exam",
+        "examination",
+        "board exam",
+        "college",
+        "university",
+        "classroom",
+        "admission"
+      ]
+    },
+    "hospital_health": {
+      "label": "Hospital / Health / Medical camp",
+      "category": "આરોગ્ય",
+      "keywords": [
+        "હોસ્પિટલ",
+        "સારવાર",
+        "ડોક્ટર",
+        "દર્દી",
+        "આરોગ્ય",
+        "કેમ્પ",
+        "રક્તદાન",
+        "દવા",
+        "પીએચસી",
+        "સીએચસી",
+        "દવાખાનું",
+        "દર્દીઓ",
+        "તબીબી",
+        "રસી",
+        "રોગ",
+        "બીમારી",
+        "ડેન્ગ્યુ",
+        "મેલેરિયા",
+        "આરોગ્ય કેન્દ્ર",
+        "નિદાન કેમ્પ",
+        "બ્લડ",
+        "hospital",
+        "patient",
+        "patients",
+        "health",
+        "treatment",
+        "doctor",
+        "medical",
+        "vaccine",
+        "disease",
+        "dengue",
+        "malaria",
+        "health centre",
+        "medical camp",
+        "blood donation",
+        "clinic"
+      ]
+    },
+    "electricity_power": {
+      "label": "Electricity / Power lines",
+      "category": "વીજળી",
+      "keywords": [
+        "વીજળી",
+        "પીજીવીસીએલ",
+        "pgvcl",
+        "વીજ પુરવઠો",
+        "ટ્રાન્સફોર્મર",
+        "ફીડર",
+        "વીજચોરી",
+        "વીજ",
+        "PGVCL",
+        "લાઇટ",
+        "વીજળી ગુલ",
+        "થાંભલા",
+        "વીજ કંપની",
+        "લોડશેડિંગ",
+        "સોલાર",
+        "electricity",
+        "power",
+        "power cut",
+        "outage",
+        "transformer",
+        "electric pole",
+        "power lines",
+        "solar",
+        "lineman"
+      ]
+    },
+    "panchayat_civic": {
+      "label": "Gram Panchayat / Civic administration / Government office",
+      "category": "સ્થાનિક",
+      "keywords": [
+        "નગરપાલિકા",
+        "ગ્રામ પંચાયત",
+        "પંચાયત",
+        "સરપંચ",
+        "તાલુકા પંચાયત",
+        "મામલતદાર",
+        "કલેક્ટર",
+        "રજૂઆત",
+        "સફાઈ",
+        "વિકાસ",
+        "મુહૂર્ત",
+        "લોકાર્પણ",
+        "જિલ્લા પંચાયત",
+        "તલાટી",
+        "ગ્રામસભા",
+        "ગ્રામજનો",
+        "પ્રશાસન",
+        "તંત્ર",
+        "સુશાસન",
+        "વિકાસ કામ",
+        "જનસુનાવણી",
+        "panchayat",
+        "gram panchayat",
+        "sarpanch",
+        "village meeting",
+        "gram sabha",
+        "villagers",
+        "mamlatdar",
+        "collector",
+        "administration",
+        "governance",
+        "development work",
+        "municipality",
+        "civic"
+      ]
+    },
+    "protest_rally": {
+      "label": "Protest / Rally / Public meeting",
+      "category": "સ્થાનિક",
+      "keywords": [
+        "આંદોલન",
+        "વિરોધ",
+        "રેલી",
+        "આવેદનપત્ર",
+        "ધરણાં",
+        "ચક્કાજામ",
+        "હડતાળ",
+        "દેખાવો",
+        "સૂત્રોચ્ચાર",
+        "રજૂઆત",
+        "માંગ",
+        "હડતાલ",
+        "સભા",
+        "જાહેરસભા",
+        "ચૂંટણી",
+        "ધારાસભ્ય",
+        "રોષ",
+        "protest",
+        "rally",
+        "demonstration",
+        "agitation",
+        "strike",
+        "demand",
+        "memorandum",
+        "representation",
+        "public meeting",
+        "election",
+        "mla",
+        "procession"
+      ]
+    },
+    "sports_cricket": {
+      "label": "Sports / Cricket",
+      "category": "રમતગમત",
+      "keywords": [
+        "ક્રિકેટ",
+        "ટૂર્નામેન્ટ",
+        "મેચ",
+        "રમતગમત",
+        "ખેલાડી",
+        "વિજેતા",
+        "ખેલાડીઓ",
+        "રમત",
+        "રમતોત્સવ",
+        "ટુર્નામેન્ટ",
+        "સ્પર્ધા",
+        "ટીમ",
+        "ફૂટબોલ",
+        "કબડ્ડી",
+        "ખેલ મહાકુંભ",
+        "cricket",
+        "match",
+        "player",
+        "players",
+        "sport",
+        "sports",
+        "tournament",
+        "competition",
+        "team",
+        "football",
+        "kabaddi",
+        "athletics"
+      ]
+    },
+    "weather_heat": {
+      "label": "Summer / Heat wave / Drought",
+      "category": "હવામાન",
+      "keywords": [
+        "ગરમી",
+        "હીટવેવ",
+        "તાપમાન",
+        "લૂ",
+        "હવામાન",
+        "ઉનાળો",
+        "દુષ્કાળ",
+        "સુકારો",
+        "આકરી ગરમી",
+        "heat",
+        "heatwave",
+        "summer",
+        "temperature",
+        "hot",
+        "drought",
+        "dry"
+      ]
+    },
+    "weather_cold": {
+      "label": "Winter / Cold wave / Fog",
+      "category": "હવામાન",
+      "keywords": [
+        "ઠંડી",
+        "શીતલહેર",
+        "ધુમ્મસ",
+        "તાપમાન",
+        "શિયાળો",
+        "ટાઢ",
+        "શીત લહેર",
+        "હાડ થીજવતી",
+        "cold",
+        "winter",
+        "fog",
+        "chilly",
+        "cold wave"
+      ]
+    },
+    "cyclone_storm": {
+      "label": "Cyclone / Storm / Strong winds",
+      "category": "હવામાન",
+      "keywords": [
+        "વાવાઝોડું",
+        "પવન",
+        "તોફાન",
+        "ચેતવણી",
+        "એલર્ટ",
+        "imd",
+        "વાવાઝોડા",
+        "ચક્રવાત",
+        "cyclone",
+        "storm",
+        "gale",
+        "strong winds"
+      ]
+    }
+  },
+  "news_verb_patterns": [
+    "કરાયો",
+    "કરાઈ",
+    "કરાયું",
+    "યોજાયો",
+    "યોજાઈ",
+    "યોજાયું",
+    "ઝડપાયા",
+    "ઝડપાયો",
+    "ઝડપાઈ",
+    "નોંધાયો",
+    "નોંધાઈ",
+    "નોંધાયા",
+    "થયું",
+    "થઈ",
+    "થયા",
+    "મળ્યું",
+    "મળ્યા",
+    "પડ્યો",
+    "પડી",
+    "આપ્યું",
+    "આપી",
+    "કર્યો",
+    "કરી",
+    "બન્યા",
+    "બન્યો",
+    "બની",
+    "મોત",
+    "મૃત્યુ",
+    "ઈજા",
+    "ઇજા",
+    "ધરપકડ",
+    "દરોડા",
+    "હુમલો",
+    "ફરિયાદ",
+    "તપાસ",
+    "જાહેરાત",
+    "રજૂઆત",
+    "બદલી",
+    "સન્માન",
+    "મુહૂર્ત",
+    "ઉદ્ઘાટન",
+    "લોકાર્પણ",
+    "નિર્ણય",
+    "આદેશ",
+    "ચેતવણી",
+    "સમારોહ"
+  ],
+  "negative_promo_terms": [
+    "પ્રી-લોન્ચ",
+    "પ્રે લોન્ચ",
+    "pre-launch",
+    "grand opening",
+    "ભવ્ય ઓપનિંગ",
+    "સલૂન",
+    "નેનોપ્લાસ્ટિયા",
+    "ટ્રીટમેન્ટ",
+    "બ્યુટી પાર્લર",
+    "ડિસ્કાઉન્ટ",
+    "ઓફર",
+    "બમ્પર ઓફર",
+    "બુકિંગ ચાલુ",
+    "બુક કરો",
+    "સંપર્ક કરો",
+    "વધુ માહિતી માટે કોલ કરો",
+    "dm for price",
+    "link in bio",
+    "order now",
+    "shop now",
+    "limited offer",
+    "flat 50%",
+    "sale",
+    "સેલ",
+    "વેચવાનું છે",
+    "ભાડે આપવાનું છે",
+    "ફ્લેટ બુકિંગ",
+    "પ્લોટિંગ",
+    "જમીન વેચવાની છે",
+    "નોકરી માટે સંપર્ક",
+    "work from home",
+    "earn money"
+  ],
+  "negative_non_news_terms": [
+    "ની રીલ",
+    "આજની ચીત્રી",
+    "શુભ સવાર",
+    "ગુડ મોર્નિંગ",
+    "good morning",
+    "રાશિફળ",
+    "horoscope",
+    "જન્મદિવસની શુભેચ્છા",
+    "happy birthday",
+    "happy anniversary",
+    "subscribe",
+    "સબ્સ્ક્રાઇબ કરો",
+    "લાઈક અને શેર કરો",
+    "ફોલો કરો",
+    "reel",
+    "reels",
+    "shorts",
+    "meme",
+    "jokes",
+    "જોક્સ",
+    "શાયરી",
+    "સુવિચાર",
+    "quote of the day",
+    "motivational",
+    "status video"
+  ]
+}
