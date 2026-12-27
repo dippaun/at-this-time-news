@@ -218,9 +218,15 @@ async function resolveArticlePage(item) {
     const siteName = meta('og:site_name');
     if (!publisher && siteName) publisher = cleanPublisherName(siteName);
 
-    const ogDesc = sanitizePosterText(stripNewsBoilerplate(meta('og:description') || meta('description')));
-    // Extract clean <p> paragraphs from the article
-    const pMatches = [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)]
+    // Prefer the fuller of og:description / meta description (og:description is often cut with "…").
+    const descCands = [meta('og:description'), meta('description')]
+      .map((d) => sanitizePosterText(stripNewsBoilerplate(d)))
+      .filter(Boolean)
+      .sort((a, b) => b.replace(/[…]+$|\.\.\.$/, '').length - a.replace(/[…]+$|\.\.\.$/, '').length);
+    const ogDesc = descCands[0] || '';
+    // Extract clean <p> paragraphs from the article. The tag name must be exactly "p":
+    // a bare <p[^>]*> also matches SVG <path ...> and swallows the site header/nav text.
+    const pMatches = [...html.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p\s*>/gi)]
       .map((m) => sanitizePosterText(stripNewsBoilerplate(decodeHtml(m[1]))))
       .filter((t) => t.length >= 30 && /[\u0A80-\u0AFF]/.test(t));
 
