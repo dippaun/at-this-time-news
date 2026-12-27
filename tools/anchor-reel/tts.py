@@ -10,8 +10,8 @@ The API key is read from the environment only and is never printed or written an
 import os, re, json, base64, asyncio, urllib.request, urllib.error, subprocess
 
 EDGE_VOICE = os.environ.get('EDGE_VOICE', 'gu-IN-DhwaniNeural')          # or gu-IN-NiranjanNeural
-EL_VOICE = os.environ.get('ELEVENLABS_VOICE_ID', 'y2H4TwIU5I2L0JXOdBeX')  # Kanika - Confident News Anchor
-EL_MODEL = os.environ.get('ELEVENLABS_MODEL', 'eleven_v3')               # v3 covers Gujarati; multilingual_v2 does not list it
+EL_VOICE = os.environ.get('ELEVENLABS_VOICE_ID', '6oIHlOjYXVFXVKDotkyD')  # AT THIS TIME Kalavad Anchor (Deep's cloned anchor voice, 28 Dec 2026)
+EL_MODEL = os.environ.get('ELEVENLABS_MODEL', 'eleven_multilingual_v2')   # Deep asked for multilingual_v2 + expressive settings (28 Dec 2026)
 EL_CANDIDATES = {  # shortlist from the public voice library (see samples/voices)
     'kanika': 'y2H4TwIU5I2L0JXOdBeX', 'niraj-news': 'lqkTesyv03OJNQMxMYow', 'monika-sogam': '1qEiC6qsybMkmnNdVMbK',
     'alpesh': 'nlRBcodAo9LA6ChkhS0i', 'jayesh-bhai': 'v9ZPGDUUXnWEDCiJUQkk', 'hetalben': '1wX3DrX9Q7x2fkeiljyg',
@@ -105,7 +105,10 @@ def el_list_voices():
 
 def elevenlabs(text, out, voice=EL_VOICE, model=EL_MODEL):
     body = {'text': text, 'model_id': model,
-            'voice_settings': {'stability': 0.5, 'similarity_boost': 0.8, 'style': 0.15, 'use_speaker_boost': True}}
+            'voice_settings': {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.40')),      # lower = more expressive, human delivery
+                           'similarity_boost': float(os.environ.get('ELEVENLABS_SIMILARITY', '0.80')),
+                           'style': float(os.environ.get('ELEVENLABS_STYLE', '0.45')),               # personality / vocal nuance
+                           'use_speaker_boost': True}}
     try:
         r = json.load(_el(f'/v1/text-to-speech/{voice}/with-timestamps?output_format=mp3_44100_128', body))
         open(out, 'wb').write(base64.b64decode(r['audio_base64']))

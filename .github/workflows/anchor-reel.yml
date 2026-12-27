@@ -48,7 +48,7 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.5-flash-lite   # valid GA id; bulletin.py also tries gemini-3.5-flash / flash-lite-latest
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-      ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'y2H4TwIU5I2L0JXOdBeX' }}
+      ELEVENLABS_VOICE_ID: ${{ inputs.voice || '6oIHlOjYXVFXVKDotkyD' }}
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
       REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter

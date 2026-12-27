@@ -366,7 +366,7 @@ LOCALITY & OPENING RULE (CRITICAL):
 - Never repeat the same headline or near-duplicate sentence twice. If the story is thin, keep one crisp line rather than padding.
 - Strip filler such as 'આ સિવાયની વધુ વિગતો ઉપલબ્ધ નથી.' from spoken lines.
 Return JSON: {{"lines":[{{"say":"Gujarati sentence ending with '.'","quote":"exact text from ARTICLE"}}], "headline":"Gujarati, max 11 words, digits allowed", "locality":"specific Gujarati village, road, or locality from ARTICLE (e.g. 'વડવાજડી ગામ', 'ખોડીયાર પરા વિસ્તાર', 'મૂળીલા ગામ', 'રાજકોટ-કાલાવડ રોડ'); never just 'કાલાવડ' if a village/area/road is in ARTICLE", "place":"short Gujarati locality/town pill (e.g. 'વડવાજડી', 'ખોડીયાર પરા', 'કાલાવડ')", "tag":"one Gujarati word topic e.g. ખેતી/ઉદ્યોગ/શહેર/હવામાન", "kicker":"first words of your headline (place + subject, max 46 characters)", "hook":"the remaining words of your headline, the punchy payoff (2-4 words, max 26 characters); kicker + hook = the headline words in the same order"}}
-The FIRST line must state the main news itself (where specifically + who did what), never a description of the venue, event or who chaired it. DELIVERY (it is read aloud by a TV anchor): short, simple spoken sentences of 8-12 words, one idea each (split a long fact into two lines); plain everyday Gujarati, no long compound words, no English words except names and acronyms; commas where an anchor takes a breath; in a sentence longer than 12 words put the symbol ‖ once at the natural breath break (it becomes a short pause, never inside a number or name); no brackets, no abbreviations, no symbols other than digits, commas, full stops and ‖.
+The FIRST line must state the main news itself (where specifically + who did what), never a description of the venue, event or who chaired it. DELIVERY (it is read aloud by a confident, warm Indian woman TV anchor with a natural human tone, not a flat robotic read): short, simple spoken sentences of 8-12 words, one idea each (split a long fact into two lines); plain everyday Gujarati, no long compound words, no English words except names and acronyms; commas where an anchor takes a breath; in a sentence longer than 12 words put the symbol ‖ once at the natural breath break (it becomes a short pause, never inside a number or name); no brackets, no abbreviations, no symbols other than digits, commas, full stops and ‖.
 2-4 lines, 30-60 words total; the first line states the main news (specific village/area + what happened); the last line gives the most useful detail (date, place, who benefits).
 HEADLINE: {r['title']}
 ARTICLE:
@@ -829,7 +829,8 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, 
     talk = os.path.join(work, 'anchor_talk.mp4')
     pdir = os.environ.get('PRESENTER_DIR', os.path.join(HERE, 'assets', 'presenter-v2'))
     rep = os.environ.get('REPORTER', 'v3')   # v3 (default) = seated desk anchor with the KALAVAD laptop (assets/presenter-v3), v2 = cut-out presenter, v1 = still portrait
-    if rep == 'v3' and not os.environ.get('PRESENTER_DIR'): pdir = os.path.join(HERE, 'assets', 'presenter-v3')
+    if rep == 'v3' and not os.environ.get('PRESENTER_DIR'): pdir = os.path.join(HERE, 'assets', 'presenter-v4')   # v4 = realistic Indian woman desk anchor (28 Dec 2026); presenter-v3 kept as fallback
+    if rep == 'v3' and not os.path.exists(os.path.join(pdir, 'meta.json')): pdir = os.path.join(HERE, 'assets', 'presenter-v3')
     live = rep in ('v2', 'v3') and os.path.exists(os.path.join(pdir, 'meta.json'))
     if live:   # reporter v2: filmed presenter loop, Wav2Lip mouth region only + GFPGAN, per-frame alpha
         sh([sys.executable, os.path.join(HERE, 'lipsync_v2.py'), v16, pdir, talk])

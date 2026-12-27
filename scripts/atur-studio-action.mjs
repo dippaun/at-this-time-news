@@ -55,8 +55,8 @@ const DETAIL_ARG = argVal('--detail', null);
 const CAPTION_ARG = argVal('--caption', null);
 const NOTE = argVal('--note', '');
 
-const KANIKA_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'y2H4TwIU5I2L0JXOdBeX';
-const EL_MODEL = process.env.ELEVENLABS_MODEL || 'eleven_v3';
+const KANIKA_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || '6oIHlOjYXVFXVKDotkyD'; // AT THIS TIME Kalavad Anchor (cloned)
+const EL_MODEL = process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2';
 
 async function downloadCleanPhoto(url) {
   const r = await fetch(url, {
@@ -342,7 +342,7 @@ async function generateKanikaVoiceover(scriptText, outMp3) {
     body: JSON.stringify({
       text: scriptText,
       model_id: EL_MODEL,
-      voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true },
+      voice_settings: { stability: 0.40, similarity_boost: 0.8, style: 0.45, use_speaker_boost: true },
     }),
     signal: AbortSignal.timeout(90000),
   });
