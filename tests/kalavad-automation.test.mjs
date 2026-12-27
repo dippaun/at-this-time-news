@@ -316,3 +316,78 @@ test('IG Auto-Publisher: live mode executes full 4-step Meta Carousel API and en
   // 2 child containers + 1 parent carousel + 1 status poll + 1 publish = 5 calls for 1 post
   assert.equal(calls.length, 5);
 });
+
+// =========================================================================
+// AUTO-APPROVE VERIFIED KALAVAD NEWS (for Instagram auto-publish)
+// =========================================================================
+import { isAutoApproveEnabled, decideAutoApproveStatus } from '../lib/auto-approve.mjs';
+
+const APPROVE_NOW = Date.now();
+const goodStory = () => ({
+  title: 'કાલાવડના સતીયા ગામમાં જમીનના વિવાદમાં 9 શખ્સોનો હુમલો, વૃદ્ધાનું મોત',
+  summary: 'કાલાવડ તાલુકાના સતીયા ગામે જમીનના જૂના વિવાદમાં બે પરિવારો વચ્ચે મારામારી થઈ હતી. વચ્ચે છોડાવવા પડેલા વૃદ્ધાને ગંભીર ઈજા થતા સારવાર દરમિયાન મૃત્યુ નીપજ્યું હતું.',
+  body: 'કાલાવડ તાલુકાના સતીયા ગામે જમીનના જૂના વિવાદમાં બે પરિવારો વચ્ચે મારામારી થઈ હતી. વચ્ચે છોડાવવા પડેલા વૃદ્ધાને ગંભીર ઈજા થતા સારવાર દરમિયાન મૃત્યુ નીપજ્યું હતું. પોલીસે 9 શખ્સો સામે ગુનો નોંધી તપાસ શરૂ કરી છે.',
+  caption: 'કાલાવડના સતીયા ગામમાં જમીનના વિવાદમાં 9 શખ્સોનો હુમલો, વૃદ્ધાનું મોત\n\nસ્રોત: Divya Bhaskar',
+  publisher: 'Divya Bhaskar',
+  link: 'https://www.divyabhaskar.co.in/local/gujarat/jamnagar/news/kalavad-satiya-land-dispute-12345.html',
+  publishedAt: new Date(APPROVE_NOW - 2 * 3600 * 1000).toISOString(),
+  photoMode: 'real',
+  frameUrl: 'https://ieuvqiuzqyqfiiayafqo.supabase.co/storage/v1/object/public/posters/atur/auto-1-s1.jpg',
+  slide2Url: 'https://ieuvqiuzqyqfiiayafqo.supabase.co/storage/v1/object/public/posters/atur/auto-1-s2.jpg',
+  slide1Bytes: 180000,
+  slide2Bytes: 160000,
+});
+const withDecision = (s) => ({
+  ...s,
+  decision: evaluateNewsCandidate({ title: s.title, summary: s.summary, body: s.body, publisher: s.publisher, link: s.link, publishedAt: s.publishedAt }, { now: APPROVE_NOW }),
+});
+const ON = { AUTO_APPROVE_VERIFIED_NEWS: 'true' };
+
+test('Auto-approve: flag logic (explicit true, explicit false wins, IG flag fallback)', () => {
+  assert.equal(isAutoApproveEnabled({ AUTO_APPROVE_VERIFIED_NEWS: 'true' }), true);
+  assert.equal(isAutoApproveEnabled({ AUTO_APPROVE_VERIFIED_NEWS: 'false', IG_AUTOPUBLISH_ENABLED: 'true' }), false);
+  assert.equal(isAutoApproveEnabled({ IG_AUTOPUBLISH_ENABLED: 'true' }), true);
+  assert.equal(isAutoApproveEnabled({}), false);
+});
+
+test('Auto-approve: fully verified Kalavad story with clean slides is approved', () => {
+  const r = decideAutoApproveStatus(withDecision(goodStory()), ON, APPROVE_NOW);
+  assert.equal(r.status, 'approved', JSON.stringify(r.reasons));
+});
+
+test('Auto-approve: disabled flag keeps verified story as draft', () => {
+  const r = decideAutoApproveStatus(withDecision(goodStory()), { AUTO_APPROVE_VERIFIED_NEWS: 'false', IG_AUTOPUBLISH_ENABLED: 'true' }, APPROVE_NOW);
+  assert.equal(r.status, 'draft');
+});
+
+test('Auto-approve: NEVER approves no-content queue, rejected, stale, unsourced, off-taluka, boilerplate, or failed slides', () => {
+  const base = goodStory();
+  const cases = {
+    no_content: { ...base, queue: 'no_content' },
+    rejected: { ...base, status: 'rejected' },
+    stale: { ...base, publishedAt: new Date(APPROVE_NOW - 30 * 3600 * 1000).toISOString() },
+    unsourced: { ...base, publisher: '', link: 'https://example.com/x' },
+    rajkot_kalavad_road: {
+      ...base,
+      title: 'ચશ્માના વેપારી સાથે લક્ઝુરિયસ કારનો સોદો કરી રૂા. 8.75 લાખની છેતરપિંડી',
+      summary: 'રાજકોટ : કારના સોદામાં છેતરપિંડીના બનાવો હવે સામાન્ય બની ગયા છે. ચશ્માની દુકાન ધરાવતા દિવ્યેશ અમૃતલાલ સાકરિયા સાથે કારનો સોદો કરી તેના જ મિત્ર જયદીપ સુરેન્દ્ર ગઢિયાએ રૂા. ૮.૭૫ લાખની ઠગાઇ કરી હતી.',
+      body: 'રાજકોટ : કરણસિંહજી મેઇન રોડ પર ચશ્માની દુકાન ધરાવતા દિવ્યેશ અમૃતલાલ સાકરિયા (ઉ.વ.૫૦) સાથે કારનો સોદો કરી તેના જ મિત્ર જયદીપ સુરેન્દ્ર ગઢિયા (રહે. ડેકોરા વેસ્ટ હિલ્સ, કાલાવડ રોડ)એ રૂા. ૮.૭૫ લાખની ઠગાઇ કર્યાની રાજકોટ તાલુકા પોલીસ મથકમાં ફરિયાદ નોંધાઇ છે.',
+      publisher: 'Gujarat Samachar',
+      link: 'https://www.gujaratsamachar.com/news/rajkot/rs-875-lakh-fraud-13035433586',
+    },
+    boilerplate: { ...base, body: base.body + ' Summarized by AI; it may make mistakes.' },
+    nav_leak: { ...base, body: base.body + ' English Download Mobile App Add as Google source Home E-Paper' },
+    slide2_missing: { ...base, slide2Url: '' },
+    dry_run_slide: { ...base, frameUrl: 'dry-run://posters/atur/x-s1.jpg' },
+    render_failed: { ...base, renderFailed: true },
+    branded_placeholder: { ...base, photoMode: 'branded-frame' },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    const r = decideAutoApproveStatus(withDecision(c), ON, APPROVE_NOW);
+    assert.equal(r.status, 'draft', name + ' must stay draft: ' + JSON.stringify(r.reasons));
+  }
+  // Even if an upstream decision wrongly says isNews, the recheck must block the Rajkot Kalavad Road story.
+  const road = withDecision(cases.rajkot_kalavad_road);
+  road.decision = { isNews: true, sourceName: 'Gujarat Samachar' };
+  assert.equal(decideAutoApproveStatus(road, ON, APPROVE_NOW).status, 'draft');
+});

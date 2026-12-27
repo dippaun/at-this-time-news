@@ -57,6 +57,7 @@ jobs:
           ATUR_BRIDGE_WORKER_SECRET: ${{ secrets.ATUR_BRIDGE_WORKER_SECRET }}
           KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
           IG_AUTOPUBLISH_ENABLED: ${{ vars.IG_AUTOPUBLISH_ENABLED || 'false' }}
+          AUTO_APPROVE_VERIFIED_NEWS: ${{ vars.AUTO_APPROVE_VERIFIED_NEWS || '' }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           IG_MAX_POSTS_PER_RUN: ${{ vars.IG_MAX_POSTS_PER_RUN || '3' }}
@@ -65,6 +66,7 @@ jobs:
         run: |
           set +x
           echo "Supabase direct credentials: URL=$([ -n "$SUPABASE_URL" ] && echo set || echo missing), SERVICE_ROLE=$([ -n "$SUPABASE_SERVICE_ROLE_KEY" ] && echo set || echo missing); bridge worker secret=$([ -n "$ATUR_BRIDGE_WORKER_SECRET" ] && echo set || echo missing)"
+          echo "Auto-approve verified news flag=${AUTO_APPROVE_VERIFIED_NEWS:-unset}"
           echo "Instagram autopublish flag=$IG_AUTOPUBLISH_ENABLED, IG_USER_ID=$([ -n "$IG_USER_ID" ] && echo set || echo missing), IG_ACCESS_TOKEN=$([ -n "$IG_ACCESS_TOKEN" ] && echo set || echo missing)"
           if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] && [ -z "$ATUR_BRIDGE_WORKER_SECRET" ]; then
             echo "Neither SUPABASE_SERVICE_ROLE_KEY nor ATUR_BRIDGE_WORKER_SECRET is configured; running in dry-run check mode."

@@ -22,6 +22,7 @@ import { evaluateNewsCandidate, cleanPublisherName } from '../lib/news-engine.mj
 import { resolveArticlePhoto, defaultFetchPhoto } from '../lib/real-photo.mjs';
 import { formatSourceLine } from '../lib/slide2.mjs';
 import { isAutoPublishEnabled, publishBatch } from '../lib/ig-autopublish.mjs';
+import { isAutoApproveEnabled, decideAutoApproveStatus } from '../lib/auto-approve.mjs';
 
 const args = process.argv.slice(2);
 const argNum = (name, def) => {
@@ -348,6 +349,7 @@ async function main() {
     },
     accepted: [],
     ig_publish: null,
+    auto_approve_enabled: isAutoApproveEnabled(),
   };
 
   // 1. Load recent stories from Supabase for strict deduplication
@@ -447,6 +449,27 @@ async function main() {
 
     const caption = buildCleanCaption(item.title, cleanBody, decision.place || 'કાલાવડ', decision.sourceName);
 
+    // Auto-approve ONLY fully verified stories (classifier, Kalavad taluka, 24h, verified source, no boilerplate,
+    // clean Slide 1 + Slide 2 uploaded with a real/reference photo). Everything else stays 'draft'.
+    const approval = decideAutoApproveStatus({
+      decision,
+      title: item.title,
+      summary: cleanBody.slice(0, 500),
+      body: cleanBody,
+      caption,
+      publisher: item.publisher || decision.sourceName,
+      link: item.link,
+      publishedAt: item.publishedMs,
+      photoMode: photoRes.mode,
+      frameUrl: posters.frame_url,
+      slide2Url: posters.slide2_url,
+      slide1Bytes: posters.bytes1,
+      slide2Bytes: posters.bytes2,
+      renderFailed: !(posters.frame_url && posters.slide2_url),
+      dryRun: DRY_RUN,
+    }, process.env, startedAt);
+    const postStatus = approval.status;
+
     let dbIds = { story_id: null, post_id: null };
     if (!DRY_RUN) {
       if (USE_DIRECT_SUPABASE) {
@@ -485,7 +508,7 @@ async function main() {
             lang: 'gu',
             template: 'atm-v3',
             score: decision.score,
-            status: 'draft',
+            status: postStatus,
             keyword: decision.place || 'કાલાવડ',
             location: decision.place || 'કાલાવડ',
             frame_url: posters.frame_url,
@@ -524,7 +547,7 @@ async function main() {
             lang: 'gu',
             template: 'atm-v3',
             score: decision.score,
-            status: 'draft',
+            status: postStatus,
             keyword: decision.place || 'કાલાવડ',
             location: decision.place || 'કાલાવડ',
             frame_url: posters.frame_url,
@@ -548,6 +571,8 @@ async function main() {
       slide2_source_line: formatSourceLine(decision.sourceName),
       frame_url: posters.frame_url,
       slide2_url: posters.slide2_url,
+      status: postStatus,
+      auto_approve_reasons: approval.reasons,
     });
   }
 
