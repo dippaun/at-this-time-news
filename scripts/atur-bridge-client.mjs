@@ -64,10 +64,13 @@ export async function renderAndUploadPosters({
   slide2,
   kicker,
   footer,
+  source,
+  publisher,
   location = 'કાલાવડ',
   publishedAt,
   photoBytes,
   dryRun = false,
+  uploadFn = null,
 }) {
   const dateLabel = atmDate(publishedAt || Date.now());
   headline = sanitizeHeadline(headline);
@@ -88,6 +91,7 @@ export async function renderAndUploadPosters({
     slide2,
     kicker,
     footer,
+    source: source || publisher,
     location,
     date: dateLabel,
     handle: '@at_this_time_kalavad',

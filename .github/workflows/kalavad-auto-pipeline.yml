@@ -1,0 +1,64 @@
+# Unified deterministic Kalavad automated news pipeline (AT THIS TIME Kalavad).
+# Runs every 30 minutes with zero AI-routine polling dependency.
+# Instagram publishing defaults strictly to DRY-RUN unless repository variable IG_AUTOPUBLISH_ENABLED == 'true'
+# AND secrets IG_USER_ID + IG_ACCESS_TOKEN are configured.
+name: kalavad-auto-pipeline
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run pipeline in dry-run mode (no Supabase writes or IG publish)'
+        required: false
+        default: 'false'
+        type: choice
+        options: ['false', 'true']
+      limit:
+        description: 'Max new Kalavad stories per run'
+        required: false
+        default: '5'
+        type: string
+
+concurrency:
+  group: kalavad-auto-pipeline
+  cancel-in-progress: false
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies (pure JS + prebuilt resvg)
+        run: npm ci --ignore-scripts
+
+      - name: Verify ffmpeg is available for JPEG conversion
+        run: ffmpeg -version | head -n 1
+
+      - name: Run deterministic Kalavad news pipeline
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ATUR_BRIDGE_URL: ${{ vars.ATUR_BRIDGE_URL }}
+          ATUR_BRIDGE_WORKER_SECRET: ${{ secrets.ATUR_BRIDGE_WORKER_SECRET }}
+          KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
+          IG_AUTOPUBLISH_ENABLED: ${{ vars.IG_AUTOPUBLISH_ENABLED || 'false' }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_MAX_POSTS_PER_RUN: ${{ vars.IG_MAX_POSTS_PER_RUN || '3' }}
+          PIPELINE_DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          PIPELINE_LIMIT: ${{ inputs.limit || '5' }}
+        run: |
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] && [ -z "$ATUR_BRIDGE_WORKER_SECRET" ]; then
+            echo "Neither SUPABASE_SERVICE_ROLE_KEY nor ATUR_BRIDGE_WORKER_SECRET is configured; running in dry-run check mode."
+            node scripts/kalavad-auto-pipeline.mjs --dry-run --limit="$PIPELINE_LIMIT"
+          else
+            node scripts/kalavad-auto-pipeline.mjs --limit="$PIPELINE_LIMIT"
+          fi

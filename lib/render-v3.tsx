@@ -296,7 +296,7 @@ export function detailPoints(d: FrameData & { points?: string[]; body?: string[]
   return resolveSlide2(d).points;
 }
 /** Slide 2 of the 2-slide Instagram post: the detailed content card (Gujarati headline + key points) in the v3 crimson branding. */
-export async function renderDetailV3(s: WorkspaceSettings, d: FrameData & { points?: string[]; body?: string[]; slide2?: unknown }, opt: { ad?: string | null } = {}) {
+export async function renderDetailV3(s: WorkspaceSettings, d: FrameData & { points?: string[]; body?: string[]; slide2?: unknown; publisher?: string; source?: string }, opt: { ad?: string | null } = {}) {
   const g = POST_GEO, copy = resolveSlide2(d), head = sanitizeHeadline(copy.headline), pts = copy.points;
   if (useAtm(s)) {
     return png(atmDetailTree({ ...atmBase(s, d, opt.ad), headline: head, points: pts, chips: copy.chips, kicker: copy.kicker, footer: copy.footer }), 1080, 1350);
