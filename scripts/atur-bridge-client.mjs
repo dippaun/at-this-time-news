@@ -108,6 +108,15 @@ export async function renderAndUploadPosters({
     };
   }
 
+  // Direct Supabase Storage upload when the caller supplies uploadFn (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY).
+  if (typeof uploadFn === 'function') {
+    const [d1, d2] = await Promise.all([
+      uploadFn('posters', `atur/${slug}-s1.jpg`, jpg1, 'image/jpeg'),
+      uploadFn('posters', `atur/${slug}-s2.jpg`, jpg2, 'image/jpeg'),
+    ]);
+    return { frame_url: d1, slide2_url: d2, bytes1: jpg1.length, bytes2: jpg2.length };
+  }
+
   const [u1, u2] = await Promise.all([
     callAturBridge({
       op: 'upload_storage',

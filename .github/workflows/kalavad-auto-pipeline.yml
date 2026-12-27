@@ -1,7 +1,9 @@
 # Unified deterministic Kalavad automated news pipeline (AT THIS TIME Kalavad).
 # Runs every 30 minutes with zero AI-routine polling dependency.
-# Instagram publishing defaults strictly to DRY-RUN unless repository variable IG_AUTOPUBLISH_ENABLED == 'true'
+# Instagram publishing defaults strictly to DRY-RUN unless IG_AUTOPUBLISH_ENABLED == 'true'
 # AND secrets IG_USER_ID + IG_ACCESS_TOKEN are configured.
+# Supabase access: direct REST/Storage when SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY are set;
+# otherwise the HMAC-signed Supabase Edge Function atur-bridge (ATUR_BRIDGE_WORKER_SECRET).
 name: kalavad-auto-pipeline
 
 on:
@@ -34,13 +36,18 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install dependencies (pure JS + prebuilt resvg)
         run: npm ci --ignore-scripts
 
-      - name: Verify ffmpeg is available for JPEG conversion
-        run: ffmpeg -version | head -n 1
+      - name: Install ffmpeg (JPEG conversion for Slide 1 / Slide 2)
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
 
       - name: Run deterministic Kalavad news pipeline
         env:
@@ -56,6 +63,9 @@ jobs:
           PIPELINE_DRY_RUN: ${{ inputs.dry_run || 'false' }}
           PIPELINE_LIMIT: ${{ inputs.limit || '5' }}
         run: |
+          set +x
+          echo "Supabase direct credentials: URL=$([ -n "$SUPABASE_URL" ] && echo set || echo missing), SERVICE_ROLE=$([ -n "$SUPABASE_SERVICE_ROLE_KEY" ] && echo set || echo missing); bridge worker secret=$([ -n "$ATUR_BRIDGE_WORKER_SECRET" ] && echo set || echo missing)"
+          echo "Instagram autopublish flag=$IG_AUTOPUBLISH_ENABLED, IG_USER_ID=$([ -n "$IG_USER_ID" ] && echo set || echo missing), IG_ACCESS_TOKEN=$([ -n "$IG_ACCESS_TOKEN" ] && echo set || echo missing)"
           if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] && [ -z "$ATUR_BRIDGE_WORKER_SECRET" ]; then
             echo "Neither SUPABASE_SERVICE_ROLE_KEY nor ATUR_BRIDGE_WORKER_SECRET is configured; running in dry-run check mode."
             node scripts/kalavad-auto-pipeline.mjs --dry-run --limit="$PIPELINE_LIMIT"
