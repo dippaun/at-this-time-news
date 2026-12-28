@@ -11,7 +11,8 @@ import os, re, json, base64, asyncio, urllib.request, urllib.error, subprocess
 
 EDGE_VOICE = os.environ.get('EDGE_VOICE', 'gu-IN-DhwaniNeural')          # or gu-IN-NiranjanNeural
 EL_VOICE = os.environ.get('ELEVENLABS_VOICE_ID', '6oIHlOjYXVFXVKDotkyD')  # AT THIS TIME Kalavad Anchor (Deep's cloned anchor voice, 28 Dec 2026)
-EL_MODEL = os.environ.get('ELEVENLABS_MODEL', 'eleven_multilingual_v2')   # Deep asked for multilingual_v2 + expressive settings (28 Dec 2026)
+EL_MODEL = os.environ.get('ELEVENLABS_MODEL', 'eleven_v3')   # eleven_v3 supports Gujarati (gu); eleven_multilingual_v2 does not and garbles it
+EL_LANGUAGE = os.environ.get('ELEVENLABS_LANGUAGE', 'gu')   # force Gujarati pronunciation
 EL_CANDIDATES = {  # shortlist from the public voice library (see samples/voices)
     'kanika': 'y2H4TwIU5I2L0JXOdBeX', 'niraj-news': 'lqkTesyv03OJNQMxMYow', 'monika-sogam': '1qEiC6qsybMkmnNdVMbK',
     'alpesh': 'nlRBcodAo9LA6ChkhS0i', 'jayesh-bhai': 'v9ZPGDUUXnWEDCiJUQkk', 'hetalben': '1wX3DrX9Q7x2fkeiljyg',
@@ -104,11 +105,18 @@ def el_list_voices():
     return json.load(_el('/v1/voices')).get('voices', [])
 
 def elevenlabs(text, out, voice=EL_VOICE, model=EL_MODEL):
-    body = {'text': text, 'model_id': model,
-            'voice_settings': {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.40')),      # lower = more expressive, human delivery
-                           'similarity_boost': float(os.environ.get('ELEVENLABS_SIMILARITY', '0.80')),
-                           'style': float(os.environ.get('ELEVENLABS_STYLE', '0.45')),               # personality / vocal nuance
-                           'use_speaker_boost': True}}
+    if str(model).startswith('eleven_v3'):
+        # eleven_v3: stability 0.5 + similarity 0.8 tested clean for Gujarati; no style / speaker-boost fields.
+        settings = {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.50')),
+                    'similarity_boost': float(os.environ.get('ELEVENLABS_SIMILARITY', '0.80'))}
+    else:
+        settings = {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.40')),      # lower = more expressive, human delivery
+                    'similarity_boost': float(os.environ.get('ELEVENLABS_SIMILARITY', '0.80')),
+                    'style': float(os.environ.get('ELEVENLABS_STYLE', '0.45')),               # personality / vocal nuance
+                    'use_speaker_boost': True}
+    body = {'text': text, 'model_id': model, 'voice_settings': settings}
+    if EL_LANGUAGE:
+        body['language_code'] = EL_LANGUAGE
     try:
         r = json.load(_el(f'/v1/text-to-speech/{voice}/with-timestamps?output_format=mp3_44100_128', body))
         open(out, 'wb').write(base64.b64decode(r['audio_base64']))

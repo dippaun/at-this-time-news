@@ -409,16 +409,28 @@ def stem_overlap(say, quote):
     sw = [w for w in re.findall(r'[\u0A80-\u0AFF]{3,}', say)]; qw = {w[:3] for w in re.findall(r'[\u0A80-\u0AFF]{3,}', quote)}
     return 1.0 if not sw else sum(w[:3] in qw for w in sw) / len(sw)
 
-def verify(lines, hay):
-    H = norm(hay); out = []
+GU_SPELLING = str.maketrans({'ૂ': 'ુ', 'ી': 'િ', 'ઈ': 'ઇ', 'ઊ': 'ઉ'})
+def spell_fold(t):
+    """Fold Gujarati long/short vowel spelling variants (e.g. ઊંડું vs ઊંડુ) before verbatim quote lookup."""
+    return (t or '').translate(GU_SPELLING)
+
+def verify(lines, hay, headline=''):
+    H = norm(hay); HF = spell_fold(H); head = norm(headline); out = []
     for l in lines:
         say, q = norm(l.get('say')), norm(l.get('quote'))
         parts = [p.strip() for p in re.split(r'…|\.\.\.', q) if len(p.strip()) > 8]
-        ok = bool(parts) and all(p in H for p in parts)
+        ok = bool(parts) and all(p in H or spell_fold(p) in HF for p in parts)
         if re.search(SOURCES, say, re.I): ok = False
         if ok and not set(nums(say)) <= set(nums(q)): ok = False        # every number spoken must be in its quote, verbatim
         if ok and stem_overlap(say, q) < 0.45: ok = False
-        if ok and (len(say.split()) > 17 or re.search(r'ડૉ\.|ડો\.|\S+ભાઈ\b|\bશ્રી\s+\S+\s+\S+', say)): ok = False   # spoken lines stay short; no named individuals                # the line must stay close to its quote (no invented facts)
+        if ok and len(say.split()) > 17: ok = False                     # spoken lines stay short
+        if ok and re.search(r'ડૉ\.|ડો\.', say): ok = False
+        if ok:
+            # no named private individuals - unless the approved headline itself names that person
+            # (e.g. 'શિલ્પાબેન ચૌહાણની બદલી...'), in which case the name is the news.
+            names = [m.group(0).strip() for m in re.finditer(r'\S+(?:ભાઈ|બેન)\b|\bશ્રી\s+\S+', say)]
+            if names and not any(n in head for n in names):
+                ok = False
         say = re.sub(r'^(આજે|ગઈકાલે|ગઇકાલે|આવતીકાલે)\s*,?\s*', '', say)  # the bulletin airs later: no relative days
         say = re.sub(r'\s*‖\s*([.,!?]?)\s*$', r'\1', say); say = re.sub(r'\s*‖\s*', ' ‖ ', say).strip()   # pause marker only inside a line
         say = re.sub(r',\s*$', '.', say)
@@ -451,7 +463,7 @@ def story_segment(r, kal, work):
         body = body or norm(r['description'] or '') or norm(r['summary'] or '')
     hay = ' '.join([norm(r['title']), norm(r['description']), norm(r['summary'] or ''), body, hay])
     o = gemini_lines(r, body, kal) or {}
-    lines = verify(o.get('lines') or [], hay)
+    lines = verify(o.get('lines') or [], hay, norm(r['headline'] if 'headline' in r.keys() else '') or norm(r['title']))
     good = [l for l in lines if l['match']]
     if len(good) < 2:  # extractive fallback: first complete sentences of the article body (verbatim, so self-verifying)
         src = [x for x in split_sentences(body.replace('\n', ' ')) if 30 < len(x) < 200 and not re.match(r'^(આજે|ગઈકાલે)', x) and not re.search(BOILER, x, re.I) and not re.search(SOURCES, x, re.I) and not re.search(r'(\.\.\.|…)$', x)]
@@ -502,7 +514,7 @@ def story_segment(r, kal, work):
         j += 1
     if not ok or len(got) < 0.75 * len(hw): kicker, hook = '', ''   # compose splits the headline itself
     return {'id': r['id'], 'headline': head, 'tag': tag, 'location': place, 'locality': locality, 'accent': 'agri' if r['category'] == 'Agriculture' else 'news',
-            'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': reel_script.dedupe_story_lines([[strip_platform(reel_script.strip_filler(l['say'])), l['quote']] for l in good if len(strip_platform(l['say'])) >= 12]), 'checked': lines, 'kalavad_primary': kal,
+            'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': align_lines_to_headline(reel_script.clean_story_lines(reel_script.dedupe_story_lines([[strip_platform(reel_script.strip_filler(l['say'])), l['quote']] for l in good if len(strip_platform(l['say'])) >= 12])), head, hay), 'checked': lines, 'kalavad_primary': kal,
             'date_gu': date_gu(datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST)).split(' · ')[0] if r['published_at'] else '',
             'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
 
@@ -625,6 +637,46 @@ def transition(k, locality='', first_line=''):
     return reel_script.numbered_transition_for_story(k + 1)
 
 
+HEADLINE_TOPICS = [
+    # (headline cue, words that show the narration covers that cue)
+    ('તળાવ', ('તળાવ',)),
+    ('બદલી', ('બદલી', 'વિદાય')),
+    ('વિદાય', ('વિદાય', 'બદલી')),
+]
+
+def headline_topic_covered(headline, lines):
+    """False when the approved headline is about a topic (pond deepening, transfer/farewell) that no spoken line mentions."""
+    head = norm(headline)
+    spoken = ' '.join((l[0] if isinstance(l, (list, tuple)) else str(l)) for l in lines or [])
+    for cue, words in HEADLINE_TOPICS:
+        if cue in head and not any(w in spoken for w in words):
+            return False
+    return True
+
+def align_lines_to_headline(lines, headline, source_text):
+    """Make the narration open with the approved headline's main news.
+    If no spoken line covers the headline topic, pull the matching sentence from the article (verbatim).
+    If a covering line exists but is not first, move it first."""
+    head = norm(headline)
+    lines = [list(l) if isinstance(l, (list, tuple)) else [l, l] for l in lines or []]
+    cues = [(cue, words) for cue, words in HEADLINE_TOPICS if cue in head]
+    if not cues:
+        return lines
+    cue, words = cues[0]
+    idx = next((i for i, l in enumerate(lines) if any(w in l[0] for w in words)), None)
+    if idx is None:
+        src = norm(source_text)
+        sents = [x.strip() for x in re.split(r'(?<=[।.!?])\s+|\n+', src) if x.strip()]
+        pick = next((x for x in sents if cue in x and 12 <= len(x) <= 220), None)
+        if pick:
+            pick = spoken_clean(pick)
+            pick = re.sub(r'\s*તેમજ\s.*$', '.', pick) if len(pick) > 160 else pick
+            lines.insert(0, [pick, pick])
+            print('headline alignment: added article sentence for', cue)
+    elif idx > 0:
+        lines.insert(0, lines.pop(idx))
+    return lines
+
 def apply_custom_script(stories, custom_text):
     """Override generated lines with editor-edited Gujarati script from admin Reels tab."""
     txt = (custom_text or '').strip()
@@ -639,8 +691,13 @@ def apply_custom_script(stories, custom_text):
         return [[x, x] for x in out_l if x]
     if len(blocks) == len(stories):
         for s, b in zip(stories, blocks):
-            ls = to_lines(b)
-            if ls: s['lines'] = ls
+            ls = reel_script.clean_story_lines(to_lines(b))
+            if not ls:
+                continue
+            if not headline_topic_covered(s.get('headline') or '', ls):
+                print('custom script for story', s.get('id'), 'does not cover its approved headline; keeping generated narration')
+                continue
+            s['lines'] = ls
         return True
     all_lines = to_lines(txt)
     if not all_lines:
@@ -872,7 +929,7 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, 
     kal = all(s.get('kalavad_primary') for s in job_stories)
     flow = os.environ.get('ANCHOR_FLOW', '1') != '0'   # news-anchor cadence: spoken transitions + per-line prosody + explicit pauses
     def _story_lines(k, s):
-        ls = [l[0] for l in s['lines']]
+        ls = [l[0] for l in reel_script.clean_story_lines(s['lines'])]
         br = transition(k, s.get('locality') or s.get('location'), ls[0] if ls else '') if (flow and len(job_stories) > 1) else ''
         return ([('§' + br)] if br else []) + ls
     segs = ([('greet', GREET_K if kal else GREET)] +

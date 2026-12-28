@@ -155,6 +155,63 @@ def numbered_transition_for_story(n):
     return NUMBERED_TRANSITIONS[min(k, len(NUMBERED_TRANSITIONS)) - 1]
 
 
+
+# Numbered transitions ("બીજા સમાચાર.") and scraped / filler openers must never be spoken twice or at all.
+_TRANSITION_WORDS = 'પહેલા|પહેલો|પ્રથમ|બીજા|બીજો|ત્રીજા|ત્રીજો|ચોથા|ચોથો|પાંચમા|પાંચમો|છઠ્ઠા|છઠ્ઠો|સાતમા|સાતમો|આઠમા|આઠમો|નવમા|નવમો|દસમા|દસમો'
+LEADING_TRANSITION = re.compile(r'^\s*(?:' + _TRANSITION_WORDS + r')\s+સમાચાર\s*[.।:!,-]?\s*')
+TRANSITION_ONLY = re.compile(r'^\s*(?:' + _TRANSITION_WORDS + r')\s+સમાચાર\s*[.।:!,-]?\s*$')
+FILLER_BRIDGE = re.compile(
+    r'^\s*(?:હવે\s+(?:આગળ\s+)?(?:વધીએ|વાત\s+કરીએ|જોઈએ)|(?:આગળ|હવે)\s+વધીએ|પછી\s+વાત\s+કરીએ|પહેલા\s+વાત\s+કરીએ)[^.।!?]*[.।!?]?\s*'
+)
+SCRAPED_PREFIX = re.compile(
+    r'(?:^|(?<=\s))(?:[\u0A80-\u0AFF]+\s+){0,3}?(?:વિસ્તારમાંથી|પંથકમાંથી|જિલ્લામાંથી|શહેરમાંથી|ગામમાંથી)?\s*તાજા\s+સમાચાર\s*[:：-]\s*'
+)
+
+
+def strip_leading_transitions(text):
+    """Remove numbered transitions (and filler bridges) from the start of a line, repeatedly."""
+    t = str(text or '').strip()
+    for _ in range(6):
+        n = LEADING_TRANSITION.sub('', t)
+        n = FILLER_BRIDGE.sub('', n)
+        if n == t:
+            break
+        t = n.strip()
+    return t.strip()
+
+
+def strip_scraped_prefix(text):
+    """Drop scraped lead-ins such as 'કાલાવડ વિસ્તારમાંથી તાજા સમાચાર:' anywhere a line starts with them."""
+    t = str(text or '')
+    t = SCRAPED_PREFIX.sub(' ', t)
+    return re.sub(r'\s+', ' ', t).strip()
+
+
+def clean_spoken_line(text):
+    """One spoken story line: no scraped prefix, no leading numbered transition / filler bridge."""
+    t = strip_filler(strip_publishers(str(text or '')))
+    t = strip_scraped_prefix(t)
+    t = strip_leading_transitions(t)
+    t = strip_scraped_prefix(t)
+    return t.strip()
+
+
+def clean_story_lines(lines):
+    """Clean [say, quote] pairs (or strings) of one story; drop lines that were only a transition / bridge."""
+    out, seen = [], []
+    for item in lines or []:
+        is_pair = isinstance(item, (list, tuple))
+        say = item[0] if is_pair else item
+        say = clean_spoken_line(say)
+        if not say or TRANSITION_ONLY.match(say) or is_filler_only(say):
+            continue
+        if any(is_near_duplicate(say, prev) for prev in seen):
+            continue
+        seen.append(say)
+        out.append([say, item[1] if is_pair and len(item) > 1 else say] if is_pair else say)
+    return out
+
+
 def published_ms(value):
     if value is None or value == '':
         return None

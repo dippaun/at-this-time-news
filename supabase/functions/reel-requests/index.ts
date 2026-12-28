@@ -57,7 +57,7 @@ Deno.serve(async (req) => {
       const id = Number(body.id);
       if (!id) return json({ error: 'bad id' }, 400);
       const [q] = await sql`select custom_script, script, caption, title, ad_campaign_id, promo_mode from public.reel_requests where id = ${id}`;
-      const custom = (q?.custom_script || q?.script || '').trim();
+      const custom = (q?.custom_script || '').trim();
       return json({ ok: true, custom_script: custom, title: q?.title || '', caption: q?.caption || '', ad_campaign_id: q?.ad_campaign_id ?? 7, promo_mode: q?.promo_mode || 'default' });
     }
 
@@ -106,11 +106,11 @@ Deno.serve(async (req) => {
       });
       return json({
         ok: true,
-        request: { id: q.id, post_ids: postIds, story_ids: storyIds, title: q.title || '', custom_script: (q.custom_script || q.script || ''), caption: q.caption || '', mandi_endcard: q.mandi_endcard !== false, status: q.status, ad_campaign_id: q.ad_campaign_id ?? 7, promo_mode: q.promo_mode || 'default' },
+        request: { id: q.id, post_ids: postIds, story_ids: storyIds, title: q.title || '', custom_script: (q.custom_script || ''), caption: q.caption || '', mandi_endcard: q.mandi_endcard !== false, status: q.status, ad_campaign_id: q.ad_campaign_id ?? 7, promo_mode: q.promo_mode || 'default' },
         stories: orderedStories,
         posts: postsWithPhoto,
         mandi_rates: mandi,
-        custom_script: (q.custom_script || q.script || ''),
+        custom_script: (q.custom_script || ''),
         caption: q.caption || '',
         ad_campaign_id: q.ad_campaign_id ?? 7,
         promo_mode: q.promo_mode || 'default',
