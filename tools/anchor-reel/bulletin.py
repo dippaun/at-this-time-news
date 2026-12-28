@@ -595,24 +595,14 @@ def extract_locality(r, body, ai_loc=''):
     return cand or ''
 
 def transition(k, locality='', first_line=''):
-    """Natural, non-repetitive TV-anchor bridge before story k (0-based).
-    NEVER repeats 'વાત કરીએ કાલાવડની'. If the first spoken line already opens with the specific village/locality,
-    k=0 flows straight from the greeting and k>=1 uses a varied neutral pivot so the place name is not said twice."""
-    loc = norm(locality)
-    fl = norm(first_line)
-    specific = bool(loc) and loc not in GENERIC_PLACES
-    core = loc.split()[0] if loc else ''
-    already_named = specific and (loc in fl[:65] or (len(core) >= 3 and core in fl[:65]))
-    if k == 0:
-        if already_named:
-            return ''
-        if specific:
-            return f'સૌથી પહેલા સમાચાર {loc}થી.'
+    """Spoken bridge before story k (0-based).
+    Deep (28 Dec 2026): story 1 starts directly after the greeting; every later story is introduced ONLY by a simple
+    numbered transition: 'બીજા સમાચાર.', 'ત્રીજા સમાચાર.', 'ચોથા સમાચાર.', ... No 'હવે વધીએ અગત્યના સમાચાર ઉપર',
+    'હવે આગળ વધીએ...' or 'હવે વાત કરીએ...' bridge lines."""
+    if k <= 0:
         return ''
-    village = reel_script.find_village_name(loc) or (loc if specific and reel_script.find_village_name(loc + ' ગામ') else '')
-    if already_named or not village:
-        return reel_script.anchor_transition(k - 1, '')
-    return reel_script.anchor_transition(k - 1, village)
+    return reel_script.numbered_transition_for_story(k + 1)
+
 
 def apply_custom_script(stories, custom_text):
     """Override generated lines with editor-edited Gujarati script from admin Reels tab."""

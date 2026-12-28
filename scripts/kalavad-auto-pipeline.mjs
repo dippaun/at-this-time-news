@@ -23,6 +23,21 @@ import { resolveArticlePhoto, defaultFetchPhoto } from '../lib/real-photo.mjs';
 import { formatSourceLine } from '../lib/slide2.mjs';
 import { isAutoPublishEnabled, publishBatch } from '../lib/ig-autopublish.mjs';
 import { isAutoApproveEnabled, decideAutoApproveStatus } from '../lib/auto-approve.mjs';
+import {
+  GOOGLE_NEWS_FEEDS,
+  PUBLISHER_RSS_FEEDS,
+  LISTING_SOURCES,
+  MOBILE_UA,
+  fetchArticleHtml,
+  extractArticleParagraphs,
+  extractPageTitle,
+  extractPagePublishedMs,
+  parseDivyaListing,
+  parseNewsSitemap,
+  parseUrlSitemap,
+  looksKalavadRelated,
+} from '../lib/kalavad-sources.mjs';
+import fsSync from 'node:fs';
 
 const args = process.argv.slice(2);
 const argNum = (name, def) => {
@@ -40,13 +55,15 @@ const SUPABASE_URL = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const USE_DIRECT_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
-const FEEDS = [
-  { name: 'Google News Kalavad GU', url: 'https://news.google.com/rss/search?q=%E0%AA%95%E0%AA%BE%E0%AA%B2%E0%AA%BE%E0%AA%B5%E0%AA%A1+when:1d&hl=gu&gl=IN&ceid=IN:gu', priority: 100 },
-  { name: 'Google News Kalavad Taluka GU', url: 'https://news.google.com/rss/search?q=%E0%AA%95%E0%AA%BE%E0%AA%B2%E0%AA%BE%E0%AA%B5%E0%AA%A1+%E0%AA%A4%E0%AA%BE%E0%AA%B2%E0%AB%81%E0%AA%95%E0%AA%BE+when:1d&hl=gu&gl=IN&ceid=IN:gu', priority: 95 },
-  { name: 'Google News Kalavad Jamnagar GU', url: 'https://news.google.com/rss/search?q=%E0%AA%95%E0%AA%BE%E0%AA%B2%E0%AA%BE%E0%AA%B5%E0%AA%A1+%E0%AA%9C%E0%AA%BE%E0%AA%AE%E0%AA%A8%E0%AA%97%E0%AA%B0+when:1d&hl=gu&gl=IN&ceid=IN:gu', priority: 90 },
-  { name: 'Google News Kalavad Villages GU', url: 'https://news.google.com/rss/search?q=(%E0%AA%A8%E0%AA%BF%E0%AA%95%E0%AA%BE%E0%AA%B5%E0%AA%BE+OR+%E0%AA%AE%E0%AB%8B%E0%AA%9F%E0%AA%BE+%E0%AA%B5%E0%AA%A1%E0%AA%BE%E0%AA%B3%E0%AA%BE+OR+%E0%AA%9B%E0%AA%A4%E0%AA%B0+OR+%E0%AA%B8%E0%AA%A4%E0%AB%80%E0%AA%AF%E0%AA%BE+OR+%E0%AA%AC%E0%AA%BE%E0%AA%B2%E0%AA%82%E0%AA%AD%E0%AA%A1%E0%AB%80+OR+%E0%AA%B6%E0%AB%80%E0%AA%A4%E0%AA%B3%E0%AA%BE)+%E0%AA%95%E0%AA%BE%E0%AA%B2%E0%AA%BE%E0%AA%B5%E0%AA%A1+when:1d&hl=gu&gl=IN&ceid=IN:gu', priority: 88 },
-  { name: 'Google News Kalavad Police/Weather', url: 'https://news.google.com/rss/search?q=%E0%AA%95%E0%AA%BE%E0%AA%B2%E0%AA%BE%E0%AA%B5%E0%AA%A1+(%E0%AA%AA%E0%AB%8B%E0%AA%B2%E0%AB%80%E0%AA%B8+OR+%E0%AA%85%E0%AA%95%E0%AA%B8%E0%AB%8D%E0%AA%AE%E0%AA%BE%E0%AA%A4+OR+%E0%AA%B5%E0%AA%B0%E0%AA%B8%E0%AA%BE%E0%AA%A6+OR+%E0%AA%AF%E0%AA%BE%E0%AA%B0%E0%AB%8D%E0%AA%A1)+when:1d&hl=gu&gl=IN&ceid=IN:gu', priority: 85 },
-];
+const FEEDS = [...GOOGLE_NEWS_FEEDS, ...PUBLISHER_RSS_FEEDS];
+const KALAVAD_TERMS = (() => {
+  try {
+    const model = JSON.parse(fsSync.readFileSync(new URL('../config/kalavad-news-engine.json', import.meta.url), 'utf8'));
+    return [...(model.kalavad_aliases || []), ...(model.villages || []).flatMap((v) => [v.gu, v.en])].filter((t) => t && String(t).length >= 4);
+  } catch {
+    return ['કાલાવડ', 'kalavad'];
+  }
+})();
 
 async function fetchWithRetry(url, init = {}, retries = 2, backoffMs = 1200) {
   let lastErr = null;
@@ -156,6 +173,29 @@ async function fetchRssFeed(feed) {
   }
 }
 
+
+/** Fetch a publisher listing / sitemap page and return normalized feed items. */
+async function fetchListingSource(source) {
+  try {
+    const res = await fetchArticleHtml(source.url, { timeoutMs: 15000 });
+    if (!res.ok) {
+      console.warn(`[listing] ${source.name} HTTP ${res.status}`);
+      return [];
+    }
+    let items = [];
+    if (source.kind === 'divya-listing') items = parseDivyaListing(res.html, source);
+    else if (source.kind === 'news-sitemap') items = parseNewsSitemap(res.html, source);
+    else if (source.kind === 'url-sitemap') items = parseUrlSitemap(res.html, source);
+    // Broad Jamnagar/Gujarat listings: keep only items that name Kalavad or a Kalavad taluka village
+    // (URL-sitemap items have no title yet, so they are matched on the English URL slug).
+    items = items.filter((it) => looksKalavadRelated(it, KALAVAD_TERMS));
+    return items;
+  } catch (e) {
+    console.warn(`[listing] ${source.name} failed: ${e?.message || e}`);
+    return [];
+  }
+}
+
 /** Resolve a news.google.com/rss/articles/... redirect link to the real publisher article URL. */
 async function resolveGoogleNewsUrl(link) {
   try {
@@ -197,14 +237,10 @@ async function resolveArticlePage(item) {
   const images = [...(item.imageCandidates || [])];
 
   try {
-    const res = await fetchWithRetry(finalUrl, {
-      headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
-      redirect: 'follow',
-      timeoutMs: 10000,
-    }, 1);
+    const res = await fetchArticleHtml(finalUrl, { timeoutMs: 12000 });
     if (res.url && /^https?:\/\//i.test(res.url)) finalUrl = res.url;
-    if (!res.ok) return { ...item, link: finalUrl, body, publisher, imageCandidates: images };
-    const html = (await res.text()).slice(0, 250000);
+    if (!res.ok) return { ...item, link: finalUrl, body, publisher, imageCandidates: images, fetchStatus: res.status };
+    const html = res.html.slice(0, 600000);
 
     const meta = (prop) => {
       const re1 = new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']+)["']`, 'i');
@@ -219,20 +255,40 @@ async function resolveArticlePage(item) {
     const siteName = meta('og:site_name');
     if (!publisher && siteName) publisher = cleanPublisherName(siteName);
 
+    // Sitemap items without a title: take the publisher headline from the article page.
+    let title = item.title;
+    if (!title || item.titleFromPage) {
+      const pt = sanitizeHeadline(stripPublisherSuffix(extractPageTitle(html), publisher));
+      if (pt) title = pt;
+    }
+    let publishedMs = item.publishedMs;
+    if (item.titleFromPage) {
+      const pm = extractPagePublishedMs(html);
+      if (pm) publishedMs = pm;
+    }
+
     // Prefer the fuller of og:description / meta description (og:description is often cut with "…").
     const descCands = [meta('og:description'), meta('description')]
       .map((d) => sanitizePosterText(stripNewsBoilerplate(d)))
-      .filter(Boolean)
+      .filter((d) => d && !/^(divyabhaskar|divya bhaskar)$/i.test(d.trim()))
       .sort((a, b) => b.replace(/[…]+$|\.\.\.$/, '').length - a.replace(/[…]+$|\.\.\.$/, '').length);
     const ogDesc = descCands[0] || '';
-    // Extract clean <p> paragraphs from the article. The tag name must be exactly "p":
-    // a bare <p[^>]*> also matches SVG <path ...> and swallows the site header/nav text.
-    const pMatches = [...html.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p\s*>/gi)]
-      .map((m) => sanitizePosterText(stripNewsBoilerplate(decodeHtml(m[1]))))
-      .filter((t) => t.length >= 30 && /[\u0A80-\u0AFF]/.test(t));
+    // Extract clean paragraphs (<br>-separated blocks split; JSON templateContent fallback).
+    const pMatches = extractArticleParagraphs(html, (t) => sanitizePosterText(stripNewsBoilerplate(t)));
 
-    const combinedBody = [ogDesc, ...pMatches.slice(0, 6)].filter(Boolean).join('\n');
-    if (combinedBody.length > body.length) body = combinedBody.slice(0, 2500);
+    const paraText = pMatches.slice(0, 12).join('\n');
+    const combinedBody = paraText.length >= 200 ? paraText : [ogDesc, paraText].filter(Boolean).join('\n');
+    if (combinedBody.length > body.length) body = combinedBody.slice(0, 4000);
+    return {
+      ...item,
+      title,
+      publishedMs,
+      publishedIso: new Date(publishedMs).toISOString(),
+      link: finalUrl,
+      publisher: cleanPublisherName(publisher),
+      body,
+      imageCandidates: [...new Set(images)],
+    };
   } catch {
     // Non-fatal: keep RSS fields
   }
@@ -366,8 +422,9 @@ async function main() {
   const seenTitles = existingStories.map((s) => String(s.title || ''));
 
   // 2. Fetch feeds in parallel
-  const batches = await Promise.all(FEEDS.map(fetchRssFeed));
+  const batches = await Promise.all([...FEEDS.map(fetchRssFeed), ...LISTING_SOURCES.map(fetchListingSource)]);
   const rawAll = batches.flat();
+  summary.feeds_scanned = FEEDS.length + LISTING_SOURCES.length;
   summary.raw_items = rawAll.length;
 
   // Sort newest-first
@@ -387,6 +444,19 @@ async function main() {
     }
 
     const item = await resolveArticlePage(raw);
+    // Sitemap lastmod can differ from the real publish time; re-check the strict 24h window after resolving.
+    if (!isFreshNews(item.publishedMs, startedAt)) {
+      summary.dropped.outside_24h_window++;
+      continue;
+    }
+    if (!item.title) {
+      summary.dropped.other++;
+      continue;
+    }
+    if (seenTitles.some((t) => isSimilarHeadline(t, item.title))) {
+      summary.dropped.duplicate++;
+      continue;
+    }
     if (seenLinks.has(item.link)) {
       summary.dropped.duplicate++;
       continue;

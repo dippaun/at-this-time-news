@@ -42,9 +42,9 @@ const noVillageBuilt = buildSpokenReelScript(noVillage);
 const noVillageTransition = anchorTransition(1, findVillageName(`${noVillage.headline} ${noVillage.summary}`));
 check(!findVillageName(`${noVillage.headline} ${noVillage.summary}`), '2. post without a village name is detected as village-less');
 check(!/ગામ/.test(noVillageBuilt.script), '2. village-less script never forces ગામ');
-check(/મહત્વના મુદ્દા|મહત્વનો મુદ્દો/.test(noVillageTransition), '2. village-less transition uses મહત્વના મુદ્દા');
-check(noVillageTransition.includes('હવે આગળ વધીએ બીજા મહત્વના મુદ્દા પર') || /મહત્વના મુદ્દા પર/.test(noVillageTransition), '2. transition includes હવે આગળ વધીએ બીજા મહત્વના મુદ્દા પર wording');
-check(NEWSROOM_REF.transitions.without_village[0] === 'હવે આગળ વધીએ બીજા મહત્વના મુદ્દા પર.', '2. newsroom reference stores the requested transition');
+check(noVillageTransition === 'ત્રીજા સમાચાર.', '2. village-less transition is the simple numbered transition');
+check(anchorTransition(0, '') === 'બીજા સમાચાર.' && anchorTransition(0, 'છતર') === 'બીજા સમાચાર.', '2. story 2 transition is બીજા સમાચાર.');
+check(!/વધીએ|વાત કરીએ/.test([0, 1, 2, 3, 4, 5].map((i) => anchorTransition(i, 'છતર')).join(' ')), '2. no હવે વધીએ / વાત કરીએ bridge lines');
 
 const villagePost = {
   headline: 'છતર ગામે પીવાના પાણીની સમસ્યા',
@@ -100,7 +100,7 @@ sys.path.insert(0, 'tools/anchor-reel')
 import reel_script as r
 assert r.find_village_name('છતર ગામે પાણી') == 'છતર'
 assert r.find_village_name('કાલાવડમાં પાણીની તંગી') == ''
-assert 'મહત્વના મુદ્દા' in r.anchor_transition(0, '')
+assert r.anchor_transition(0, '') == 'બીજા સમાચાર.', r.anchor_transition(0, '')
 lines = r.dedupe_spoken_lines(['કાલાવડમાં પાણીની તંગી.', 'કાલાવડમાં પાણીની તંગી. આ સિવાયની વધુ વિગતો ઉપલબ્ધ નથી.'])
 assert len(lines) == 1, lines
 photo = r.prefer_reel_photo({'media_override': {'url': 'https://x/storage/v1/object/public/post-media/ai/ref-1.jpg', 'source': 'ai-ref'}}, {'image_url': 'https://publisher.test/wm.jpg'})

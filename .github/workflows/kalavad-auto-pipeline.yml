@@ -22,6 +22,11 @@ on:
         required: false
         default: '5'
         type: string
+      post_ids:
+        description: 'Optional one-time comma-separated post IDs to publish to Instagram, bypassing only the 24h ready-list for these IDs'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: kalavad-auto-pipeline
@@ -63,8 +68,14 @@ jobs:
           IG_MAX_POSTS_PER_RUN: ${{ vars.IG_MAX_POSTS_PER_RUN || '3' }}
           PIPELINE_DRY_RUN: ${{ inputs.dry_run || 'false' }}
           PIPELINE_LIMIT: ${{ inputs.limit || '5' }}
+          IG_POST_IDS: ${{ inputs.post_ids || '' }}
         run: |
           set +x
+          if [ -n "$IG_POST_IDS" ]; then
+            echo "Explicit one-time Instagram publish for post IDs: $IG_POST_IDS"
+            node scripts/ig-autopublish.mjs --post-ids="$IG_POST_IDS"
+            exit $?
+          fi
           echo "Supabase direct credentials: URL=$([ -n "$SUPABASE_URL" ] && echo set || echo missing), SERVICE_ROLE=$([ -n "$SUPABASE_SERVICE_ROLE_KEY" ] && echo set || echo missing); bridge worker secret=$([ -n "$ATUR_BRIDGE_WORKER_SECRET" ] && echo set || echo missing)"
           echo "Auto-approve verified news flag=${AUTO_APPROVE_VERIFIED_NEWS:-unset}"
           echo "Instagram autopublish flag=$IG_AUTOPUBLISH_ENABLED, IG_USER_ID=$([ -n "$IG_USER_ID" ] && echo set || echo missing), IG_ACCESS_TOKEN=$([ -n "$IG_ACCESS_TOKEN" ] && echo set || echo missing)"

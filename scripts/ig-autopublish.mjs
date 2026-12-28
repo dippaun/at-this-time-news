@@ -12,6 +12,8 @@ const SUPABASE_URL = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const limitArg = process.argv.find((a) => a.startsWith('--limit='));
 const LIMIT = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 3) : Number(process.env.IG_MAX_POSTS_PER_RUN || 3);
+const idsArg = process.argv.find((a) => a.startsWith('--post-ids='));
+const POST_IDS = (idsArg ? idsArg.split('=')[1] : (process.env.IG_POST_IDS || '')).split(',').map((x) => x.trim()).filter(Boolean);
 
 async function supa(pathAndQuery, init = {}) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${pathAndQuery}`, {
@@ -37,6 +39,32 @@ async function main() {
     console.log(JSON.stringify({ ok: true, live, dryRun: !live, note: 'Neither SUPABASE_SERVICE_ROLE_KEY nor ATUR_BRIDGE_WORKER_SECRET configured; nothing to publish.' }));
     return;
   }
+  // One-time explicit post-id publish (today's portal backfill). Does not change the scheduled 24h ready query.
+  if (POST_IDS.length) {
+    const rows = [];
+    const rejected = [];
+    for (const id of POST_IDS) {
+      if (String(id) === '7') { rejected.push({ id, reason: 'protected_promo' }); continue; }
+      const got = await callAturBridge({ op: 'get_post', post_id: id });
+      const post = got.post || got;
+      if (!post || post.id == null) { rejected.push({ id, reason: 'not_found' }); continue; }
+      if (post.status !== 'approved') { rejected.push({ id, reason: 'not_approved', status: post.status }); continue; }
+      if (post.active === false) { rejected.push({ id, reason: 'inactive' }); continue; }
+      if (post.story_kalavad !== true) { rejected.push({ id, reason: 'not_kalavad' }); continue; }
+      if (post.ig_media_id || post.ig_published_at) { rejected.push({ id, reason: 'already_published', ig_media_id: post.ig_media_id || null }); continue; }
+      rows.push(post);
+    }
+    const batch = await publishBatch(rows, {
+      maxPerRun: Math.max(rows.length, 1),
+      onPublished: async ({ postId, ig_media_id, ig_published_at }) => {
+        await callAturBridge({ op: 'mark_ig_published', post_id: postId, ig_media_id, ig_published_at });
+      },
+    });
+    console.log(JSON.stringify({ mode: 'explicit_post_ids', requested: POST_IDS, rejected, ready_post_ids: rows.map((r) => r.id), ...batch }, null, 2));
+    if (batch.failed > 0) process.exit(1);
+    return;
+  }
+
   // Approved + not yet published, restricted to Kalavad stories within the strict 24h window, active posts, never promo id 7.
   let rows;
   if (useDirect) {

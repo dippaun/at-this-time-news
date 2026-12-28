@@ -127,13 +127,32 @@ def find_village_name(text):
     return ''
 
 
+# Deep (28 Dec 2026): between stories use ONLY simple numbered transitions ("બીજા સમાચાર.", "ત્રીજા સમાચાર.", ...).
+NUMBERED_TRANSITIONS = [
+    'પહેલા સમાચાર.',
+    'બીજા સમાચાર.',
+    'ત્રીજા સમાચાર.',
+    'ચોથા સમાચાર.',
+    'પાંચમા સમાચાર.',
+    'છઠ્ઠા સમાચાર.',
+    'સાતમા સમાચાર.',
+    'આઠમા સમાચાર.',
+    'નવમા સમાચાર.',
+    'દસમા સમાચાર.',
+]
+
+
 def anchor_transition(index, village=''):
     i = max(0, int(index or 0))
-    if village:
-        opts = NEWSROOM_REF['transitions']['with_village']
-        return opts[i % len(opts)].replace('{village}', village)
-    opts = NEWSROOM_REF['transitions']['without_village']
-    return opts[i % len(opts)]
+    story_no = i + 2  # bridge index 0 precedes the 2nd story
+    return NUMBERED_TRANSITIONS[min(story_no, len(NUMBERED_TRANSITIONS)) - 1]
+
+
+def numbered_transition_for_story(n):
+    k = max(1, int(n or 1))
+    if k == 1:
+        return ''
+    return NUMBERED_TRANSITIONS[min(k, len(NUMBERED_TRANSITIONS)) - 1]
 
 
 def published_ms(value):
