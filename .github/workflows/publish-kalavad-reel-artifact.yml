@@ -44,6 +44,10 @@ jobs:
           ls -la out/reel.mp4 out/poster.jpg
           test -s out/reel.mp4
           test -s out/poster.jpg
+          if ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
           ffprobe -v error -show_entries format=duration,size -of default=nw=1 out/reel.mp4
 
       - name: Replace release assets with this render
