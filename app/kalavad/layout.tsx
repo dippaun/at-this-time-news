@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import './kalavad-glass.css';
 
 // Every /kalavad/ page is the AT THIS TIME KALAVAD edition (tab titles, link previews).
 export const metadata: Metadata = {

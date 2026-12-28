@@ -1,0 +1,252 @@
+/* AT THIS TIME KALAVAD — 2027 Bento Glass UI (strictly scoped to .kalavad-glass-root) */
+
+.kalavad-glass-root {
+  --k-bg-0: #05060f;
+  --k-bg-1: #090b1a;
+  --k-glass-bg: rgba(18, 21, 36, 0.48);
+  --k-glass-bg-strong: rgba(15, 18, 34, 0.68);
+  --k-glass-border: rgba(255, 255, 255, 0.11);
+  --k-glass-border-hover: rgba(255, 255, 255, 0.22);
+  --k-glass-highlight: rgba(255, 255, 255, 0.16);
+  --k-text: #f8fafc;
+  --k-text-muted: #94a3b8;
+  --k-violet: #8b5cf6;
+  --k-cyan: #22d3ee;
+  --k-magenta: #ec4899;
+  --k-emerald: #34d399;
+
+  position: relative;
+  min-height: 100vh;
+  background: radial-gradient(circle at 50% 0%, #0d1026 0%, var(--k-bg-1) 42%, var(--k-bg-0) 100%);
+  color: var(--k-text);
+  overflow-x: clip;
+  isolation: isolate;
+}
+
+/* Ambient Drifting Neon Orbs Layer */
+.k-orbs {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.k-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(125px);
+  will-change: transform, opacity;
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.9s ease;
+}
+
+.k-orb-violet {
+  width: 44vw;
+  height: 44vw;
+  min-width: 340px;
+  min-height: 340px;
+  top: -12%;
+  left: 16%;
+  background: radial-gradient(circle, rgba(124, 58, 237, 0.56) 0%, rgba(139, 92, 246, 0.18) 55%, transparent 75%);
+  opacity: 0.72;
+  animation: kOrbDriftA 22s ease-in-out infinite alternate;
+}
+
+.k-orb-cyan {
+  width: 38vw;
+  height: 38vw;
+  min-width: 300px;
+  min-height: 300px;
+  top: -6%;
+  right: -8%;
+  background: radial-gradient(circle, rgba(6, 182, 212, 0.52) 0%, rgba(34, 211, 238, 0.16) 55%, transparent 75%);
+  opacity: 0.65;
+  animation: kOrbDriftB 26s ease-in-out infinite alternate;
+}
+
+.k-orb-magenta {
+  width: 42vw;
+  height: 42vw;
+  min-width: 320px;
+  min-height: 320px;
+  bottom: -14%;
+  left: 26%;
+  background: radial-gradient(circle, rgba(236, 72, 153, 0.48) 0%, rgba(244, 63, 142, 0.16) 55%, transparent 75%);
+  opacity: 0.62;
+  animation: kOrbDriftC 24s ease-in-out infinite alternate;
+}
+
+.k-orb-indigo {
+  width: 32vw;
+  height: 32vw;
+  min-width: 260px;
+  min-height: 260px;
+  bottom: 8%;
+  right: 8%;
+  background: radial-gradient(circle, rgba(79, 70, 229, 0.42) 0%, rgba(99, 102, 241, 0.12) 58%, transparent 75%);
+  opacity: 0.52;
+  animation: kOrbDriftA 30s ease-in-out infinite alternate-reverse;
+}
+
+/* Tab-reactive ambient orb coordinate shifts */
+.kalavad-glass-root[data-tab="reels"] .k-orb-magenta { transform: translate3d(14vw, -22vh, 0) scale(1.16); opacity: 0.78; }
+.kalavad-glass-root[data-tab="reels"] .k-orb-cyan { transform: translate3d(-18vw, 18vh, 0) scale(0.95); opacity: 0.55; }
+.kalavad-glass-root[data-tab="reels"] .k-orb-violet { transform: translate3d(-8vw, 10vh, 0) scale(1.06); opacity: 0.68; }
+
+.kalavad-glass-root[data-tab="video"] .k-orb-cyan { transform: translate3d(-16vw, 10vh, 0) scale(1.18); opacity: 0.8; }
+.kalavad-glass-root[data-tab="video"] .k-orb-violet { transform: translate3d(12vw, 14vh, 0) scale(1.08); opacity: 0.74; }
+.kalavad-glass-root[data-tab="video"] .k-orb-magenta { transform: translate3d(-12vw, -10vh, 0) scale(0.9); opacity: 0.48; }
+
+.kalavad-glass-root[data-tab="krushi"] .k-orb-cyan { transform: translate3d(-22vw, 6vh, 0) scale(1.2); opacity: 0.82; }
+.kalavad-glass-root[data-tab="krushi"] .k-orb-magenta { transform: translate3d(16vw, -8vh, 0) scale(0.88); opacity: 0.45; }
+
+.kalavad-glass-root[data-tab="gaam"] .k-orb-violet { transform: translate3d(18vw, 6vh, 0) scale(1.16); opacity: 0.8; }
+.kalavad-glass-root[data-tab="gaam"] .k-orb-magenta { transform: translate3d(-14vw, -18vh, 0) scale(1.1); opacity: 0.7; }
+
+.kalavad-glass-root[data-tab="civic"] .k-orb-indigo { transform: translate3d(-20vw, -20vh, 0) scale(1.22); opacity: 0.76; }
+.kalavad-glass-root[data-tab="civic"] .k-orb-cyan { transform: translate3d(-8vw, 14vh, 0) scale(1.1); opacity: 0.72; }
+
+.kalavad-glass-root[data-tab="crime"] .k-orb-magenta { transform: translate3d(-10vw, -26vh, 0) scale(1.22); opacity: 0.82; }
+.kalavad-glass-root[data-tab="crime"] .k-orb-violet { transform: translate3d(14vw, 8vh, 0) scale(1.05); opacity: 0.65; }
+
+.kalavad-glass-root[data-tab="events"] .k-orb-magenta { transform: translate3d(12vw, -14vh, 0) scale(1.15); opacity: 0.76; }
+.kalavad-glass-root[data-tab="events"] .k-orb-cyan { transform: translate3d(-10vw, 12vh, 0) scale(1.12); opacity: 0.74; }
+
+.kalavad-glass-root[data-tab="mandi"] .k-orb-cyan { transform: translate3d(-18vw, 24vh, 0) scale(1.22); opacity: 0.82; }
+.kalavad-glass-root[data-tab="mandi"] .k-orb-indigo { transform: translate3d(-12vw, -16vh, 0) scale(1.14); opacity: 0.68; }
+
+@keyframes kOrbDriftA {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(3.5vw, 4vh, 0) scale(1.08); }
+}
+
+@keyframes kOrbDriftB {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-4vw, 3vh, 0) scale(1.06); }
+}
+
+@keyframes kOrbDriftC {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(3vw, -4vh, 0) scale(1.1); }
+}
+
+/* Signature 2027 Glassmorphism Surfaces */
+.k-glass {
+  background: var(--k-glass-bg);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid var(--k-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--k-glass-highlight),
+    0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.k-glass-strong {
+  background: var(--k-glass-bg-strong);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 24px 60px rgba(0, 0, 0, 0.58);
+}
+
+.k-glass-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--k-glass-bg);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid var(--k-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--k-glass-highlight),
+    0 20px 50px rgba(0, 0, 0, 0.45);
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.3s ease,
+    box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.3s ease;
+}
+
+.k-glass-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 0%),
+    rgba(255, 255, 255, 0.11),
+    rgba(139, 92, 246, 0.05) 38%,
+    transparent 65%
+  );
+  z-index: 1;
+}
+
+.k-glass-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--k-glass-border-hover);
+  background: rgba(24, 28, 48, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 28px 64px rgba(0, 0, 0, 0.55),
+    0 0 32px rgba(139, 92, 246, 0.12);
+}
+
+.k-glass-card:hover::before {
+  opacity: 1;
+}
+
+.k-pill-active {
+  background: rgba(139, 92, 246, 0.24);
+  border: 1px solid rgba(167, 139, 250, 0.42);
+  box-shadow:
+    0 0 24px rgba(139, 92, 246, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+/* Neon tinted category badges (15% fill + luminous text) */
+.k-neon-violet { background: rgba(139, 92, 246, 0.16); color: #c4b5fd; border: 1px solid rgba(139, 92, 246, 0.32); }
+.k-neon-cyan { background: rgba(6, 182, 212, 0.16); color: #67e8f9; border: 1px solid rgba(6, 182, 212, 0.32); }
+.k-neon-magenta { background: rgba(236, 72, 153, 0.16); color: #f9a8d4; border: 1px solid rgba(236, 72, 153, 0.32); }
+.k-neon-emerald { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.32); }
+.k-neon-amber { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.32); }
+.k-neon-rose { background: rgba(244, 63, 94, 0.18); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.35); }
+
+/* Smooth Ticker */
+@keyframes kTickerScroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.k-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: kTickerScroll 42s linear infinite;
+}
+
+.k-ticker-wrap:hover .k-ticker-track {
+  animation-play-state: paused;
+}
+
+/* Subtle custom dark scrollbar inside Kalavad root */
+.kalavad-glass-root ::-webkit-scrollbar { width: 6px; height: 6px; }
+.kalavad-glass-root ::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.03); }
+.kalavad-glass-root ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 9999px; }
+.kalavad-glass-root ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.25); }
+
+@media (prefers-reduced-motion: reduce) {
+  .k-orb,
+  .k-ticker-track {
+    animation: none !important;
+    transition: none !important;
+  }
+  .k-glass-card {
+    transition: none !important;
+  }
+  .k-glass-card:hover {
+    transform: none !important;
+  }
+}
