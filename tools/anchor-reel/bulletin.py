@@ -289,7 +289,9 @@ def by_ids(c, ids):
     rows = []
     sel = _sel(c)
     for i in ids:
-        r = c.execute(sel + 'where i.id=? order by p.id desc limit 1', (i,)).fetchone()
+        # An item can carry several posts (older duplicates / stale re-generations). Prefer the approved,
+        # most recently updated post so a stale duplicate never puts another story's headline on screen.
+        r = c.execute(sel + "where i.id=? order by case when p.status='approved' then 0 else 1 end, p.updated_at desc, p.id desc limit 1", (i,)).fetchone()
         if not r:  # item without a draft post yet
             r = c.execute(sel.replace('join posts', 'left join posts') + 'where i.id=? limit 1', (i,)).fetchone()
         if not r: raise SystemExit(f'story {i} not found')
@@ -423,6 +425,24 @@ def verify(lines, hay):
         out.append({'say': say, 'quote': q, 'match': ok})
     return out
 
+def fit_reel_headline(head, limit=120, hard=120):
+    """Keep the reviewed headline whole when it fits. When it is too long for the reel header, end it at the last
+    clause boundary (; : ,) instead of cutting mid-word / mid-cluster (the old head[:90] produced stubs like 'આચા')."""
+    head = (head or '').strip()
+    if len(head) <= limit:
+        return head
+    best = -1
+    for m in re.finditer(r'\s*[;:]|,(?=\s)', head):
+        if 40 <= m.start() <= hard:
+            best = max(best, m.start())
+    if best > 0:
+        return head[:best].strip(' ;:,')
+    cut = head[:limit]
+    if ' ' in cut:
+        cut = cut.rsplit(' ', 1)[0]
+    return cut.strip(' ;:,')
+
+
 def story_segment(r, kal, work):
     cached = norm((r['body'] if 'body' in r.keys() else '') or '')
     fetched, hay = article(r['link'] or '') if (r['link'] and len(cached) < 800) else ('', cached)
@@ -456,6 +476,7 @@ def story_segment(r, kal, work):
     if re.search(SOURCES, head, re.I) or re.search(r'(\.\.\.|…)$', head): head = norm(o.get('headline')) or norm(r['title'])
     from gujarati_text import sanitize_headline
     head = sanitize_headline(head)
+    head = fit_reel_headline(head)
     photos = []
     urls = story_photos(r)
     if not urls: urls = remote_photos(r)   # CI: older /api/media files are pruned from Pages -> the article's own photos
@@ -480,7 +501,7 @@ def story_segment(r, kal, work):
         if j >= len(hw): ok = False; break
         j += 1
     if not ok or len(got) < 0.75 * len(hw): kicker, hook = '', ''   # compose splits the headline itself
-    return {'id': r['id'], 'headline': head[:90], 'tag': tag, 'location': place, 'locality': locality, 'accent': 'agri' if r['category'] == 'Agriculture' else 'news',
+    return {'id': r['id'], 'headline': head, 'tag': tag, 'location': place, 'locality': locality, 'accent': 'agri' if r['category'] == 'Agriculture' else 'news',
             'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': reel_script.dedupe_story_lines([[strip_platform(reel_script.strip_filler(l['say'])), l['quote']] for l in good if len(strip_platform(l['say'])) >= 12]), 'checked': lines, 'kalavad_primary': kal,
             'date_gu': date_gu(datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST)).split(' · ')[0] if r['published_at'] else '',
             'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
