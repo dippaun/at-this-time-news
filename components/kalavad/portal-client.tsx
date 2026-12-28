@@ -1,8 +1,8 @@
 'use client';
 /* eslint-disable @next/next/no-img-element */
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion, type PanInfo } from 'framer-motion';
 import {
   Home,
   Film,
@@ -17,6 +17,7 @@ import {
   Clock,
   BadgeCheck,
   ArrowUpRight,
+  ArrowUp,
   Radio,
   Download,
   Share2,
@@ -24,8 +25,17 @@ import {
   Newspaper,
   Compass,
   SlidersHorizontal,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { GlassCard } from './glass-card';
+import {
+  AtmLogoMark,
+  KalavadRadarWidget,
+  FloatingTechOrbital,
+  LiveEqualizer,
+  AnimatedSparkline,
+} from './tech-hud';
 import { KalavadPlayer, playableFromUrls } from './video';
 import { KalavadPublishedVideos } from './video-feed';
 import { cn } from '@/lib/utils';
@@ -83,6 +93,7 @@ export type PortalProps = {
 };
 
 type TabId = 'all' | 'reels' | 'video' | 'mandi' | 'krushi' | 'gaam' | 'civic' | 'crime' | 'events';
+type ModalSlide = 'story' | 's1' | 's2';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -98,21 +109,6 @@ const SECTION_TONE: Record<string, string> = {
 const fmtNum = (n: number) => Math.round(n).toLocaleString('en-IN');
 const isVerified = (s: { status?: string | null }) => s.status === 'approved' || s.status === 'published';
 
-function Sparkline({ color, points }: { color: string; points: string }) {
-  return (
-    <svg viewBox="0 0 100 28" className="h-6 w-14 shrink-0 overflow-visible sm:h-7 sm:w-20" fill="none" aria-hidden="true">
-      <defs>
-        <linearGradient id={`sp-${color.replace('#', '')}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.45" />
-          <stop offset="100%" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={`${points} L100,28 L0,28 Z`} fill={`url(#sp-${color.replace('#', '')})`} />
-      <path d={points} stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 function StoryThumb({ src, alt, className }: { src?: string | null; alt: string; className?: string }) {
   if (!src) {
     return (
@@ -125,7 +121,7 @@ function StoryThumb({ src, alt, className }: { src?: string | null; alt: string;
     );
   }
   return (
-    <div className={cn('relative overflow-hidden bg-slate-950/80', className)}>
+    <div className={cn('relative overflow-hidden k-photo-pill', className)}>
       <img
         src={src}
         alt={alt}
@@ -138,7 +134,7 @@ function StoryThumb({ src, alt, className }: { src?: string | null; alt: string;
 
 function VerifiedPill() {
   return (
-    <span data-verified="1" className="gu k-neon-emerald inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold">
+    <span data-verified="1" className="gu k-neon-emerald inline-flex items-center gap-1 rounded-full bg-slate-950/75 px-2 py-0.5 text-[11px] font-bold backdrop-blur-md">
       <BadgeCheck className="size-3" />
       ચકાસેલ
     </span>
@@ -146,13 +142,15 @@ function VerifiedPill() {
 }
 
 export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, brand, now }: PortalProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<TabId>('all');
   const [query, setQuery] = useState('');
   const [villageFilter, setVillageFilter] = useState<string | null>(null);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [activeStory, setActiveStory] = useState<PortalStory | null>(null);
-  const [modalSlide, setModalSlide] = useState<'story' | 's1' | 's2'>('story');
+  const [modalSlide, setModalSlide] = useState<ModalSlide>('story');
   const [activeReel, setActiveReel] = useState<PortalReel | null>(null);
+  const [showBackTop, setShowBackTop] = useState(false);
 
   // Sync URL hash (#krushi, #reels, #video, #mandi, etc.) on load
   useEffect(() => {
@@ -164,6 +162,36 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
     syncHash();
     window.addEventListener('hashchange', syncHash);
     return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
+  // Scroll listener for floating Back-to-Top glass pill
+  useEffect(() => {
+    const onScroll = () => setShowBackTop(window.scrollY > 360);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Smooth 60fps desktop pointer parallax for background orbs & cyber-grid
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.matchMedia('(pointer: coarse)').matches) return;
+    let raf = 0;
+    const onMove = (e: MouseEvent) => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (!rootRef.current) return;
+        const nx = (e.clientX / window.innerWidth - 0.5) * -22;
+        const ny = (e.clientY / window.innerHeight - 0.5) * -18;
+        rootRef.current.style.setProperty('--px', `${nx.toFixed(1)}px`);
+        rootRef.current.style.setProperty('--py', `${ny.toFixed(1)}px`);
+      });
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      if (raf) cancelAnimationFrame(raf);
+    };
   }, []);
 
   // Close modals on Escape
@@ -188,9 +216,35 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
     }
   };
 
-  const openStoryModal = (s: PortalStory, initial: 'story' | 's1' | 's2' = 'story') => {
+  const openStoryModal = (s: PortalStory, initial: ModalSlide = 'story') => {
     setModalSlide(initial);
     setActiveStory(s);
+  };
+
+  // Available slides for activeStory (supports touch swipe left/right!)
+  const availableSlides = useMemo<ModalSlide[]>(() => {
+    if (!activeStory) return ['story'];
+    const arr: ModalSlide[] = ['story'];
+    if (activeStory.postUrl) arr.push('s1');
+    if (activeStory.hasSlide2 && activeStory.s4Url) arr.push('s2');
+    return arr;
+  }, [activeStory]);
+
+  const stepModalSlide = (dir: 1 | -1) => {
+    if (availableSlides.length <= 1) return;
+    const idx = availableSlides.indexOf(modalSlide);
+    const nextIdx = (idx + dir + availableSlides.length) % availableSlides.length;
+    setModalSlide(availableSlides[nextIdx]);
+  };
+
+  const handleSlideSwipe = (_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    if (Math.abs(info.offset.x) > 55) {
+      stepModalSlide(info.offset.x < 0 ? 1 : -1);
+    }
+  };
+
+  const handleModalDragDown = (_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo, onClose: () => void) => {
+    if (info.offset.y > 90 || info.velocity.y > 500) onClose();
   };
 
   const counts = useMemo(() => {
@@ -259,8 +313,12 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
   };
 
   return (
-    <div className="kalavad-glass-root" data-tab={tab}>
-      {/* Fixed Drifting Ambient Orbs behind glass */}
+    <div ref={rootRef} className="kalavad-glass-root" data-tab={tab}>
+      {/* Perspective Cyber-Grid & Faint Scanlines */}
+      <div className="k-cyber-grid" aria-hidden="true" />
+      <div className="k-scanlines" aria-hidden="true" />
+
+      {/* Fixed Drifting Ambient Orbs behind glass (with pointer parallax) */}
       <div className="k-orbs" aria-hidden="true">
         <div className="k-orb k-orb-violet" />
         <div className="k-orb k-orb-cyan" />
@@ -271,27 +329,27 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
       <LayoutGroup>
         <div className="relative z-10 mx-auto flex min-h-screen max-w-[1600px] flex-col lg:flex-row lg:gap-5 lg:p-5">
           {/* DESKTOP FLOATING FROSTED-GLASS SIDEBAR */}
-          <aside className="hidden lg:flex lg:w-[258px] lg:shrink-0">
+          <aside className="hidden lg:flex lg:w-[266px] lg:shrink-0">
             <div className="k-glass sticky top-5 flex h-[calc(100vh-2.5rem)] w-full flex-col rounded-[26px] p-4">
-              {/* Brand Emblem */}
-              <button
+              {/* Official AT THIS TIME MEDIA Brand Header */}
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.97 }}
                 onClick={() => switchTab('all')}
-                className="group flex items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-white/[0.04]"
+                className="group flex flex-col gap-1.5 rounded-2xl p-1.5 text-left transition hover:bg-white/[0.04]"
               >
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-cyan-400 text-sm font-black tracking-tighter text-white shadow-lg shadow-violet-500/30">
-                  AT
+                <AtmLogoMark stacked tag={brand.brandTag || 'KALAVAD'} />
+                <div className="flex items-center justify-between px-1 pt-0.5">
+                  <span className="rounded-md bg-violet-500/25 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-violet-100 ring-1 ring-violet-400/40">
+                    {brand.brandTag || 'KALAVAD'}
+                  </span>
+                  <span className="gu text-[11px] text-slate-400">કાલાવડ · જામનગર</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-[10px] text-cyan-300">
+                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
+                    24x7
+                  </span>
                 </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-[13px] font-extrabold tracking-tight text-white">AT THIS TIME</span>
-                    <span className="rounded-md bg-violet-500/25 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-violet-200 ring-1 ring-violet-400/30">
-                      KALAVAD
-                    </span>
-                  </div>
-                  <div className="gu mt-0.5 text-[11px] text-slate-400">કાલાવડ · જામનગર</div>
-                </div>
-              </button>
+              </motion.button>
 
               {/* Sidebar Glass Search */}
               <div className="relative mt-3">
@@ -302,7 +360,7 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="સમાચાર શોધો..."
                   aria-label="સમાચાર શોધો"
-                  className="gu w-full rounded-xl border border-white/10 bg-white/[0.04] py-2 pl-9 pr-8 text-[13px] text-white placeholder:text-slate-400 focus:border-violet-400/50 focus:bg-white/[0.07] focus:outline-none"
+                  className="gu w-full rounded-xl border border-white/10 bg-white/[0.04] py-2 pl-9 pr-8 text-[13px] text-white placeholder:text-slate-400 focus:border-cyan-400/50 focus:bg-white/[0.07] focus:outline-none"
                 />
                 {query ? (
                   <button
@@ -324,9 +382,10 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                     {overviewNav.map((item) => {
                       const active = tab === item.id;
                       return (
-                        <button
+                        <motion.button
                           key={item.id}
                           type="button"
+                          whileTap={{ scale: 0.97 }}
                           onClick={() => switchTab(item.id)}
                           className={cn(
                             'relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13.5px] font-semibold transition',
@@ -336,8 +395,8 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                           {active ? (
                             <motion.span
                               layoutId="kSidebarActive"
-                              transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-                              className="k-pill-active absolute inset-0 rounded-xl"
+                              transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                              className="k-pill-active k-holo-border absolute inset-0 rounded-xl"
                             />
                           ) : null}
                           <span className="relative z-10 opacity-90">{item.icon}</span>
@@ -347,7 +406,7 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                               {item.badge}
                             </span>
                           ) : null}
-                        </button>
+                        </motion.button>
                       );
                     })}
                   </div>
@@ -359,9 +418,10 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                     {sectionNav.map((item) => {
                       const active = tab === item.id;
                       return (
-                        <button
+                        <motion.button
                           key={item.id}
                           type="button"
+                          whileTap={{ scale: 0.97 }}
                           onClick={() => switchTab(item.id)}
                           className={cn(
                             'relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13.5px] font-semibold transition',
@@ -371,8 +431,8 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                           {active ? (
                             <motion.span
                               layoutId="kSidebarActive"
-                              transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-                              className="k-pill-active absolute inset-0 rounded-xl"
+                              transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                              className="k-pill-active k-holo-border absolute inset-0 rounded-xl"
                             />
                           ) : null}
                           <span className="relative z-10 opacity-90">{item.icon}</span>
@@ -382,7 +442,7 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                               {item.badge}
                             </span>
                           ) : null}
-                        </button>
+                        </motion.button>
                       );
                     })}
                   </div>
@@ -400,6 +460,7 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                     <div className="truncate text-[12px] font-bold text-white">{brand.handle || '@at_this_time_kalavad'}</div>
                     <div className="gu text-[11px] text-slate-400">દર ૫ મિનિટે લાઇવ અપડેટ</div>
                   </div>
+                  <LiveEqualizer color="bg-cyan-400" />
                 </div>
                 <Link
                   href="/"
@@ -413,80 +474,79 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
           </aside>
 
           {/* MOBILE TOP FROSTED HEADER (< 1024px) */}
-          <header className="k-glass-strong sticky top-0 z-40 border-b border-white/10 px-4 py-3 lg:hidden">
+          <header className="k-glass-strong sticky top-0 z-40 border-b border-white/10 px-3.5 py-2.5 lg:hidden">
             <div className="flex items-center justify-between gap-2">
-              <button type="button" onClick={() => switchTab('all')} className="flex items-center gap-2.5 text-left">
-                <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-cyan-400 text-xs font-black text-white shadow-md shadow-violet-500/30">
-                  AT
-                </div>
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[13px] font-extrabold tracking-tight text-white">AT THIS TIME</span>
-                    <span className="rounded bg-violet-500/25 px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-violet-200 ring-1 ring-violet-400/30">
-                      KALAVAD
-                    </span>
-                  </div>
-                  <div className="gu text-[11px] text-slate-400">કાલાવડ સમાચાર · લાઇવ</div>
-                </div>
-              </button>
+              <motion.button type="button" whileTap={{ scale: 0.96 }} onClick={() => switchTab('all')} className="text-left">
+                <AtmLogoMark compact tag={brand.brandTag || 'KALAVAD'} />
+              </motion.button>
               <div className="flex items-center gap-2">
-                <span className="k-neon-emerald inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-bold">
-                  <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
+                <span className="k-neon-emerald inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold">
+                  <LiveEqualizer color="bg-emerald-400" className="h-2.5" />
                   LIVE
                 </span>
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.92 }}
                   onClick={() => setMobileSearchOpen((v) => !v)}
                   aria-label="Search"
-                  className="flex size-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] text-slate-200"
+                  className="flex size-9 items-center justify-center rounded-xl border border-white/15 bg-white/[0.06] text-slate-200"
                 >
                   {mobileSearchOpen ? <X className="size-4" /> : <Search className="size-4" />}
-                </button>
+                </motion.button>
               </div>
             </div>
 
             {mobileSearchOpen ? (
-              <div className="mt-3">
+              <div className="mt-2.5">
                 <input
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="કાલાવડ સમાચાર શોધો..."
-                  className="gu w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-sm text-white placeholder:text-slate-400 focus:border-violet-400/50 focus:outline-none"
+                  className="gu w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-sm text-white placeholder:text-slate-400 focus:border-cyan-400/50 focus:outline-none"
                 />
               </div>
             ) : null}
 
-            {/* Mobile Horizontal Section Pills */}
-            <div className="scrollbar-none mt-3 flex gap-1.5 overflow-x-auto pb-0.5">
+            {/* Mobile Horizontal Swipeable Section Pills with Spring Active Pill */}
+            <div className="scrollbar-none k-scroll-fade mt-2.5 flex gap-1.5 overflow-x-auto pb-0.5 pr-4">
               {[...overviewNav, ...sectionNav].map((item) => {
                 const active = tab === item.id;
                 return (
-                  <button
+                  <motion.button
                     key={item.id}
                     type="button"
+                    whileTap={{ scale: 0.94 }}
                     onClick={() => switchTab(item.id)}
                     className={cn(
-                      'gu shrink-0 rounded-full px-3 py-1.5 text-[12px] font-semibold transition',
-                      active
-                        ? 'k-pill-active'
-                        : 'border border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]',
+                      'gu relative shrink-0 rounded-full px-3 py-1.5 text-[12px] font-semibold transition',
+                      active ? 'text-white' : 'border border-white/10 bg-white/[0.04] text-slate-300',
                     )}
                   >
-                    {item.label}
-                  </button>
+                    {active ? (
+                      <motion.span
+                        layoutId="kMobileTopActive"
+                        transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                        className="k-pill-active absolute inset-0 rounded-full"
+                      />
+                    ) : null}
+                    <span className="relative z-10">{item.label}</span>
+                  </motion.button>
                 );
               })}
             </div>
           </header>
 
           {/* MAIN CONTENT AREA */}
-          <main className="min-w-0 flex-1 px-4 pb-28 pt-4 lg:px-2 lg:pb-12 lg:pt-1">
-            {/* TOP GLASS BAR: Greeting, Live Status & Breaking Ticker */}
-            <div className="mb-5 flex flex-col gap-3">
+          <main className="relative min-w-0 flex-1 px-4 pb-28 pt-4 lg:px-2 lg:pb-12 lg:pt-1">
+            {/* Subtle 3D Floating Tech Glass Orbital behind Hero/Top Area */}
+            <FloatingTechOrbital className="-right-8 -top-6 hidden xl:block" />
+
+            {/* TOP GLASS HUD BAR: Greeting, Live Broadcast Radar & Breaking Ticker */}
+            <div className="relative z-10 mb-5 flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="k-neon-violet gu inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-bold">
                       <MapPin className="size-3" /> કાલાવડ · જામનગર
                     </span>
@@ -508,28 +568,29 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                   </p>
                 </div>
 
-                {/* Desktop Quick Filter Chip */}
-                {villageFilter ? (
-                  <button
-                    type="button"
-                    onClick={() => setVillageFilter(null)}
-                    className="gu k-neon-cyan inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition hover:opacity-90"
-                  >
-                    <SlidersHorizontal className="size-3.5" />
-                    ગામ: {villageFilter}
-                    <X className="size-3.5" />
-                  </button>
-                ) : null}
+                {/* Live Broadcast Radar Satellite Pulse HUD Widget */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {villageFilter ? (
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => setVillageFilter(null)}
+                      className="gu k-neon-cyan inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition hover:opacity-90"
+                    >
+                      <SlidersHorizontal className="size-3.5" />
+                      ગામ: {villageFilter}
+                      <X className="size-3.5" />
+                    </motion.button>
+                  ) : null}
+                  <KalavadRadarWidget className="w-full sm:w-auto" />
+                </div>
               </div>
 
-              {/* Glass Breaking News Ticker */}
+              {/* Glass Breaking News Ticker with Live Audio Signal Equalizer */}
               {stories.length > 0 ? (
                 <div className="k-glass k-ticker-wrap flex h-10 items-center overflow-hidden rounded-2xl">
-                  <span className="gu z-10 flex h-full shrink-0 items-center gap-2 bg-gradient-to-r from-rose-500/90 to-fuchsia-600/90 px-3.5 text-[12px] font-bold text-white shadow-lg">
-                    <span className="relative flex size-2">
-                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75" />
-                      <span className="relative inline-flex size-2 rounded-full bg-white" />
-                    </span>
+                  <span className="gu z-10 flex h-full shrink-0 items-center gap-2 bg-gradient-to-r from-rose-500/95 via-fuchsia-600/95 to-violet-600/95 px-3.5 text-[12px] font-bold text-white shadow-lg">
+                    <LiveEqualizer color="bg-white" className="h-3" />
                     તાજા
                   </span>
                   <div className="relative flex-1 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_4%,black_96%,transparent)]">
@@ -541,7 +602,7 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                           className="gu flex items-center gap-10 whitespace-nowrap text-[13px] font-medium text-slate-200 transition hover:text-cyan-300"
                         >
                           <span>{t.title}</span>
-                          <span className="size-1.5 rounded-full bg-fuchsia-400/80" />
+                          <span className="size-1.5 rounded-full bg-cyan-400/80" />
                         </Link>
                       ))}
                     </div>
@@ -558,12 +619,12 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -10, scale: 0.992 }}
                 transition={{ duration: 0.28, ease: EASE }}
-                className="space-y-5"
+                className="relative z-10 space-y-5"
               >
                 {/* HOME OVERVIEW BENTO */}
                 {tab === 'all' && (
                   <>
-                    {/* Row 1: 4 Live Glass KPI Tiles */}
+                    {/* Row 1: 4 Animated Liquid Glass KPI Tiles with Animated Sparklines */}
                     <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
                       {[
                         {
@@ -572,9 +633,11 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                           sub: 'કાલાવડ તાલુકો',
                           color: '#8b5cf6',
                           points: 'M0,22 Q18,18 32,14 T64,10 T100,4',
+                          endY: 4,
                           target: 'all' as TabId,
                           badge: 'LIVE',
                           tone: 'k-neon-violet',
+                          eq: false,
                         },
                         {
                           label: 'કાલાવડ રીલ્સ',
@@ -582,9 +645,11 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                           sub: 'એન્કર બુલેટિન',
                           color: '#22d3ee',
                           points: 'M0,24 Q22,20 40,12 T72,14 T100,5',
+                          endY: 5,
                           target: 'reels' as TabId,
                           badge: '9:16',
                           tone: 'k-neon-cyan',
+                          eq: true,
                         },
                         {
                           label: 'વિડિયો સમાચાર',
@@ -592,9 +657,11 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                           sub: 'લાઇવ ક્લિપ્સ',
                           color: '#34d399',
                           points: 'M0,20 Q20,24 44,15 T76,9 T100,6',
+                          endY: 6,
                           target: 'video' as TabId,
                           badge: 'HD',
                           tone: 'k-neon-emerald',
+                          eq: true,
                         },
                         {
                           label: 'ગામડાં કવરેજ',
@@ -602,40 +669,48 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                           sub: 'સક્રિય ગામડાં',
                           color: '#ec4899',
                           points: 'M0,24 Q25,16 50,18 T80,10 T100,4',
+                          endY: 4,
                           target: 'gaam' as TabId,
                           badge: 'તાલુકો',
                           tone: 'k-neon-magenta',
+                          eq: false,
                         },
                       ].map((kpi, idx) => (
                         <GlassCard
                           key={kpi.label}
+                          sweep={idx === 0 || idx === 1}
                           initial={{ opacity: 0, y: 12 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: idx * 0.04, duration: 0.35, ease: EASE }}
                           onClick={() => switchTab(kpi.target)}
-                          className="cursor-pointer p-4"
+                          className="cursor-pointer p-3.5 sm:p-4"
                         >
                           <div className="relative z-10 flex items-start justify-between gap-2">
-                            <span className="gu text-[12px] font-semibold text-slate-300">{kpi.label}</span>
-                            <span className={cn('gu rounded-full px-2 py-0.5 text-[10px] font-bold', kpi.tone)}>{kpi.badge}</span>
+                            <span className="gu flex items-center gap-1.5 text-[12px] font-semibold text-slate-200">
+                              {kpi.label}
+                              {kpi.eq ? <LiveEqualizer color="bg-cyan-400" className="h-2.5" /> : null}
+                            </span>
+                            <span className={cn('gu shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', kpi.tone)}>{kpi.badge}</span>
                           </div>
-                          <div className="relative z-10 mt-3 flex items-end justify-between gap-2">
-                            <div>
+                          <div className="relative z-10 mt-3 flex items-end justify-between gap-1.5">
+                            <div className="min-w-0">
                               <div className="text-2xl font-extrabold tabular-nums tracking-tight text-white md:text-3xl">
                                 {fmtNum(kpi.value)}
                               </div>
                               <div className="gu mt-0.5 whitespace-nowrap text-[11px] text-slate-400">{kpi.sub}</div>
                             </div>
-                            <Sparkline color={kpi.color} points={kpi.points} />
+                            <AnimatedSparkline color={kpi.color} points={kpi.points} endY={kpi.endY} />
                           </div>
                         </GlassCard>
                       ))}
                     </div>
 
-                    {/* Row 2: Asymmetric Hero Bento (8 cols Hero + 4 cols Live Pulse) */}
+                    {/* Row 2: Asymmetric Hero Bento (8 cols Holographic Liquid-Glass Hero + 4 cols Live Pulse) */}
                     {lead ? (
                       <div className="grid gap-4 lg:grid-cols-12">
                         <GlassCard
+                          holo
+                          sweep
                           initial={{ opacity: 0, y: 16 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: 0.08, duration: 0.4, ease: EASE }}
@@ -646,13 +721,13 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                               <StoryThumb src={lead.image_url} alt={lead.title} className="aspect-[16/10] w-full sm:aspect-[16/9]" />
                               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070915] via-[#070915]/45 to-transparent" />
                               <div className="absolute left-4 top-4 flex flex-wrap gap-2">
-                                <span className={cn('gu inline-flex items-center gap-1 rounded-full bg-slate-950/75 px-3 py-1 text-[12px] font-bold shadow-md backdrop-blur-md', SECTION_TONE[lead.section] || 'k-neon-violet')}>
+                                <span className={cn('gu inline-flex items-center gap-1 rounded-full k-photo-pill px-3 py-1 text-[12px] font-bold shadow-lg backdrop-blur-md', SECTION_TONE[lead.section] || 'k-neon-violet')}>
                                   <MapPin className="size-3" />
                                   {lead.place}
                                 </span>
                                 {isVerified(lead) ? <VerifiedPill /> : null}
                                 {lead.yt || lead.mp4 ? (
-                                  <span className="k-neon-cyan gu inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold backdrop-blur-md">
+                                  <span className="k-neon-cyan gu inline-flex items-center gap-1 rounded-full k-photo-pill px-2.5 py-1 text-[11px] font-bold backdrop-blur-md">
                                     <Play className="size-3 fill-current" /> વીડિયો
                                   </span>
                                 ) : null}
@@ -671,18 +746,19 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                               </div>
                               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
                                 <span className="inline-flex items-center gap-1.5 text-[12px] text-slate-400">
-                                  <Clock className="size-3.5 text-violet-300" />
+                                  <Clock className="size-3.5 text-cyan-300" />
                                   {lead.timeAgo}
                                 </span>
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <button
+                                  <motion.button
                                     type="button"
+                                    whileTap={{ scale: 0.95 }}
                                     onClick={() => openStoryModal(lead, 'story')}
-                                    className="gu inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500/85 to-fuchsia-500/85 px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-lg shadow-violet-500/25 transition hover:brightness-110"
+                                    className="gu inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500/90 via-fuchsia-500/90 to-cyan-500/90 px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-lg shadow-violet-500/25 transition hover:brightness-110"
                                   >
                                     <Layers className="size-3.5" />
                                     {lead.postUrl ? 'વાંચો / સ્લાઇડ્સ' : 'પૂરો સમાચાર'}
-                                  </button>
+                                  </motion.button>
                                   <Link
                                     href={`/kalavad/story/${lead.id}/`}
                                     className="gu inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/[0.05] px-3 py-1.5 text-[12.5px] font-semibold text-slate-200 transition hover:bg-white/[0.1]"
@@ -695,27 +771,31 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                           </div>
                         </GlassCard>
 
-                        {/* Right 4 cols: Live Kalavad Pulse + Village Filter */}
+                        {/* Right 4 cols: Live Kalavad Pulse + Swipeable Village Filter */}
                         <GlassCard
                           interactive={false}
                           initial={{ opacity: 0, y: 16 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: 0.12, duration: 0.4, ease: EASE }}
-                          className="flex flex-col p-5 lg:col-span-4"
+                          className="relative flex flex-col p-5 lg:col-span-4"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="gu flex items-center gap-2 text-[14px] font-extrabold text-white">
                               <Compass className="size-4 text-cyan-300" />
                               તાજા હેડલાઇન્સ
                             </div>
-                            <span className="k-neon-emerald rounded-full px-2 py-0.5 text-[10px] font-bold">LIVE</span>
+                            <span className="k-neon-emerald inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold">
+                              <LiveEqualizer color="bg-emerald-400" className="h-2.5" />
+                              LIVE
+                            </span>
                           </div>
 
                           <div className="mt-4 flex-1 space-y-2.5">
                             {sidePulse.map((s) => (
-                              <div
+                              <motion.div
                                 key={s.id}
-                                className="group flex gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-2.5 transition hover:border-white/20 hover:bg-white/[0.07]"
+                                whileTap={{ scale: 0.985 }}
+                                className="group flex gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-2.5 transition hover:border-cyan-400/30 hover:bg-white/[0.07]"
                               >
                                 <button
                                   type="button"
@@ -738,7 +818,7 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                                     {s.title}
                                   </Link>
                                 </div>
-                              </div>
+                              </motion.div>
                             ))}
                           </div>
 
@@ -748,11 +828,12 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                               <div className="gu mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                                 ગામડાં ફિલ્ટર
                               </div>
-                              <div className="flex flex-wrap gap-1.5">
+                              <div className="scrollbar-none flex flex-wrap gap-1.5">
                                 {villages.slice(0, 10).map((v) => (
-                                  <button
+                                  <motion.button
                                     key={v.gu}
                                     type="button"
+                                    whileTap={{ scale: 0.93 }}
                                     onClick={() => setVillageFilter(villageFilter === v.gu ? null : v.gu)}
                                     className={cn(
                                       'gu rounded-full px-2.5 py-1 text-[11px] font-semibold transition',
@@ -762,7 +843,7 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                                     )}
                                   >
                                     {v.gu}
-                                  </button>
+                                  </motion.button>
                                 ))}
                               </div>
                             </div>
@@ -804,12 +885,12 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                                     <StoryThumb src={s.image_url} alt={s.title} className="aspect-[16/10] w-full" />
                                   </button>
                                   <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
-                                    <span className={cn('gu inline-flex items-center gap-1 rounded-full bg-slate-950/75 px-2.5 py-0.5 text-[11px] font-bold shadow-md backdrop-blur-md', SECTION_TONE[s.section] || 'k-neon-violet')}>
+                                    <span className={cn('gu inline-flex items-center gap-1 rounded-full k-photo-pill px-2.5 py-0.5 text-[11px] font-bold shadow-md backdrop-blur-md', SECTION_TONE[s.section] || 'k-neon-violet')}>
                                       <MapPin className="size-3" />
                                       {s.place}
                                     </span>
                                     {s.yt || s.mp4 ? (
-                                      <span className="k-neon-cyan gu inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold backdrop-blur-md">
+                                      <span className="k-neon-cyan gu inline-flex items-center gap-1 rounded-full k-photo-pill px-2 py-0.5 text-[11px] font-bold backdrop-blur-md">
                                         <Play className="size-3 fill-current" /> વીડિયો
                                       </span>
                                     ) : null}
@@ -835,13 +916,14 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                                       {s.timeAgo}
                                     </span>
                                     <div className="flex items-center gap-1.5">
-                                      <button
+                                      <motion.button
                                         type="button"
+                                        whileTap={{ scale: 0.93 }}
                                         onClick={() => openStoryModal(s, 'story')}
                                         className="gu rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11.5px] font-semibold text-slate-200 transition hover:border-violet-400/50 hover:bg-violet-500/20 hover:text-white"
                                       >
                                         વાંચો
-                                      </button>
+                                      </motion.button>
                                       <Link
                                         href={`/kalavad/story/${s.id}/`}
                                         aria-label={s.title}
@@ -863,7 +945,10 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                     <section id="reels" className="space-y-3.5 pt-2">
                       <div className="flex items-center justify-between">
                         <div>
-                          <span className="k-neon-magenta rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider">Reels</span>
+                          <span className="k-neon-magenta inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider">
+                            <LiveEqualizer color="bg-pink-400" className="h-2.5" />
+                            Reels
+                          </span>
                           <h2 className="gu mt-1.5 text-lg font-extrabold text-white md:text-xl">કાલાવડ રીલ્સ — એન્કર બુલેટિન</h2>
                         </div>
                         {reels.length > 0 ? (
@@ -892,13 +977,14 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                                       {r.story_ids.length} સમાચાર · {r.timeAgo}
                                     </div>
                                   </div>
-                                  <button
+                                  <motion.button
                                     type="button"
+                                    whileTap={{ scale: 0.93 }}
                                     onClick={() => setActiveReel(r)}
                                     className="k-neon-violet shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold"
                                   >
                                     થિયેટર
-                                  </button>
+                                  </motion.button>
                                 </div>
                               </div>
                             </GlassCard>
@@ -917,7 +1003,10 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                     <section id="video" className="space-y-3.5 pt-2">
                       <div className="flex items-center justify-between">
                         <div>
-                          <span className="k-neon-cyan rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider">Video</span>
+                          <span className="k-neon-cyan inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider">
+                            <LiveEqualizer color="bg-cyan-400" className="h-2.5" />
+                            Video
+                          </span>
                           <h2 className="gu mt-1.5 text-lg font-extrabold text-white md:text-xl">કાલાવડ વિડિયો સમાચાર</h2>
                         </div>
                       </div>
@@ -1008,7 +1097,7 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                         </div>
                       </GlassCard>
 
-                      {/* Instagram Drafts Showcase */}
+                      {/* Instagram Drafts Showcase with Smooth Horizontal Swipe */}
                       <GlassCard interactive={false} className="flex flex-col p-5 lg:col-span-7">
                         <div className="flex items-center justify-between gap-2">
                           <div>
@@ -1017,17 +1106,18 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                           </div>
                           <span className="text-xs font-semibold text-slate-400">{brand.handle || '@at_this_time_kalavad'}</span>
                         </div>
-                        <div className="mt-4 flex flex-1 gap-3.5 overflow-x-auto pb-2">
+                        <div className="k-scroll-fade mt-4 flex flex-1 gap-3.5 overflow-x-auto pb-2 pr-4">
                           {stories.filter((s) => s.postUrl).slice(0, 10).map((s) => (
-                            <button
+                            <motion.button
                               key={s.id}
                               type="button"
+                              whileTap={{ scale: 0.96 }}
                               onClick={() => openStoryModal(s, 's1')}
                               className="group relative w-48 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] text-left transition hover:-translate-y-1 hover:border-fuchsia-400/50"
                             >
                               <img src={s.postUrl!} alt={s.title} loading="lazy" className="w-full object-cover" />
                               <div className="gu line-clamp-2 p-2.5 text-[12px] font-semibold text-slate-200">{s.title}</div>
-                            </button>
+                            </motion.button>
                           ))}
                         </div>
                       </GlassCard>
@@ -1148,13 +1238,15 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                   </GlassCard>
                 )}
 
-                {/* CATEGORY SECTION BENTO VIEWS (krushi, gaam, civic, crime, events) */}
+                {/* CATEGORY SECTION BENTO VIEWS */}
                 {['krushi', 'gaam', 'civic', 'crime', 'events'].includes(tab) && (
                   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                     {filteredStories.length > 0 ? (
                       filteredStories.map((s, idx) => (
                         <GlassCard
                           key={s.id}
+                          holo={idx === 0}
+                          sweep={idx === 0}
                           initial={{ opacity: 0, y: 16 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: Math.min(idx, 8) * 0.04, duration: 0.35, ease: EASE }}
@@ -1165,7 +1257,7 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                               <button type="button" onClick={() => openStoryModal(s, 'story')} className="block w-full text-left">
                                 <StoryThumb src={s.image_url} alt={s.title} className={idx === 0 && filteredStories.length > 2 ? 'aspect-[16/9] w-full' : 'aspect-[16/10] w-full'} />
                               </button>
-                              <span className={cn('gu absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-slate-950/75 px-2.5 py-0.5 text-[11px] font-bold shadow-md backdrop-blur-md', SECTION_TONE[s.section] || 'k-neon-violet')}>
+                              <span className={cn('gu absolute left-3 top-3 inline-flex items-center gap-1 rounded-full k-photo-pill px-2.5 py-0.5 text-[11px] font-bold shadow-md backdrop-blur-md', SECTION_TONE[s.section] || 'k-neon-violet')}>
                                 <MapPin className="size-3" />
                                 {s.place}
                               </span>
@@ -1182,13 +1274,14 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                               <div className="mt-auto flex items-center justify-between pt-4 text-xs text-slate-400">
                                 <span className="inline-flex items-center gap-1"><Clock className="size-3" /> {s.timeAgo}</span>
                                 <div className="flex items-center gap-2">
-                                  <button
+                                  <motion.button
                                     type="button"
+                                    whileTap={{ scale: 0.93 }}
                                     onClick={() => openStoryModal(s, 'story')}
                                     className="gu rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11.5px] font-semibold text-slate-200 hover:bg-violet-500/25 hover:text-white"
                                   >
                                     વાંચો
-                                  </button>
+                                  </motion.button>
                                   <Link href={`/kalavad/story/${s.id}/`} className="inline-flex size-7 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 hover:text-white">
                                     <ArrowUpRight className="size-3.5" />
                                   </Link>
@@ -1210,15 +1303,12 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
               </motion.div>
             </AnimatePresence>
 
-            {/* FOOTER */}
-            <footer className="k-glass mt-10 rounded-[24px] p-6">
+            {/* FOOTER WITH OFFICIAL LOGO */}
+            <footer className="k-glass relative z-10 mt-10 rounded-[24px] p-6">
               <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-extrabold tracking-tight text-white">AT THIS TIME KALAVAD</span>
-                    <span className="k-neon-violet rounded-full px-2 py-0.5 text-[10px] font-bold">AT THIS TIME MEDIA</span>
-                  </div>
-                  <p className="gu mt-1.5 max-w-xl text-xs leading-relaxed text-slate-400">
+                  <AtmLogoMark compact tag={brand.brandTag || 'KALAVAD'} />
+                  <p className="gu mt-2.5 max-w-xl text-xs leading-relaxed text-slate-400">
                     કાલાવડ શહેર, તાલુકાના ગામડાં, માર્કેટિંગ યાર્ડ, નગરપાલિકા અને પોલીસના સમાચાર — દર ૫ મિનિટે આપોઆપ અપડેટ.
                   </p>
                 </div>
@@ -1234,6 +1324,25 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
           </main>
         </div>
 
+        {/* FLOATING QUICK-JUMP / BACK-TO-TOP GLASS PILL */}
+        <AnimatePresence>
+          {showBackTop ? (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, y: 16, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.9 }}
+              whileTap={{ scale: 0.92 }}
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              aria-label="Back to top"
+              className="k-glass-strong k-holo-border fixed bottom-24 right-4 z-40 inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold text-white shadow-2xl lg:bottom-6 lg:right-6"
+            >
+              <ArrowUp className="size-3.5 text-cyan-300" />
+              <span className="gu hidden sm:inline">ઉપર જાઓ</span>
+            </motion.button>
+          ) : null}
+        </AnimatePresence>
+
         {/* MOBILE FLOATING FROSTED-GLASS BOTTOM DOCK (< 1024px) */}
         <nav
           aria-label="Mobile Navigation"
@@ -1242,9 +1351,10 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
           {mobileDock.map((item) => {
             const active = tab === item.id;
             return (
-              <button
+              <motion.button
                 key={item.id}
                 type="button"
+                whileTap={{ scale: 0.92 }}
                 onClick={() => switchTab(item.id)}
                 className={cn(
                   'relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-[11px] font-semibold transition',
@@ -1254,19 +1364,19 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                 {active ? (
                   <motion.span
                     layoutId="kMobileActive"
-                    transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                    className="k-pill-active absolute inset-0 rounded-xl"
+                    transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                    className="k-pill-active k-holo-border absolute inset-0 rounded-xl"
                   />
                 ) : null}
                 <span className="relative z-10">{item.icon}</span>
                 <span className="gu relative z-10">{item.label}</span>
-              </button>
+              </motion.button>
             );
           })}
         </nav>
       </LayoutGroup>
 
-      {/* GLASS STORY READER MODAL (Full Gujarati Story + Slide 1 ↔ Slide 2 Toggle) */}
+      {/* GLASS STORY READER MODAL (Official Logo + Touch Swipe Slide 1 ↔ Slide 2 + Drag-Down Dismiss) */}
       <AnimatePresence>
         {activeStory ? (
           <motion.div
@@ -1274,60 +1384,90 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setActiveStory(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-6"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-2 backdrop-blur-md sm:items-center sm:p-6"
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 16 }}
+              initial={{ opacity: 0, scale: 0.94, y: 24 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 12 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
               transition={{ duration: 0.25, ease: EASE }}
+              drag="y"
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0.04, bottom: 0.45 }}
+              onDragEnd={(e, info) => handleModalDragDown(e, info, () => setActiveStory(null))}
               onClick={(e) => e.stopPropagation()}
-              className="k-glass-strong relative flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px]"
+              className="k-glass-strong k-holo-border relative flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px]"
             >
-              {/* Modal Top Bar */}
-              <div className="flex items-center justify-between gap-2 border-b border-white/10 px-5 py-3.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={cn('gu rounded-full px-2.5 py-0.5 text-[11px] font-bold', SECTION_TONE[activeStory.section] || 'k-neon-violet')}>
-                    {activeStory.place}
-                  </span>
-                  <span className="gu text-xs text-slate-400">{activeStory.fmtTime}</span>
+              {/* Drag-to-dismiss handle */}
+              <div className="flex justify-center pt-2.5 sm:hidden">
+                <span className="h-1 w-10 rounded-full bg-white/25" />
+              </div>
+
+              {/* Modal Top Bar with Official AT THIS TIME Logo */}
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 px-5 py-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <AtmLogoMark compact tag={activeStory.place} />
+                  <span className="gu hidden text-xs text-slate-400 sm:inline">{activeStory.fmtTime}</span>
                   {isVerified(activeStory) ? <VerifiedPill /> : null}
                 </div>
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.9 }}
                   onClick={() => setActiveStory(null)}
                   aria-label="Close"
                   className="flex size-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] text-slate-300 hover:bg-white/[0.12] hover:text-white"
                 >
                   <X className="size-4" />
-                </button>
+                </motion.button>
               </div>
 
-              {/* Slide Switcher (Story / Slide 1 / Slide 2) */}
-              {activeStory.postUrl ? (
-                <div className="flex items-center gap-2 border-b border-white/10 bg-white/[0.02] px-5 py-2.5">
-                  {[
-                    { id: 'story' as const, label: 'પૂરો સમાચાર' },
-                    { id: 's1' as const, label: 'Slide 1 (પોસ્ટર)' },
-                    ...(activeStory.hasSlide2 && activeStory.s4Url ? [{ id: 's2' as const, label: 'Slide 2 (વિગત)' }] : []),
-                  ].map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setModalSlide(m.id)}
-                      className={cn(
-                        'gu rounded-xl px-3 py-1.5 text-xs font-bold transition',
-                        modalSlide === m.id ? 'k-pill-active' : 'text-slate-400 hover:bg-white/[0.06] hover:text-white',
-                      )}
-                    >
-                      {m.label}
+              {/* Slide Switcher + Swipe Hint */}
+              {availableSlides.length > 1 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-white/[0.02] px-5 py-2.5">
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      { id: 'story' as const, label: 'પૂરો સમાચાર' },
+                      ...(activeStory.postUrl ? [{ id: 's1' as const, label: 'Slide 1 (પોસ્ટર)' }] : []),
+                      ...(activeStory.hasSlide2 && activeStory.s4Url ? [{ id: 's2' as const, label: 'Slide 2 (વિગત)' }] : []),
+                    ].map((m) => (
+                      <motion.button
+                        key={m.id}
+                        type="button"
+                        whileTap={{ scale: 0.94 }}
+                        onClick={() => setModalSlide(m.id)}
+                        className={cn(
+                          'gu rounded-xl px-3 py-1.5 text-xs font-bold transition',
+                          modalSlide === m.id ? 'k-pill-active' : 'text-slate-400 hover:bg-white/[0.06] hover:text-white',
+                        )}
+                      >
+                        {m.label}
+                      </motion.button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] text-cyan-300/85">
+                    <button type="button" onClick={() => stepModalSlide(-1)} aria-label="Previous slide" className="rounded-lg p-1 hover:bg-white/10">
+                      <ChevronLeft className="size-3.5" />
                     </button>
-                  ))}
+                    <span className="gu">સ્વાઇપ કરો</span>
+                    <button type="button" onClick={() => stepModalSlide(1)} aria-label="Next slide" className="rounded-lg p-1 hover:bg-white/10">
+                      <ChevronRight className="size-3.5" />
+                    </button>
+                  </div>
                 </div>
               ) : null}
 
-              {/* Modal Body */}
-              <div className="overflow-y-auto p-5 sm:p-6">
+              {/* Swipeable Modal Body */}
+              <motion.div
+                key={modalSlide}
+                drag={availableSlides.length > 1 ? 'x' : false}
+                dragConstraints={{ left: 0, right: 0 }}
+                dragElastic={0.28}
+                onDragEnd={handleSlideSwipe}
+                initial={{ opacity: 0, x: 14 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.22, ease: EASE }}
+                className="overflow-y-auto p-5 sm:p-6"
+              >
                 {modalSlide === 'story' ? (
                   <>
                     <h2 className="gu text-xl font-extrabold leading-snug text-white sm:text-2xl">{activeStory.title}</h2>
@@ -1356,18 +1496,19 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
                     <img src={activeStory.s4Url} alt={activeStory.title} className="max-h-[60vh] rounded-2xl border border-white/15 shadow-2xl" />
                   </div>
                 ) : null}
-              </div>
+              </motion.div>
 
               {/* Modal Footer Actions */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-white/[0.02] px-5 py-3.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={{ scale: 0.94 }}
                     onClick={() => shareStory(activeStory)}
                     className="gu inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.12]"
                   >
                     <Share2 className="size-3.5" /> શેર કરો
-                  </button>
+                  </motion.button>
                   {activeStory.downloadUrl ? (
                     <a
                       href={activeStory.downloadUrl}
@@ -1400,7 +1541,7 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
         ) : null}
       </AnimatePresence>
 
-      {/* REEL GLASS THEATER MODAL */}
+      {/* REEL GLASS THEATER MODAL (with Drag-Down-to-Dismiss) */}
       <AnimatePresence>
         {activeReel ? (
           <motion.div
@@ -1415,8 +1556,12 @@ export function KalavadBentoPortal({ stories, videos, reels, villages, mandi, br
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.94 }}
               transition={{ duration: 0.22, ease: EASE }}
+              drag="y"
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0.05, bottom: 0.5 }}
+              onDragEnd={(e, info) => handleModalDragDown(e, info, () => setActiveReel(null))}
               onClick={(e) => e.stopPropagation()}
-              className="k-glass-strong relative w-full max-w-sm overflow-hidden rounded-[26px]"
+              className="k-glass-strong k-holo-border relative w-full max-w-sm overflow-hidden rounded-[26px]"
             >
               <button
                 type="button"

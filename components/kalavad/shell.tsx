@@ -4,6 +4,7 @@ import { Instagram } from '@/components/ui/icons';
 import { portalWorkspace } from '@/components/portal/portal-shell';
 import { kalavadStories } from '@/lib/queries';
 import { KalavadHeader } from './header';
+import { AtmLogoMark } from './tech-hud';
 import { KNAV } from './nav';
 
 export function KalavadShell({ children }: { children: React.ReactNode }) {
@@ -13,6 +14,8 @@ export function KalavadShell({ children }: { children: React.ReactNode }) {
   const ticker = kalavadStories(ws.id, 12).map((x) => ({ id: x.id, title: x.title }));
   return (
     <div className="kalavad-glass-root flex min-h-screen flex-col">
+      <div className="k-cyber-grid" aria-hidden="true" />
+      <div className="k-scanlines" aria-hidden="true" />
       <div className="k-orbs" aria-hidden="true">
         <div className="k-orb k-orb-violet" />
         <div className="k-orb k-orb-cyan" />
@@ -25,10 +28,7 @@ export function KalavadShell({ children }: { children: React.ReactNode }) {
         <footer className="mt-16 border-t border-white/10 bg-black/25 backdrop-blur-xl">
           <div className="mx-auto grid max-w-[1440px] gap-8 px-4 py-10 sm:px-6 md:grid-cols-3">
             <div className="md:col-span-2">
-              <div className="flex items-center gap-2.5">
-                <span className="text-base font-extrabold tracking-tight text-white">AT THIS TIME KALAVAD</span>
-                <span className="k-neon-violet rounded-full px-2 py-0.5 text-[10px] font-bold">AT THIS TIME MEDIA</span>
-              </div>
+              <AtmLogoMark compact tag={brand.brandTag || 'KALAVAD'} />
               <p className="gu mt-3 max-w-xl text-sm text-slate-400">
                 કાલાવડ શહેર, તાલુકાના ગામડાં, માર્કેટિંગ યાર્ડ, નગરપાલિકા અને પોલીસના સમાચાર — દર ૫ મિનિટે આપોઆપ અપડેટ.
               </p>
