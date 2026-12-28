@@ -52,7 +52,7 @@ jobs:
 
       - name: Replace release assets with this render
         run: |
-          gh release upload "$TAG" out/reel.mp4 out/poster.jpg --clobber
+          gh release upload "$TAG" out/reel.mp4 out/poster.jpg --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Upload reel.mp4 + poster.jpg to Supabase Storage
         id: supa_upload
