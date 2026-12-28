@@ -1,0 +1,86 @@
+name: publish-kalavad-reel-artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Completed anchor-reel run id that holds the anchor-reel artifact'
+        required: true
+        type: string
+      tag:
+        description: 'Existing release tag and Supabase Storage folder'
+        required: true
+        type: string
+      request_id:
+        description: 'reel_requests id to mark ready with the live Storage URL'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
+      REQ_URL: https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-requests
+      TAG: ${{ inputs.tag }}
+      REQ_ID: ${{ inputs.request_id }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: anchor-reel
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: out
+
+      - name: Confirm rendered files
+        run: |
+          ls -la out/reel.mp4 out/poster.jpg
+          test -s out/reel.mp4
+          test -s out/poster.jpg
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 out/reel.mp4
+
+      - name: Replace release assets with this render
+        run: |
+          gh release upload "$TAG" out/reel.mp4 out/poster.jpg --clobber
+
+      - name: Upload reel.mp4 + poster.jpg to Supabase Storage
+        id: supa_upload
+        run: |
+          upload_one() {
+            local file="$1" ct="$2"
+            [ -s "out/$file" ] || return 1
+            local res signed pub
+            res=$(jq -nc --arg t "$TAG" --arg f "$file" '{action:"sign_upload", tag:$t, file:$f}' | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @-)
+            signed=$(printf '%s' "$res" | jq -r '.signed_url // empty' 2>/dev/null)
+            pub=$(printf '%s' "$res" | jq -r '.public_url // empty' 2>/dev/null)
+            [ -n "$signed" ] || { echo "sign_upload failed for $file"; printf '%s' "$res" | head -c 400; echo; return 1; }
+            curl -fsS -m 180 -X PUT "$signed" -H "Content-Type: $ct" -H "x-upsert: true" -H "Cache-Control: public, max-age=31536000" --data-binary "@out/$file" >/dev/null
+            printf '%s' "$pub"
+          }
+          mp4_url=$(upload_one reel.mp4 video/mp4)
+          poster_url=$(upload_one poster.jpg image/jpeg)
+          echo "mp4_url=$mp4_url" >> "$GITHUB_OUTPUT"
+          echo "poster_url=$poster_url" >> "$GITHUB_OUTPUT"
+          echo "Supabase Storage upload: mp4=$mp4_url poster=$poster_url"
+
+      - name: Point reel request at the live Storage URL
+        env:
+          SUPA_MP4: ${{ steps.supa_upload.outputs.mp4_url }}
+          SUPA_POSTER: ${{ steps.supa_upload.outputs.poster_url }}
+        run: |
+          test -n "$SUPA_MP4"
+          dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/reel.mp4 || echo 0)
+          cap=$(cat out/caption.txt 2>/dev/null || true)
+          scr=$(cat out/custom-script.txt 2>/dev/null || cat out/script.txt 2>/dev/null || true)
+          run_url="https://github.com/${{ github.repository }}/actions/runs/$RUN_ID"
+          jq -nc --arg id "$REQ_ID" --arg u "$SUPA_MP4" --arg p "$SUPA_POSTER" --arg t "$TAG" --arg d "$dur" --arg run "$run_url" --arg cap "$cap" --arg scr "$scr" \
+            '{action:"status", id:($id|tonumber), status:"ready", progress:"done", url:$u, poster:$p, tag:$t, duration:($d|tonumber), run_url:$run, caption:$cap, script:$scr}' \
+            | curl -sS -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @-
+          echo
