@@ -127,6 +127,15 @@ def main():
             print('hydrate from live Supabase failed:', str(e)[:200])
             if os.environ.get('BULLETIN_EXACT') == '1' or req_id:
                 raise
+    if os.environ.get('REEL_PHASE') == 'finish':
+        import bulletin
+        work = a.work or 'out/work'
+        shards = sorted(__import__('glob').glob(os.path.join(work, 'shard-*.mp4')))
+        if not shards: sys.exit('finish: no GFPGAN shard files in ' + work)
+        res = bulletin.finish_prepared(work, shards)
+        st = json.load(open(os.path.join(work, 'stories.json'), encoding='utf8'))
+        res.update({'out': a.out, 'stories': [x['id'] for x in st]})
+        print(json.dumps(res, ensure_ascii=False)); return
     if a.bulletin:
         import bulletin
         ids = [int(x) for x in re.split(r'[,\s]+', a.stories) if x.strip()]

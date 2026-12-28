@@ -3,7 +3,7 @@
 // Defaults strictly to DRY-RUN unless IG_AUTOPUBLISH_ENABLED=true AND IG_USER_ID + IG_ACCESS_TOKEN are set.
 // Usage: node scripts/ig-autopublish.mjs [--limit=3]
 
-import { isAutoPublishEnabled, publishBatch } from '../lib/ig-autopublish.mjs';
+import { isAutoPublishEnabled, publishBatch, publishReelVideo } from '../lib/ig-autopublish.mjs';
 import fs from 'node:fs';
 import { callAturBridge } from './atur-bridge-client.mjs';
 import { MAX_NEWS_AGE_HOURS } from '../lib/news-age.mjs';
@@ -31,7 +31,46 @@ async function supa(pathAndQuery, init = {}) {
   return txt ? JSON.parse(txt) : null;
 }
 
+async function publishReelFromDispatch() {
+  const urlArg = process.argv.find((a) => a.startsWith('--reel-url='));
+  const reelUrl = String((urlArg ? urlArg.slice('--reel-url='.length) : '') || process.env.IG_REEL_URL || '').trim();
+  const caption = String(process.env.IG_REEL_CAPTION || '').trim();
+  const cover = String(process.env.IG_REEL_COVER || '').trim();
+  const tag = String(process.env.IG_REEL_TAG || '').trim();
+  const requestId = String(process.env.IG_REEL_REQUEST_ID || '').trim();
+  const useDirect = Boolean(SUPABASE_URL && SUPABASE_KEY);
+
+  if (useDirect && (tag || requestId)) {
+    let existing = null;
+    if (tag) {
+      const rows = await supa(`reels?select=tag,ig_media_id,ig_published_at&tag=eq.${encodeURIComponent(tag)}`);
+      existing = rows && rows[0];
+    }
+    if (existing && (existing.ig_media_id || existing.ig_published_at)) {
+      console.log(JSON.stringify({ mode: 'reel', skipped: true, reason: 'already_published', tag, ig_media_id: existing.ig_media_id, ig_published_at: existing.ig_published_at }));
+      return;
+    }
+  }
+
+  const result = await publishReelVideo({ videoUrl: reelUrl, caption, coverUrl: cover });
+  if (result.ok && !result.dryRun && result.ig_media_id && useDirect && tag) {
+    await supa(`reels?tag=eq.${encodeURIComponent(tag)}`, {
+      method: 'PATCH',
+      headers: { prefer: 'return=representation' },
+      body: JSON.stringify({ ig_media_id: result.ig_media_id, ig_published_at: result.ig_published_at }),
+    });
+  }
+  console.log(JSON.stringify({ mode: 'reel', reel_url: reelUrl, tag: tag || null, request_id: requestId || null, ...result }, null, 2));
+  if (!result.ok || result.skipped) process.exit(1);
+  if (isAutoPublishEnabled() && result.dryRun) process.exit(1);
+}
+
 async function main() {
+  const reelUrlArg = process.argv.find((a) => a.startsWith('--reel-url='));
+  if (reelUrlArg || String(process.env.IG_REEL_URL || '').trim()) {
+    await publishReelFromDispatch();
+    return;
+  }
   const live = isAutoPublishEnabled();
   const useDirect = Boolean(SUPABASE_URL && SUPABASE_KEY);
   const bridgeAvailable = String(process.env.ATUR_BRIDGE_WORKER_SECRET || '').trim().length >= 16 || fs.existsSync('/home/box/.atur-bridge-worker.key');

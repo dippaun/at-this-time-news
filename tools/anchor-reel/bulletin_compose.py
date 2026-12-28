@@ -686,7 +686,7 @@ if V3:
 
 # ---------------- render ----------------
 proc = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
-                         '-i', J['audio'], '-map', '0:v', '-map', '1:a', '-shortest', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19',
+                         '-i', J['audio'], '-map', '0:v', '-map', '1:a', '-shortest', '-c:v', 'libx264', '-preset', os.environ.get('REEL_X264_PRESET', 'veryfast'), '-crf', '19',
                          '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '192k', J['out']], stdin=subprocess.PIPE)
 stills = {int(t * FPS) for t in J.get('stills', [])}
 # Footer overlay hook (Ads module): job['footer'] = {'image': png/jpg path, 'y': top y (default: anchored to the canvas bottom),

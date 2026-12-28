@@ -27,6 +27,31 @@ on:
         required: false
         default: ''
         type: string
+      reel_url:
+        description: 'Optional public Supabase MP4 URL to publish as an Instagram Reel'
+        required: false
+        default: ''
+        type: string
+      reel_caption:
+        description: 'Caption for the Instagram Reel (used only with reel_url)'
+        required: false
+        default: ''
+        type: string
+      reel_tag:
+        description: 'Optional reels.tag to record ig_media_id after the Reel is published'
+        required: false
+        default: ''
+        type: string
+      reel_request_id:
+        description: 'Optional reel_requests id for logging'
+        required: false
+        default: ''
+        type: string
+      reel_cover:
+        description: 'Optional public poster URL used as the Reel cover'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: kalavad-auto-pipeline
@@ -69,8 +94,18 @@ jobs:
           PIPELINE_DRY_RUN: ${{ inputs.dry_run || 'false' }}
           PIPELINE_LIMIT: ${{ inputs.limit || '5' }}
           IG_POST_IDS: ${{ inputs.post_ids || '' }}
+          IG_REEL_URL: ${{ inputs.reel_url || '' }}
+          IG_REEL_CAPTION: ${{ inputs.reel_caption || '' }}
+          IG_REEL_TAG: ${{ inputs.reel_tag || '' }}
+          IG_REEL_REQUEST_ID: ${{ inputs.reel_request_id || '' }}
+          IG_REEL_COVER: ${{ inputs.reel_cover || '' }}
         run: |
           set +x
+          if [ -n "$IG_REEL_URL" ]; then
+            echo "Explicit Instagram Reel publish"
+            node scripts/ig-autopublish.mjs --reel-url="$IG_REEL_URL"
+            exit $?
+          fi
           if [ -n "$IG_POST_IDS" ]; then
             echo "Explicit one-time Instagram publish for post IDs: $IG_POST_IDS"
             node scripts/ig-autopublish.mjs --post-ids="$IG_POST_IDS"

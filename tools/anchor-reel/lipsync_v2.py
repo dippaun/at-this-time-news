@@ -89,9 +89,13 @@ def restore_worker(w2l_path, base_frames_path, meta_path, dst, a, b, threads):
     cap = cv2.VideoCapture(w2l_path); cap.set(cv2.CAP_PROP_POS_FRAMES, a); H, W = base[0].shape[:2]
     p = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', '25', '-i', '-',
                           '-c:v', 'libx264', '-crf', '12', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', dst], stdin=subprocess.PIPE)
+    t_start = time.time(); label = os.environ.get('RESTORE_LABEL', '')
     for i in range(a, b):
         ok, fr = cap.read()
         if not ok: break
+        if i > a and (i - a) % 50 == 0:
+            el = time.time() - t_start
+            print(f'[restore {label}pid {os.getpid()}] {i - a}/{b - a} frames, {el:.0f}s, {el / (i - a):.2f}s/frame', flush=True)
         j = i % N; src = base[j]; lm = LM[j]; box = BX[j]
         M, _ = cv2.estimateAffinePartial2D(five(lm), TPL, method=cv2.LMEDS); Minv = cv2.invertAffineTransform(M)
         crop = cv2.warpAffine(fr, M, (512, 512), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
@@ -108,27 +112,98 @@ def restore_worker(w2l_path, base_frames_path, meta_path, dst, a, b, threads):
         p.stdin.write(out.astype(np.uint8).tobytes())
     p.stdin.close(); p.wait()
 
+def _meta(pdir):
+    meta_path = os.path.join(pdir, 'meta.json'); meta = json.load(open(meta_path))
+    side = os.path.join(pdir, 'w2l_boxes.json')   # cached boxes live in a side file so meta.json stays small / diff-friendly
+    if not meta.get('w2l_boxes') and os.path.exists(side):
+        meta['w2l_boxes'] = json.load(open(side))
+    if not meta.get('w2l_boxes'):
+        # presenter-v4 ships without cached Wav2Lip boxes: detect once (~2 min) and cache next to the output, never rewrite assets
+        t = time.time(); frames = read_frames(os.path.join(pdir, 'base.mp4'))
+        meta['w2l_boxes'] = w2l_boxes(frames, meta).tolist()
+        print(f'[lipsync] face boxes detected for {len(frames)} base frames in {time.time() - t:.0f}s', flush=True)
+    return meta_path, meta
+
+def _restore_range(w2l, base_path, meta_path, dst, a, b, workers=None):
+    """GFPGAN mouth restore for frames [a, b) split across local worker processes."""
+    K = max(1, min(int(workers or os.environ.get('RESTORE_WORKERS', 4)), max(1, b - a)))
+    threads = max(1, (os.cpu_count() or 4) // K)
+    bounds = [a + (b - a) * i // K for i in range(K + 1)]; parts = [f'{dst}.part{i}.mp4' for i in range(K)]
+    ps = [Process(target=restore_worker, args=(w2l, base_path, meta_path, parts[i], bounds[i], bounds[i + 1], threads)) for i in range(K)]
+    [p.start() for p in ps]; [p.join() for p in ps]
+    bad = [p.exitcode for p in ps if p.exitcode != 0]
+    if bad: raise RuntimeError(f'GFPGAN restore worker failed (exit codes {bad}) for frames {a}-{b}')
+    if K == 1:
+        os.replace(parts[0], dst); return
+    lst = dst + '.txt'; open(lst, 'w').write(''.join(f"file '{os.path.abspath(x)}'\n" for x in parts))
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', dst], check=True)
+    for f in parts + [lst]: os.remove(f)
+
+def _frame_count(path):
+    return int(cv2.VideoCapture(path).get(7))
+
+def prepare(audio, pdir, out_talk):
+    """Parallel mode step 1: Wav2Lip only. Keeps <out_talk>.w2l.mp4 + boxes for the shard jobs."""
+    t0 = time.time()
+    meta_path, meta = _meta(pdir)
+    frames = read_frames(os.path.join(pdir, 'base.mp4'))
+    w2l = out_talk + '.w2l.mp4'
+    n = wav2lip_pass(audio, frames, np.array(meta['w2l_boxes'], int), w2l)
+    json.dump({'frames': n, 'w2l_boxes': meta['w2l_boxes'], 'pdir': os.path.abspath(pdir)}, open(out_talk + '.prep.json', 'w'))
+    print(f'[lipsync] Wav2Lip done: {n} frames in {time.time() - t0:.0f}s', flush=True)
+    return n
+
+def shard(pdir, out_talk, index, count, dst, workers=None):
+    """Parallel mode step 2 (one GitHub job per shard): GFPGAN restore of this shard's frame range."""
+    t0 = time.time()
+    prep = json.load(open(out_talk + '.prep.json')); n = int(prep['frames'])
+    meta_path = os.path.join(pdir, 'meta.json'); meta = json.load(open(meta_path))
+    if not meta.get('w2l_boxes'):
+        meta['w2l_boxes'] = prep['w2l_boxes']
+    shard_meta = out_talk + f'.shardmeta{index}.json'; json.dump(meta, open(shard_meta, 'w'))
+    a, b = n * index // count, n * (index + 1) // count
+    print(f'[shard {index + 1}/{count}] restoring frames {a}-{b} of {n}', flush=True)
+    os.environ['RESTORE_LABEL'] = f'shard {index + 1}/{count} '
+    _restore_range(out_talk + '.w2l.mp4', os.path.join(pdir, 'base.mp4'), shard_meta, dst, a, b, workers)
+    got = _frame_count(dst)
+    if got != b - a: raise RuntimeError(f'shard {index}: wrote {got} frames, expected {b - a}')
+    print(f'[shard {index + 1}/{count}] done: {got} frames in {time.time() - t0:.0f}s', flush=True)
+
+def assemble(pdir, out_talk, shard_files):
+    """Parallel mode step 3: join the restored shards (in order) and build the matching alpha matte."""
+    n = int(json.load(open(out_talk + '.prep.json'))['frames'])
+    lst = out_talk + '.txt'; open(lst, 'w').write(''.join(f"file '{os.path.abspath(x)}'\n" for x in shard_files))
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', out_talk], check=True)
+    os.remove(lst)
+    got = _frame_count(out_talk)
+    if got != n: raise RuntimeError(f'assembled talk video has {got} frames, expected {n}')
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-stream_loop', '-1', '-i', os.path.join(pdir, 'matte.mp4'), '-frames:v', str(n),
+                    '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', os.path.splitext(out_talk)[0] + '-matte.mp4'], check=True)
+    print(f'[lipsync] assembled {len(shard_files)} shards -> {got} frames', flush=True)
+    return n
+
 def run(audio, pdir, out_talk, workers=None):
     t0 = time.time()
-    meta_path = os.path.join(pdir, 'meta.json'); meta = json.load(open(meta_path)); base_path = os.path.join(pdir, 'base.mp4')
-    frames = read_frames(base_path)
-    if not meta.get('w2l_boxes'):
-        meta['w2l_boxes'] = w2l_boxes(frames, meta).tolist(); json.dump(meta, open(meta_path, 'w'))
+    meta_path, meta = _meta(pdir)
+    frames = read_frames(os.path.join(pdir, 'base.mp4'))
     boxes = np.array(meta['w2l_boxes'], int)
     w2l = out_talk + '.w2l.mp4'
     n = wav2lip_pass(audio, frames, boxes, w2l); t1 = time.time()
-    K = int(workers or os.environ.get('RESTORE_WORKERS', 4)); threads = max(1, (os.cpu_count() or 4) // K)
-    bounds = [n * i // K for i in range(K + 1)]; parts = [f'{out_talk}.part{i}.mp4' for i in range(K)]
-    ps = [Process(target=restore_worker, args=(w2l, base_path, meta_path, parts[i], bounds[i], bounds[i + 1], threads)) for i in range(K)]
-    [p.start() for p in ps]; [p.join() for p in ps]
-    lst = out_talk + '.txt'; open(lst, 'w').write(''.join(f"file '{os.path.abspath(x)}'\n" for x in parts))
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', out_talk], check=True)
+    print(f'[lipsync] Wav2Lip done: {n} frames in {t1 - t0:.0f}s; GFPGAN mouth restore starting', flush=True)
+    if 'w2l_boxes' not in json.load(open(meta_path)):
+        meta_path = out_talk + '.meta.json'; json.dump(meta, open(meta_path, 'w'))
+    _restore_range(w2l, os.path.join(pdir, 'base.mp4'), meta_path, out_talk, 0, n, workers)
     # person alpha for exactly the same frames (base frame i mod N)
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-stream_loop', '-1', '-i', os.path.join(pdir, 'matte.mp4'), '-frames:v', str(n),
                     '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', os.path.splitext(out_talk)[0] + '-matte.mp4'], check=True)
-    for f in parts + [lst, w2l]: os.remove(f)
-    print(json.dumps({'frames': n, 'wav2lip_s': round(t1 - t0), 'restore_s': round(time.time() - t1), 'workers': K}))
+    if os.path.exists(w2l): os.remove(w2l)
+    K = int(workers or os.environ.get('RESTORE_WORKERS', 4))
+    print(json.dumps({'frames': n, 'wav2lip_s': round(t1 - t0), 'restore_s': round(time.time() - t1), 'workers': K}), flush=True)
     return n
 
 if __name__ == '__main__':
-    run(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)
+    # parallel mode: lipsync_v2.py prepare <voice16> <pdir> <talk> | shard <pdir> <talk> <index> <count> <dst> | assemble <pdir> <talk> <shard files...>
+    if sys.argv[1] == 'prepare': prepare(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif sys.argv[1] == 'shard': shard(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), sys.argv[6])
+    elif sys.argv[1] == 'assemble': assemble(sys.argv[2], sys.argv[3], sys.argv[4:])
+    else: run(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)

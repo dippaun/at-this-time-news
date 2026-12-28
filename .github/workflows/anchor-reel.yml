@@ -38,8 +38,325 @@ jobs:
         run: |
           jq -nc --arg t "$MIRROR_TAG" --arg id "$REQ_ID" '{action:"mirror_release", tag:$t} + (if $id != "" then {request_id:($id|tonumber)} else {} end)' \
             | curl -fsS -m 120 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
+  prepare:
+    # Bulletin, phase 1: hydrate, script, cloned-voice TTS and Wav2Lip. GFPGAN mouth restore is then split across parallel shard jobs.
+    if: inputs.mirror_tag == '' && inputs.story_id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      prepared: ${{ steps.render.outputs.prepared }}
+    env:
+      WATERMARK_REQUIRE_OCR: "1"
+      DATA_DIR: ${{ github.workspace }}/data
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: gemini-3.5-flash-lite   # valid GA id; bulletin.py also tries gemini-3.5-flash / flash-lite-latest
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      ELEVENLABS_VOICE_ID: ${{ inputs.voice || '6oIHlOjYXVFXVKDotkyD' }}
+      EDGE_VOICE: ${{ inputs.edge_voice }}
+      REQ_ID: ${{ inputs.request_id }}
+      REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
+      # Voice: auto = ElevenLabs (Kanika - Confident News Anchor, eleven_v3, Gujarati) while the Starter month has characters left; otherwise / on
+      # any error edge-tts gu-IN-DhwaniNeural, one call per part, rate +22%, +8Hz. Repo variable TTS_PROVIDER=edge|elevenlabs|gemini forces one.
+      TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'auto' }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Report request status (rendering)
+        if: inputs.request_id != ''
+        run: |
+          jq -nc --arg id "$REQ_ID" --arg run "$RUN_URL" '{action:"status", id:($id|tonumber), status:"rendering", progress:"setting up renderer", run_url:$run}' \
+            | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: System packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libraqm0 tesseract-ocr tesseract-ocr-eng tesseract-ocr-guj >/dev/null
+      - name: Restore models
+        uses: actions/cache@v4
+        with:
+          path: |
+            tools/anchor-reel/venv
+            tools/anchor-reel/Wav2Lip
+            tools/anchor-reel/models
+          key: anchor-reel-v1-${{ hashFiles('tools/anchor-reel/setup.sh') }}
+      - name: Setup
+        run: PYTHON=python tools/anchor-reel/setup.sh
+      - name: Restore media cache (story photos)
+        uses: actions/cache/restore@v4
+        with: { path: "data/media", key: 'media-none', restore-keys: 'media-' }
+      - name: Restore DB from data branch
+        run: mkdir -p data && git fetch -q --depth=1 origin data && git show FETCH_HEAD:app.db > data/app.db
+      - name: Hydrate live 24h Kalavad stories from Supabase
+        if: env.KALAVAD_SYNC_SECRET != ''
+        run: python3 tools/anchor-reel/hydrate_reel.py --live-kalavad
+      - name: Hydrate admin reel-request stories from live Supabase
+        if: inputs.request_id != ''
+        run: python3 tools/anchor-reel/hydrate_reel.py --request-id "$REQ_ID"
+      - name: Report request status (voice + lip-sync)
+        if: inputs.request_id != ''
+        run: |
+          jq -nc --arg id "$REQ_ID" '{action:"status", id:($id|tonumber), status:"rendering", progress:"writing script, voice and lip-sync"}' \
+            | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
+      - name: Prepare bulletin (script, voice, Wav2Lip)
+        id: render
+        env:
+          STORIES: ${{ inputs.stories }}
+          STORY_ID: ${{ inputs.story_id }}
+          COUNT: ${{ inputs.count }}
+        run: |
+          PY=tools/anchor-reel/venv/bin/python; MR=tools/anchor-reel/make_reel.py; mkdir -p out
+          if [ -n "$REQ_ID" ] && [ -n "$KALAVAD_SYNC_SECRET" ]; then
+            if [ ! -s out/custom-script.txt ]; then
+              cs=$(jq -nc --arg id "$REQ_ID" '{action:"get_script", id:($id|tonumber)}' | curl -s -m 20 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- | jq -r '.custom_script // ""' 2>/dev/null || true)
+              if [ -n "$cs" ]; then printf '%s' "$cs" > out/custom-script.txt; fi
+            fi
+            if [ -s out/custom-script.txt ]; then export CUSTOM_SCRIPT_FILE=out/custom-script.txt; echo "loaded editor custom script"; fi
+          fi
+          export HYDRATE_REEL=0   # already hydrated above; make_reel.py still hydrates when run outside CI
+          if [ -z "$STORY_ID" ]; then   # bulletin: explicit ids, or auto-pick the day's top stories
+            set -o pipefail; REEL_PHASE=prepare "$PY" "$MR" --bulletin --stories "$STORIES" --count "${COUNT:-5}" --out "out/reel.mp4" --stills 1,8,20 --work out/work 2>&1 | tee out/reel-log.txt
+            echo "bulletin=1" >> "$GITHUB_OUTPUT"
+          else
+            "$PY" "$MR" --story-id "$STORY_ID" --out "out/reel.mp4" --stills 1,8,20 | tee out/reel-log.txt
+          fi
+          test -s out/work/prepare_state.json && test -s out/work/anchor_talk.mp4.w2l.mp4
+          echo "prepared=1" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reel-prepare
+          path: |
+            out/
+            data/
+          retention-days: 1
+          include-hidden-files: true
+      - name: Report request status (failed)
+        if: failure() && inputs.request_id != ''
+        run: |
+          err=$(grep -vE "Gemini script|Claude script|ElevenLabs" out/reel-log.txt 2>/dev/null | grep -E "SystemExit|Error|only [0-9]+ (usable )?stor" | tail -1 | cut -c1-200)
+          jq -nc --arg id "$REQ_ID" --arg e "${err:-render prepare failed - see the run log}" --arg run "$RUN_URL" '{action:"status", id:($id|tonumber), status:"failed", error:$e, run_url:$run}' \
+            | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
+
+  restore:
+    # Bulletin, phase 2: GFPGAN mouth restore (the CPU bottleneck, ~95% of render time) in 8 parallel jobs, each on its own 4-core runner.
+    needs: prepare
+    if: inputs.mirror_tag == '' && inputs.story_id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      PYTHONUNBUFFERED: "1"
+      RESTORE_WORKERS: "4"
+      SHARDS: "8"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: System packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - name: Restore models
+        uses: actions/cache@v4
+        with:
+          path: |
+            tools/anchor-reel/venv
+            tools/anchor-reel/Wav2Lip
+            tools/anchor-reel/models
+          key: anchor-reel-v1-${{ hashFiles('tools/anchor-reel/setup.sh') }}
+      - name: Setup
+        run: PYTHON=python tools/anchor-reel/setup.sh
+      - uses: actions/download-artifact@v4
+        with: { name: reel-prepare, path: . }
+      - name: GFPGAN restore shard
+        run: |
+          mkdir -p shards
+          tools/anchor-reel/venv/bin/python tools/anchor-reel/lipsync_v2.py shard tools/anchor-reel/assets/presenter-v4 out/work/anchor_talk.mp4 ${{ matrix.shard }} "$SHARDS" shards/shard-${{ matrix.shard }}.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reel-shard-${{ matrix.shard }}
+          path: shards/
+          retention-days: 1
+
   reel:
-    if: inputs.mirror_tag == ''
+    # Bulletin, phase 3: join the restored shards, music, 1080x1920 compositing, then publish (release + Supabase Storage + request status).
+    needs: [prepare, restore]
+    if: inputs.mirror_tag == '' && inputs.story_id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 180   # an 8-story admin request with the v2 reporter needs ~2 h on a 4-core runner
+    env:
+      WATERMARK_REQUIRE_OCR: "1"
+      DATA_DIR: ${{ github.workspace }}/data
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: gemini-3.5-flash-lite   # valid GA id; bulletin.py also tries gemini-3.5-flash / flash-lite-latest
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      ELEVENLABS_VOICE_ID: ${{ inputs.voice || '6oIHlOjYXVFXVKDotkyD' }}
+      EDGE_VOICE: ${{ inputs.edge_voice }}
+      REQ_ID: ${{ inputs.request_id }}
+      REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
+      # Voice: auto = ElevenLabs (Kanika - Confident News Anchor, eleven_v3, Gujarati) while the Starter month has characters left; otherwise / on
+      # any error edge-tts gu-IN-DhwaniNeural, one call per part, rate +22%, +8Hz. Repo variable TTS_PROVIDER=edge|elevenlabs|gemini forces one.
+      TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'auto' }}
+
+      EDGE_RATE: '+22%'
+      EDGE_PITCH: '+8Hz'
+      ANCHOR_FLOW: ${{ vars.REEL_ANCHOR_FLOW || '1' }}   # news-anchor cadence (transitions, per-line prosody, pauses); 0 = old flat read
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # primary script writer (Claude Sonnet); unset/failing = Gemini Paid Tier, then extractive
+      ANTHROPIC_MODEL: claude-sonnet-4-6   # working Messages API id; 5.5 is tried next without temperature (5.5 rejects sampling params)
+      BULLETIN_EXACT: ${{ inputs.request_id != '' && '1' || '' }}   # admin selection: exactly these stories, in this order, no backfill
+      KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}       # only for reporting request status (never printed)
+      REQ_URL: https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-requests
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: System packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libraqm0 tesseract-ocr tesseract-ocr-eng tesseract-ocr-guj >/dev/null
+      - name: Restore models
+        uses: actions/cache@v4
+        with:
+          path: |
+            tools/anchor-reel/venv
+            tools/anchor-reel/Wav2Lip
+            tools/anchor-reel/models
+          key: anchor-reel-v1-${{ hashFiles('tools/anchor-reel/setup.sh') }}
+      - name: Setup
+        run: PYTHON=python tools/anchor-reel/setup.sh
+      - name: Restore DB from data branch
+        run: mkdir -p data && git fetch -q --depth=1 origin data && git show FETCH_HEAD:app.db > data/app.db
+      - uses: actions/download-artifact@v4
+        with: { pattern: reel-prepare, path: ., merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: reel-shard-*, path: shards-dl }
+      - name: Finish anchor reel (join shards, music, composite)
+        id: render
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          PY=tools/anchor-reel/venv/bin/python; MR=tools/anchor-reel/make_reel.py; mkdir -p out/work
+          for d in shards-dl/reel-shard-*; do cp "$d"/shard-*.mp4 out/work/; done
+          ls -la out/work/shard-*.mp4
+          n=$(ls out/work/shard-*.mp4 | wc -l); [ "$n" = "8" ] || { echo "expected 8 shards, found $n"; exit 1; }
+          set -o pipefail; REEL_PHASE=finish "$PY" "$MR" --bulletin --out "out/reel.mp4" --work out/work 2>&1 | tee out/reel-log.txt
+          echo "bulletin=1" >> "$GITHUB_OUTPUT"
+          ffmpeg -y -loglevel error -ss 2 -i out/reel.mp4 -frames:v 1 -q:v 3 out/poster.jpg || true
+          grep -oE '"stories": \[[0-9, ]*\]' out/reel-log.txt | tail -1 | tr -dc "0-9," > out/story-ids.txt || true
+          echo "rendered stories: $(cat out/story-ids.txt)"
+      - name: Ad footer (Ads - reserves a reel slot, pastes the advertiser band at y=1600 below the reporter frame)
+        if: inputs.tag != ''
+        env: { TAG: '${{ inputs.tag }}' }
+        run: node scripts/ad-reel.mjs claim "$TAG"
+      - name: Mandi rates end card (appended after the ad footer; never fails the reel - no real rates = nothing appended)
+        if: inputs.mandi_endcard != '0' && inputs.story_id == ''
+        continue-on-error: true
+        run: |
+          set +e
+          python3 - <<'PY'
+          import sqlite3, json
+          d = sqlite3.connect('data/app.db'); d.row_factory = sqlite3.Row
+          cols = [r[1] for r in d.execute('PRAGMA table_info(mandi_rates)')]
+          modal = 'modal_price' if 'modal_price' in cols else 'NULL AS modal_price'
+          rows = [dict(r) for r in d.execute("SELECT yard, date, commodity, min_price, max_price, " + modal + ", unit FROM mandi_rates WHERE sample=0 AND source<>'' ORDER BY date DESC LIMIT 1500")]
+          json.dump(rows, open('out/mandi-rates.json', 'w'), ensure_ascii=False)
+          print('mandi rows:', len(rows))
+          PY
+          [ -s out/mandi-rates.json ] || exit 0
+          # tiny sandbox with just the end-card renderer + its two npm deps (no full npm install of the repo)
+          EC=$RUNNER_TEMP/mec; mkdir -p $EC/scripts $EC/lib $EC/public
+          cp scripts/mandi-endcard.mjs $EC/scripts/; cp lib/mandi-layout.mjs lib/mandi-node.mjs $EC/lib/; cp -r public/fonts $EC/public/
+          (cd $EC && npm init -y >/dev/null && npm i --no-audit --no-fund --loglevel=error satori@0.63.2 @resvg/resvg-js@2.6.2) || exit 0
+          cp out/reel.mp4 out/reel-before-endcard.mp4
+          node $EC/scripts/mandi-endcard.mjs --rates out/mandi-rates.json --append out/reel.mp4 --png out/mandi-endcard.png
+          rc=$?
+          if [ $rc -ne 0 ]; then echo "mandi end card skipped (exit $rc)"; cp out/reel-before-endcard.mp4 out/reel.mp4; fi
+          rm -f out/reel-before-endcard.mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: 'anchor-reel', path: out/ }
+      - name: Publish reel as a GitHub Release (shown on the Kalavad portal)
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STORIES: ${{ inputs.stories }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          IDS="$(cat out/story-ids.txt 2>/dev/null || true)"
+          IDS="${IDS:-${STORIES:-${{ inputs.story_id }}}}"
+          # GITHUB_TOKEN (no `workflows` scope) gets "403 Resource not accessible by integration" when the tag's commit has different
+          # workflow files than the default branch tip (cli/cli#9514) - which happens whenever main moved on during a long render.
+          # So tag the current tip of main (retrying if main moves), and only fall back to the commit that was rendered.
+          pub() { gh release create "$TAG" out/reel.mp4 out/poster.jpg --title "${TITLE:-કાલાવડ સમાચાર બુલેટિન}" --notes "stories: $IDS" --target "$1"; }
+          for i in 1 2 3; do
+            tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            if pub "$tip"; then echo "RELEASE_TARGET=$tip" >> "$GITHUB_ENV"; exit 0; fi
+            gh release delete "$TAG" --yes 2>/dev/null || true; sleep 5
+          done
+          pub "${{ github.sha }}" && echo "RELEASE_TARGET=${{ github.sha }}" >> "$GITHUB_ENV"
+      - name: Count the ad placement (Ads)
+        if: inputs.tag != ''
+        env: { TAG: '${{ inputs.tag }}' }
+        run: node scripts/ad-reel.mjs confirm "$TAG" ok
+      - name: Release the ad slot (Ads, failed run)
+        if: failure() && inputs.tag != ''
+        env: { TAG: '${{ inputs.tag }}' }
+        run: node scripts/ad-reel.mjs confirm "$TAG" fail
+      - name: Upload reel.mp4 + poster.jpg to Supabase Storage (video/mp4 for iOS inline playback)
+        id: supa_upload
+        if: inputs.tag != '' && env.KALAVAD_SYNC_SECRET != ''
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          upload_one() {
+            local file="$1" ct="$2"
+            [ -s "out/$file" ] || return 1
+            local res signed pub
+            res=$(jq -nc --arg t "$TAG" --arg f "$file" '{action:"sign_upload", tag:$t, file:$f}' | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @-)
+            signed=$(printf '%s' "$res" | jq -r '.signed_url // empty' 2>/dev/null)
+            pub=$(printf '%s' "$res" | jq -r '.public_url // empty' 2>/dev/null)
+            [ -n "$signed" ] || return 1
+            curl -fsS -m 180 -X PUT "$signed" -H "Content-Type: $ct" -H "x-upsert: true" -H "Cache-Control: public, max-age=31536000" --data-binary "@out/$file" >/dev/null
+            printf '%s' "$pub"
+          }
+          mp4_url=$(upload_one reel.mp4 video/mp4 || true)
+          poster_url=$(upload_one poster.jpg image/jpeg || true)
+          echo "mp4_url=$mp4_url" >> "$GITHUB_OUTPUT"
+          echo "poster_url=$poster_url" >> "$GITHUB_OUTPUT"
+          echo "Supabase Storage upload: mp4=${mp4_url:-fallback} poster=${poster_url:-fallback}"
+      - name: Report request status (ready)
+        if: inputs.request_id != ''
+        env:
+          TAG: ${{ inputs.tag }}
+          SUPA_MP4: ${{ steps.supa_upload.outputs.mp4_url }}
+          SUPA_POSTER: ${{ steps.supa_upload.outputs.poster_url }}
+        run: |
+          base="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          u="${SUPA_MP4:-$base/reel.mp4}"
+          p="${SUPA_POSTER:-$base/poster.jpg}"
+          dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/reel.mp4 || echo 0)
+          cap=$(cat out/caption.txt 2>/dev/null || true)
+          scr=$(cat out/script.txt 2>/dev/null || true)
+          jq -nc --arg id "$REQ_ID" --arg u "$u" --arg p "$p" --arg t "$TAG" --arg d "$dur" --arg run "$RUN_URL" --arg cap "$cap" --arg scr "$scr" \
+            '{action:"status", id:($id|tonumber), status:"ready", progress:"done", url:$u, poster:$p, tag:$t, duration:($d|tonumber), run_url:$run, caption:$cap, script:$scr}' \
+            | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
+      - name: Report request status (failed)
+        if: failure() && inputs.request_id != ''
+        run: |
+          if [ -s out/reel.mp4 ]; then err="reel rendered, but publishing it failed - see the run log"
+          else err=$(grep -vE "Gemini script|Claude script|ElevenLabs" out/reel-log.txt 2>/dev/null | grep -E "SystemExit|Error|only [0-9]+ (usable )?stor" | tail -1 | cut -c1-200); fi
+          jq -nc --arg id "$REQ_ID" --arg e "${err:-render failed - see the run log}" --arg run "$RUN_URL" '{action:"status", id:($id|tonumber), status:"failed", error:$e, run_url:$run}' \
+            | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
+      - name: Publish bulletin at a fixed URL (releases/download/anchor-bulletin-latest/bulletin.mp4)
+        if: steps.render.outputs.bulletin == '1' && inputs.request_id == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp out/reel.mp4 out/bulletin.mp4
+          gh release view anchor-bulletin-latest >/dev/null 2>&1 || gh release create anchor-bulletin-latest --title "AT THIS TIME – આજના મુખ્ય સમાચાર (latest)" --notes "Latest AI-anchor bulletin. Replaced on every run." --latest=false --target "${RELEASE_TARGET:-${{ github.sha }}}"
+          gh release upload anchor-bulletin-latest out/bulletin.mp4 out/poster.jpg --clobber
+
+
+  single:
+    if: inputs.mirror_tag == '' && inputs.story_id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 180   # an 8-story admin request with the v2 reporter needs ~2 h on a 4-core runner
     env:

@@ -788,6 +788,62 @@ def sentence_times(path, lines):
     starts = [0.0] + cuts; ends = cuts + [dur]
     return [{'t': a, 'd': b - a, 'text': l} for a, b, l in zip(starts, ends, lines)], dur, found
 
+_T0 = time.time()
+def _elapsed():
+    e = int(time.time() - _T0); return f'{e // 60:02d}:{e % 60:02d}'
+
+def sh_live(cmd, **kw):
+    """Like sh(), but the child's output streams straight to our stdout (progress visible live in CI logs)."""
+    r = subprocess.run(cmd, **kw)
+    if r.returncode: raise RuntimeError(f'{os.path.basename(str(cmd[1] if len(cmd) > 1 else cmd[0]))} failed (exit {r.returncode})')
+    return ''
+
+def finish_prepared(work, shards):
+    """REEL_PHASE=finish: the parallel GFPGAN shards are done; join them and run music + compositing exactly as build() does."""
+    import lipsync_v2
+    st = json.load(open(os.path.join(work, 'prepare_state.json'), encoding='utf8'))
+    job_stories, ticker, out, anchor_png = st['job_stories'], st['ticker'], st['out'], st['anchor_png']
+    stills, bumper, timeline, t, prov, pdir = st['stills'], st['bumper'], st['timeline'], st['t'], set(st['prov']), st['pdir']
+    t0 = time.time()
+    talk = os.path.join(work, 'anchor_talk.mp4'); live = True
+    lipsync_v2.assemble(pdir, talk, shards)
+    pm = json.load(open(os.path.join(pdir, 'meta.json')))
+    meta = {k: pm[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot')}; meta['eyes'] = []; meta['framing'] = pm.get('framing')
+    rep = 'v3'
+    voice = os.path.join(work, 'voice_full.wav')
+    t1 = t2 = t3 = time.time()
+    kal = st['kal']
+    print(f'[{_elapsed()}] lip-sync assembled; music + compositing', flush=True)
+    # broadcast audio: rotating royalty-free news bed (assets/music, self-synthesised), sidechain-ducked ~18 dB under the voice,
+    # rising in the intro/outro; whoosh/metal sting at every story break; two-pass loudness normalisation to -14 LUFS / -1 dBTP
+    total = bumper + t + 1.5; mix = os.path.join(work, 'mix.wav')
+    stings = [round(bumper + s['start'] - float(os.environ.get('REEL_STING_LEAD', '0.7')), 3) for s in timeline[1:]]
+    mjob = {'voice': voice, 'out': mix, 'offset': bumper, 'total': round(total, 3), 'stings': stings,
+            'seed': '-'.join(str(s.get('id', s.get('headline', ''))) for s in job_stories) + date_gu(), 'work': work}
+    mj = os.path.join(work, 'music_job.json'); json.dump(mjob, open(mj, 'w'), ensure_ascii=False)
+    print(sh([sys.executable, os.path.join(HERE, 'music.py'), 'mix', mj]).strip()[-600:])
+    seg_starts = [bumper + s['start'] for s in timeline]
+    auto = [1.6, seg_starts[0] + 2.5] + [s + 4.0 for s in seg_starts[1:-1]] + [seg_starts[-1] + 2.5]
+    job = {'style': os.environ.get('BULLETIN_STYLE', 'v3'),   # v3 = crimson poster (default), v2 = navy studio
+           'date_gu': date_gu(), 'handle': '@at_this_time_kalavad', 'bumper_sec': bumper, 'timeline': timeline,
+           'title': TITLE_K if kal else 'આજના મુખ્ય સમાચાર',
+           'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent', 'date_gu')} for s in job_stories],
+           'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
+           'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **({'matte_video': os.path.splitext(talk)[0] + '-matte.mp4'} if live else {}),
+                      **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}, **({'framing': meta['framing']} if meta.get('framing') else {})},
+           'anchor_top_y': meta.get('anchor_top_y', 880), 'out': out, 'stills': sorted(set(list(stills) + auto)),
+           'stills_prefix': os.path.splitext(out)[0] + '-still-'}
+    if rep == 'v3' and meta.get('framing') != 'box':   # cut-out reporter: ~33% of the frame width, tucked into the bottom-left corner of the media area
+        job.update({'pip_h': 440, 'pip_cx': 180, 'lift_cards': True})
+    if os.environ.get('REEL_FOOTER_IMAGE'):   # Ads hook: footer band stamped over the bottom of every frame (see bulletin_compose.py)
+        job['footer'] = {'image': footer_file(os.environ['REEL_FOOTER_IMAGE'], work), **({'y': int(os.environ['REEL_FOOTER_Y'])} if os.environ.get('REEL_FOOTER_Y') else {})}
+    jp = os.path.join(work, 'bulletin_job.json'); json.dump(job, open(jp, 'w'), ensure_ascii=False, indent=1)
+    sh([sys.executable, os.path.join(HERE, 'bulletin_compose.py'), jp])
+    t4 = time.time()
+    contact_sheet(job['stills_prefix'], os.path.splitext(out)[0] + '-contact.jpg')
+    return {'voice': '+'.join(sorted(prov)), 'secs': {'tts': round(t1 - t0), 'lipsync': round(t2 - t1), 'restore': round(t3 - t2),
+            'compose': round(t4 - t3), 'total': round(t4 - t0)}, 'duration': round(total, 1)}
+
 def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, bumper=3.6):
     t0 = time.time(); work = work or os.path.dirname(os.path.abspath(out)); os.makedirs(work, exist_ok=True)
     if gap is None: gap = float(os.environ.get('REEL_GAP', '0.8'))   # story break between bulletin parts: the whoosh/sting + wipe play here
@@ -822,8 +878,17 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, 
     if rep == 'v3' and not os.environ.get('PRESENTER_DIR'): pdir = os.path.join(HERE, 'assets', 'presenter-v4')   # v4 = realistic Indian woman desk anchor (28 Dec 2026); presenter-v3 kept as fallback
     if rep == 'v3' and not os.path.exists(os.path.join(pdir, 'meta.json')): pdir = os.path.join(HERE, 'assets', 'presenter-v3')
     live = rep in ('v2', 'v3') and os.path.exists(os.path.join(pdir, 'meta.json'))
+    phase = os.environ.get('REEL_PHASE', '')   # '' = whole render in one job; 'prepare' = stop after Wav2Lip (GFPGAN runs in parallel shard jobs); 'finish' = resume after the shards
     if live:   # reporter v2: filmed presenter loop, Wav2Lip mouth region only + GFPGAN, per-frame alpha
-        sh([sys.executable, os.path.join(HERE, 'lipsync_v2.py'), v16, pdir, talk])
+        if phase == 'prepare':
+            print(f'[{_elapsed()}] voice ready ({t:.1f}s of speech); Wav2Lip starting', flush=True)
+            sh_live([sys.executable, os.path.join(HERE, 'lipsync_v2.py'), 'prepare', v16, pdir, talk])
+            json.dump({'job_stories': job_stories, 'ticker': ticker, 'out': os.path.abspath(out), 'anchor_png': anchor_png, 'stills': list(stills),
+                       'bumper': bumper, 'timeline': timeline, 't': t, 'prov': sorted(prov), 'pdir': pdir, 'kal': kal,
+                       'tts_s': round(t1 - t0)}, open(os.path.join(work, 'prepare_state.json'), 'w'), ensure_ascii=False)
+            print(f'[{_elapsed()}] prepare done: Wav2Lip frames written, waiting for parallel GFPGAN shards', flush=True)
+            return {'prepared': True, 'work': work, 'voice_secs': round(t, 1)}
+        sh_live([sys.executable, os.path.join(HERE, 'lipsync_v2.py'), v16, pdir, talk])
         pm = json.load(open(os.path.join(pdir, 'meta.json')))
         meta = {k: pm[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot')}; meta['eyes'] = []; meta['framing'] = pm.get('framing')
         t2 = t3 = time.time()

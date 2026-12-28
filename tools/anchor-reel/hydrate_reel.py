@@ -288,8 +288,16 @@ def upsert_bundle(bundle, db=None, download_images=True):
             if u and u not in photo_urls:
                 photo_urls.append(u)
 
+        # The post's live Supabase photo (editor media_override = article-real, else stories.image_url) is the primary reel photo.
+        live_photo = ''
+        for u in (_https((override or {}).get('url') if isinstance(override, dict) else ''), _https(s.get('image_url'))):
+            if u and ('/storage/v1/object/public/' in u):
+                live_photo = u; break
+        if live_photo and live_photo not in photo_urls:
+            photo_urls.append(live_photo)
         local_images = []
         cover_local = ''
+        failed = []
         if download_images:
             for u in photo_urls:
                 path = download(u)
@@ -297,6 +305,20 @@ def upsert_bundle(bundle, db=None, download_images=True):
                     local_images.append(local_media_url(path))
                     if not cover_local:
                         cover_local = local_media_url(path)
+                else:
+                    failed.append(u)
+            if failed and live_photo and live_photo not in failed:
+                lp = download(live_photo)
+                if lp:
+                    # stale GitHub Pages reel frame (404) -> use the post's live Supabase photo instead
+                    if not cover_local:
+                        cover_local = local_media_url(lp)
+                        local_images.insert(0, cover_local)
+                    elif local_media_url(lp) not in local_images:
+                        local_images.append(local_media_url(lp))
+                    print('hydrate: story', sid, 'photo fallback -> live Supabase photo', live_photo[:110])
+            elif failed and not local_images:
+                print('hydrate: story', sid, 'WARNING no photo downloaded;', len(failed), 'candidate(s) failed')
         image_url = cover_local or (photo_urls[0] if photo_urls else (s.get('image_url') or ''))
         image_orig = _https(s.get('image_url')) or (photo_urls[0] if photo_urls else '')
         media = json.dumps({
