@@ -448,7 +448,10 @@ def upsert_bundle(bundle, db=None, download_images=True):
 
 def write_custom_script(bundle, out_dir='out'):
     req = bundle.get('request') or {}
-    cs = (bundle.get('custom_script') or req.get('custom_script') or req.get('script') or bundle.get('script') or '').strip()
+    # Only an editor-written custom_script overrides the narration. req['script'] is the script the previous
+    # render produced (it already contains the numbered transitions), so reusing it made every re-render of the
+    # same request speak 'બીજા સમાચાર.' twice.
+    cs = (bundle.get('custom_script') or req.get('custom_script') or '').strip()
     if not cs:
         return ''
     os.makedirs(out_dir, exist_ok=True)
