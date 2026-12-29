@@ -72,7 +72,24 @@ export async function renderAndUploadPosters({
   photoBytes,
   dryRun = false,
   uploadFn = null,
+  band = undefined,
+  postId = null,
 }) {
+  // Live promotion band from Supabase instead of the hardcoded public/brand/atur-band-post.png.
+  // band: undefined => look it up (post's own band when postId is known, else the default promotion); null => no band; Buffer => use it.
+  if (band === undefined) {
+    const r = await callAturBridge({ op: 'post_band', post_id: Number(postId) > 0 ? Number(postId) : 0 });
+    if (!r || r.ok === false) throw new Error('could not read the live promotion band from Supabase');
+    const url = Number(postId) > 0 ? r.band : (r.off ? r.default : (r.band || r.default));
+    if (url) {
+      const res = await fetch(String(url), { signal: AbortSignal.timeout(30000) });
+      if (!res.ok) throw new Error(`promotion band HTTP ${res.status}`);
+      band = Buffer.from(await res.arrayBuffer());
+      if (!band.length) throw new Error('promotion band is empty');
+    } else if (Number(postId) > 0 && r.off) band = null;
+    else if (!r.default) band = null;
+    else throw new Error('live promotion band missing');
+  }
   const dateLabel = atmDate(publishedAt || Date.now());
   headline = sanitizeHeadline(headline);
   summary = sanitizePosterText(summary);
@@ -83,6 +100,7 @@ export async function renderAndUploadPosters({
     date: dateLabel,
     photo: photoBytes || null,
     handle: '@at_this_time_kalavad',
+    band,
   });
   const s2 = await renderPosterDetail({
     headline,
@@ -97,6 +115,7 @@ export async function renderAndUploadPosters({
     location,
     date: dateLabel,
     handle: '@at_this_time_kalavad',
+    band,
   });
   const jpg1 = pngToJpgBuffer(s1.png);
   const jpg2 = pngToJpgBuffer(s2.png);

@@ -31,7 +31,7 @@ const T = {
     loginLead: 'ડ્રાફ્ટ મંજૂર કરો, કૅપ્શન સુધારો, રીલ્સ અને મંડી ભાવ — એક જ કંટ્રોલ રૂમમાં.', loginNote: 'ફક્ત એડમિન દ્વારા બનાવેલા એકાઉન્ટ જ સાઇન ઇન કરી શકે.',
     dashboard: 'ડેશબોર્ડ', drafts: 'ડ્રાફ્ટ કતાર', create: 'નવી પોસ્ટ બનાવો', reels: 'રીલ્સ', ads: 'જાહેરાત', keywords: 'ગામ અને કીવર્ડ', mandi: 'મંડી ભાવ', users: 'યુઝર્સ', settings: 'સેટિંગ્સ', activity: 'પ્રવૃત્તિ', watcher: 'વૉચર હેલ્થ', radar: 'Google Location Traffic', social: 'સોશિયલ મીડિયા', livePv: 'લાઇવ પ્રિવ્યૂ',
     gNews: 'ન્યૂઝરૂમ', gData: 'ડેટા', gAdmin: 'એડમિન', menu: 'મેનુ', home: 'હોમ',
-    nocontent: 'ન્યૂઝ કન્ટેન્ટ નથી (No basic news content but detected)', draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', rejected: 'નામંજૂર', published: 'પ્રકાશિત', all: 'બધા',
+    nocontent: 'ન્યૂઝ કન્ટેન્ટ નથી (No basic news content but detected)', draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', rejected: 'નામંજૂર', published: 'પોસ્ટ થયેલ (Posted)', all: 'બધા',
     approve: 'મંજૂર · પોસ્ટ માટે તૈયાર', reject: 'નામંજૂર', toDraft: 'ડ્રાફ્ટમાં પાછું', save: 'સેવ', edit: 'એડિટ', markPublished: 'પ્રકાશિત માર્ક',
     aiTitle: 'AI લખો', aiGen: '✨ વિગતવાર પોસ્ટ બનાવો', aiTyping: 'AI લખી રહ્યું છે…', aiSkip: 'ક્લિક કરો: તરત પૂરું',
     mTitle: 'ફોટો / વીડિયો', mUpload: 'ફોટો/વીડિયો બદલો', mRemake: 'AI થી ફોટો ફરી બનાવો', mOrig: 'મૂળ ફોટો પાછો', mUse: 'આ ફોટો વાપરો', mKeep: 'જૂનો રાખો', mAgain: 'બીજો બનાવો',
@@ -63,7 +63,7 @@ const T = {
     loginLead: 'Approve drafts, polish captions, run reels and mandi rates — from one control room.', loginNote: 'Only accounts created by an admin can sign in.',
     dashboard: 'Dashboard', drafts: 'Draft queue', create: 'Create Post', reels: 'Reels', ads: 'Ads', keywords: 'Villages & keywords', mandi: 'Mandi rates', users: 'Users', settings: 'Settings', activity: 'Activity', watcher: 'Watcher health', radar: 'Google Location Traffic', social: 'Social Media', livePv: 'Live preview',
     gNews: 'Newsroom', gData: 'Data', gAdmin: 'Admin', menu: 'Menu', home: 'Home',
-    nocontent: 'No news content (detected)', draft: 'Draft', approved: 'Ready', rejected: 'Rejected', published: 'Published', all: 'All',
+    nocontent: 'No news content (detected)', draft: 'Draft', approved: 'Ready', rejected: 'Rejected', published: 'Posted', all: 'All',
     approve: 'Approve · ready to post', reject: 'Reject', toDraft: 'Back to draft', save: 'Save', edit: 'Edit', markPublished: 'Mark published',
     aiTitle: 'AI write', aiGen: '✨ Make detailed post', aiTyping: 'AI is typing…', aiSkip: 'click to finish instantly',
     mTitle: 'Photo / video', mUpload: 'Replace photo/video', mRemake: 'Remake photo with AI', mOrig: 'Restore original', mUse: 'Use this photo', mKeep: 'Keep current', mAgain: 'Try another',
@@ -122,6 +122,7 @@ function toast(msg, kind = 'ok', act) {
   if (act) el.querySelector('button').addEventListener('click', () => { act.fn(); el.remove(); });
   $('#toasts')?.appendChild(el); setTimeout(() => el.classList.add('out'), act ? 6000 : 3200); setTimeout(() => el.remove(), act ? 6500 : 3700);
 }
+const isIgPublished = (p) => !!p && (p.status === 'published' || !!p.ig_media_id || !!p.ig_published_at);
 const statusChip = (s) => `<span class="chip st-${esc(s)}">${esc(t(s))}</span>`;
 // broken images: swap to the story photo once, then show the "NO PHOTO" slate
 document.addEventListener('error', (e) => { const im = e.target; if (im?.tagName !== 'IMG' || !im.closest('.trk,.dm')) return; if (im.closest('.trk') && /\/frames\//.test(im.getAttribute('src') || '')) { void recoverSlide(im); return; } if (!im.dataset.pend) { im.dataset.pend = '1'; im.src = PENDING_FRAME; } else im.classList.add('broken'); }, true);   // never the raw story photo: branded placeholder
@@ -250,7 +251,7 @@ function mountShell() {
   void refreshLastScan();
   S.timers.push(setInterval(refreshLastScan, 60000));
   S.timers.push(setInterval(refreshBadges, 60000));
-  refreshBadges(); loadTicker(); renderView(); lv().mount();
+  refreshBadges(); loadTicker(); renderView(); lv().mount(); startLiveSync();
   S.timers.push(setInterval(() => { if (['dashboard', 'watcher'].includes(S.route) && !$('#modal')?.innerHTML) refetchView(); }, 60000));   // read-only tabs also refresh themselves every 60s
   void hydrateAtur(document);
 }
@@ -263,7 +264,7 @@ async function refreshLastScan() {
   paintScrapePill(document, lang, S.lastScan);
 }
 async function refreshBadges() {
-  const { count } = await sb.from('posts').select('id, stories!inner(kalavad)', { count: 'exact', head: true }).eq('status', 'draft').eq('active', true).eq('stories.kalavad', true);
+  const { count } = await sb.from('posts').select('id, stories!inner(kalavad)', { count: 'exact', head: true }).eq('status', 'draft').eq('active', true).eq('stories.kalavad', true).is('ig_media_id', null).is('ig_published_at', null).gte('stories.published_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString());
   S.cache.draftCount = count ?? 0; ['nav-count', 'tab-count'].forEach((id) => { const n = $('#' + id); if (n) n.textContent = count || ''; });
 }
 /** Newest-first by the date each card shows (story publish time, else the post's created_at). */
@@ -292,11 +293,52 @@ async function loadTicker() {
 
 // ---------- view router ----------
 /** Refetch: re-pull the current tab + badges + ticker from Supabase in place (no page reload, scroll position kept). */
-async function refetchView() {
-  const y = window.scrollY; S.cache = {};
+async function refetchView(o = {}) {
+  const y = window.scrollY; S.cache = {}; S.silentList = !!o.live;
   await Promise.allSettled([refreshBadges(), loadTicker(), renderView({ silent: true })]);
+  S.silentList = false;
   window.scrollTo(0, y);
 }
+
+// ---------- live DB sync ----------
+// Supabase Realtime streams changes on posts / reels / reel_requests (all three are in the supabase_realtime publication),
+// so the dashboard, drafts tabs, counts and reels update as soon as the pipeline, the Instagram publisher or another editor
+// writes to the DB. A 45s poll is the fallback when the socket is down or the tab was in the background.
+const LIVE = { ch: null, deb: null, pending: false, state: 'off', last: 0 };
+const modalOpen = () => !!($('#modal')?.innerHTML.trim() || $('#ig-modal')?.innerHTML.trim() || $('#pal')?.innerHTML.trim());
+function viewBusy() {
+  if (modalOpen()) return true;                       // never disturb an open editor sheet / dialog
+  if (S.route === 'create') return true;              // never wipe a Create Post form in progress
+  const a = document.activeElement;
+  if (a && $('#view')?.contains(a) && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return true;
+  if ($('#view .atur-note') && $$('#view .atur-note').some((n) => n.value.trim())) return true;   // typed Deep note on a card
+  if ($('#view .knob.dragging') || $('#view .pcard.fly-r, #view .pcard.fly-l')) return true;
+  return false;
+}
+async function liveRefresh(force = false) {
+  if (!S.me || !S.session) return;
+  if (document.visibilityState === 'hidden') { LIVE.pending = true; return; }
+  if (!force && viewBusy()) { LIVE.pending = true; await refreshBadges().catch(() => {}); return; }
+  LIVE.pending = false; LIVE.last = Date.now();
+  const q = $('#q'), hadFocus = q && document.activeElement === q, pos = hadFocus ? q.selectionStart : null;
+  await refetchView({ live: true });
+  if (hadFocus) { const nq = $('#q'); if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch {} } }
+}
+function scheduleLive() { clearTimeout(LIVE.deb); LIVE.deb = setTimeout(() => liveRefresh(), 700); }
+function startLiveSync() {
+  if (LIVE.ch || !S.me) return;
+  try {
+    LIVE.ch = sb.channel('kalavad-admin-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, scheduleLive)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reels' }, scheduleLive)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reel_requests' }, scheduleLive)
+      .subscribe((st) => { LIVE.state = st; if (st === 'SUBSCRIBED' && LIVE.last) scheduleLive(); });
+  } catch (e) { console.warn('realtime', e); LIVE.ch = null; LIVE.state = 'error'; }
+  setInterval(() => { if (LIVE.pending || LIVE.state !== 'SUBSCRIBED' || Date.now() - LIVE.last > 44000) liveRefresh(); }, 45000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') liveRefresh(); });
+}
+// A deferred refresh runs as soon as the editor closes the sheet.
+const _closeModalLive = () => { if (LIVE.pending) setTimeout(() => liveRefresh(), 50); };
 async function renderView(o = {}) {
   const v = $('#view'); if (!v) return;
   if (!allowed(NAV.find((n) => n.k === S.route) || {})) S.route = 'dashboard';
@@ -581,7 +623,7 @@ const VIEWS = {
       }
     };
     const [draft, today, pub, rej, kst, reels, sync, rates, audit, igApprovedRows, igDraftRows, igStaleRows, igFutureRows, igUndatedRows, igPosted, srcs] = await Promise.all([
-      c(head().eq('status', 'draft')), c(head().eq('status', 'approved').gte('approved_at', istMidnight())), c(head().eq('status', 'published')), c(head().eq('status', 'rejected')),
+      c(head().eq('status', 'draft').is('ig_media_id', null).is('ig_published_at', null).gte('stories.published_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString())), c(head().eq('status', 'approved').gte('approved_at', istMidnight())), c(head().or('status.eq.published,ig_media_id.not.is.null,ig_published_at.not.is.null')), c(head().eq('status', 'rejected')),
       c(sb.from('stories').select('id', { count: 'exact', head: true }).eq('kalavad', true)), c(sb.from('reels').select('tag', { count: 'exact', head: true })),
       sb.from('sync_runs').select('*').order('at', { ascending: false }).limit(1).then((r) => r.data?.[0]),
       sb.from('mandi_rates').select('*').eq('yard', 'કાલાવડ').order('date', { ascending: false }).limit(40).then((r) => r.data || []),
@@ -723,14 +765,14 @@ const VIEWS = {
     $('#konly', v).addEventListener('change', (e) => { f.kalavad = e.target.checked; VIEWS.drafts(v, live); });
     let tm; $('#q', v).addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(() => { f.q = e.target.value; loadList(); }, 300); });
     const loadCounts = () => tabs.forEach((s) => {
-      let q = sb.from('posts').select(`id, stories${f.kalavad ? '!inner' : ''}(kalavad)`, { count: 'exact', head: true }).eq('active', true);
-      if (f.kalavad) q = q.eq('stories.kalavad', true); q = tabFilter(q, s);
+      let q = sb.from('posts').select('id, story:stories!inner(kalavad, published_at)', { count: 'exact', head: true }).eq('active', true);
+      if (f.kalavad) q = q.eq('story.kalavad', true); q = tabFilter(q, s);
       q.then(({ count }) => { const el = $(`[data-n="${s}"]`, v); if (el) el.textContent = count ?? ''; });
     });
     async function loadList() {
-      $('#plist', v).innerHTML = '<div class="sk tall"></div>'.repeat(3);
+      if (!S.silentList || !$('#plist .pcard', v)) $('#plist', v).innerHTML = '<div class="sk tall"></div>'.repeat(3);
       const build = () => {
-        let q = sb.from('posts').select(`*, story:stories${f.kalavad ? '!inner' : ''}(*)`).eq('active', true); if (f.kalavad) q = q.eq('story.kalavad', true);
+        let q = sb.from('posts').select('*, story:stories!inner(*)').eq('active', true); if (f.kalavad) q = q.eq('story.kalavad', true);
         q = tabFilter(q, f.status);
         if (f.q) { const k = f.q.replace(/[,()%]/g, ' '); q = q.or(`headline.ilike.%${k}%,caption.ilike.%${k}%`); }
         return q;
@@ -872,11 +914,11 @@ const VIEWS = {
 // ---------- queue cards ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function postCard(p) {
-  const fr = frameList(p), pending = p.admin_version > p.admin_synced_version, ed = can.edit() && p.status !== 'published';
+  const fr = frameList(p), pending = p.admin_version > p.admin_synced_version, igPub = isIgPublished(p), ed = can.edit() && !igPub;
   return `<article class="pcard" data-id="${p.id}" data-story-id="${p.story_id || ''}" data-status="${esc(p.status)}" tabindex="0">
-    <div class="pimg">${trk(p)}${statusChip(p.status)}${promo().badge(p)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
+    <div class="pimg">${trk(p)}${statusChip(igPub ? 'published' : p.status)}${promo().badge(p)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
     <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>${val().box(p, '', can.edit())}
-      <div class="meta">${rm().box(p)}${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div>
+      <div class="meta">${rm().box(p)}${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${igPub && p.ig_published_at ? `<span class="pub-at" title="Instagram">${ic('check')} ${esc(lang === 'gu' ? 'પ્રકાશિત' : 'Published')} ${esc(fmt(p.ig_published_at))}</span>` : ''}${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div>
       ${can.edit() ? `<div class="atur-studio" data-atur-box>
         <div class="atur-hdr"><span>⚡ Deep Live Studio</span><em class="atur-st" data-atur-st></em></div>
         <input type="text" class="atur-note" data-atur-note placeholder="${lang === 'gu' ? 'નોંધ (દા.ત. tractor photo / 30s reel)…' : 'Optional note (e.g. tractor photo / 30s reel)…'}" aria-label="Deep note">
@@ -889,6 +931,7 @@ function postCard(p) {
       </div>` : ''}</div>
     ${ed && !isNC(p) ? `<div class="rail" style="--p:0"><button class="rl" data-act="rejected" aria-label="${esc(t('reject'))}">${ic('x')} ${esc(t('reject'))}</button><button class="rr" data-act="approved" aria-label="${esc(t('approved'))}">${esc(t('approved'))} ${ic('check')}</button><div class="knob" role="slider" aria-label="swipe">${ic('swap')}</div></div>`
       : (ed && isNC(p) ? ''
+      : igPub ? `<div class="vonly pub">${ic('check')} ${esc(t('published'))}${p.ig_published_at ? ' · ' + esc(fmt(p.ig_published_at)) : ''}</div>`
       : `<div class="vonly">${ic('lock')} ${esc(t('viewOnly'))}</div>`)}</article>`;
 }
 function bindCard(card) {
@@ -1203,7 +1246,7 @@ async function openPost(id) {
       ${promo().panel(p)}
       <div class="row center">${p.reel_frame_url ? `<a class="btn sm" href="${esc(p.reel_frame_url)}" target="_blank" rel="noopener">${ic('reels')} 9:16</a>` : ''}${p.story?.link ? `<a class="btn sm" href="${esc(p.story.link)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('source'))}</a>` : ''}</div></div>
     <form class="sheet-r" id="pf">
-      <div class="row">${statusChip(p.status)}<span class="chip mono">#${p.id} · rev ${esc(p.rev)}</span>${p.keyword ? `<span class="chip">${esc(p.keyword)}</span>` : ''}<span class="chip ${pending ? 'st-draft' : 'st-approved'}">${esc(pending ? t('pendingSync') : t('synced'))}</span></div>
+      <div class="row">${statusChip(isIgPublished(p) ? 'published' : p.status)}${isIgPublished(p) && p.ig_published_at ? `<span class="chip st-published">${esc(lang === 'gu' ? 'Instagram પર પ્રકાશિત' : 'Published on Instagram')} · ${esc(fmt(p.ig_published_at))}</span>` : ''}<span class="chip mono">#${p.id} · rev ${esc(p.rev)}</span>${p.keyword ? `<span class="chip">${esc(p.keyword)}</span>` : ''}<span class="chip ${pending ? 'st-draft' : 'st-approved'}">${esc(pending ? t('pendingSync') : t('synced'))}</span></div>
       ${val().note(p)}${val().box(p, 'in-sheet', ed)}
       <label><span class="lt">${esc(t('headline'))}</span><textarea name="headline" rows="2" class="gu big" ${ro}>${esc(p.headline)}</textarea></label>
       <label><span class="lt">${esc(t('summary'))}</span><textarea name="summary" rows="4" class="gu" ${ro}>${esc(p.summary)}</textarea></label>
@@ -1217,10 +1260,10 @@ async function openPost(id) {
       <div class="meta-grid"><div><small>Published</small><b>${fmt(p.story?.published_at)}</b></div><div><small>Kalavad score</small><b>${esc(p.story?.kscore ?? '—')}</b></div><div><small>Edited</small><b>${p.edited_at ? fmt(p.edited_at) : '—'}</b></div></div>
       ${(jobs || []).length ? `<div class="jobs">${jobs.map((j) => `<span class="chip st-${j.status === 'done' ? 'approved' : j.status === 'failed' ? 'rejected' : 'draft'}">${esc(j.kind)} · ${esc(j.status)}${j.result ? ` · ${esc(j.result)}` : ''}</span>`).join('')}</div>` : ''}
       ${ed ? `<div class="actions"><button type="submit" class="btn primary">${esc(t('save'))} <span class="kbd">Ctrl ⏎</span></button>
-        ${p.status !== 'approved' ? `<button type="button" class="btn ok" data-st="approved">${ic('check')} ${esc(t('approve'))} <span class="kbd">A</span></button>` : ''}
+        ${isIgPublished(p) ? '' : `${p.status !== 'approved' ? `<button type="button" class="btn ok" data-st="approved">${ic('check')} ${esc(t('approve'))} <span class="kbd">A</span></button>` : ''}
         ${p.status !== 'rejected' ? `<button type="button" class="btn danger" data-st="rejected">${ic('x')} ${esc(t('reject'))} <span class="kbd">R</span></button>` : ''}
         ${p.status !== 'draft' ? `<button type="button" class="btn" data-st="draft">${esc(t('toDraft'))}</button>` : ''}
-        ${can.admin() && p.status === 'approved' ? `<button type="button" class="btn" data-st="published">${esc(t('markPublished'))}</button>` : ''}
+        ${can.admin() && p.status === 'approved' ? `<button type="button" class="btn" data-st="published">${esc(t('markPublished'))}</button>` : ''}`}
         <button type="button" class="btn" data-job="regenerate_frame">${ic('refresh')} ${esc(t('regenFrame'))}</button><button type="button" class="btn" data-job="regenerate_text">${ic('wand')} ${esc(t('regenText'))}</button>
         <button type="button" class="btn ig" data-ig>${ic('ig')} ${esc(t('igDemo'))}</button></div>` : `<div class="ro-note">${ic('lock')} ${esc(t('viewOnly'))}</div>`}</form></div>`;
   document.body.classList.add('noscroll');
@@ -1596,10 +1639,12 @@ function bindLayout(id, p) {
   bindSlotControls();
 }
 const afterChangeQuiet = () => { S.cache.pd = null; };
-function closeModal() { const m = $('#modal'); if (m) m.innerHTML = ''; document.body.classList.remove('noscroll'); }
+function closeModal() { const m = $('#modal'); if (m) m.innerHTML = ''; document.body.classList.remove('noscroll'); _closeModalLive(); }
 const afterChange = () => { if (S.route === 'drafts' && S.reload) S.reload(); else renderView(); refreshBadges(); };
 async function modalStatus(status) {
-  const id = S.curPost?.id; if (!id) return; const prev = S.curPost.status; if (!(await setStatus(id, status, true))) return;
+  const id = S.curPost?.id; if (!id) return;
+  if (isIgPublished(S.curPost)) return;   // already on Instagram: status is owned by the DB publish state
+  const prev = S.curPost.status; if (!(await setStatus(id, status, true))) return;
   toast(`✓ ${t(status)}`, 'ok', { label: t('undo'), fn: async () => { if (await setStatus(id, prev, true)) afterChange(); } });
   const i = S.list.indexOf(id); closeModal(); afterChange();
   return i;

@@ -352,7 +352,14 @@ async function supaUploadStorage(bucket, objectPath, bytes, contentType) {
 
 async function listRecentStories(limit = 300) {
   if (USE_DIRECT_SUPABASE) {
-    return (await supaRest(`stories?select=id,title,link,published_at&order=id.desc&limit=${limit}`)) || [];
+    const rows = (await supaRest(`stories?select=id,title,link,published_at&order=id.desc&limit=${limit}`)) || [];
+    // Also include stories already published to Instagram before the wipe (private.ig_published_links, via atur-bridge).
+    try {
+      const b = await callAturBridge({ op: 'list_recent_stories', limit: 1 });
+      const seen = new Set(rows.map((s) => String(s.link || '').trim()));
+      for (const s of b.stories || []) if (s.link && !seen.has(String(s.link).trim()) && s.published_at && !('place' in s)) rows.push(s);
+    } catch { /* bridge unavailable: fall back to current stories only */ }
+    return rows;
   }
   const r = await callAturBridge({ op: 'list_recent_stories', limit });
   return r.stories || [];

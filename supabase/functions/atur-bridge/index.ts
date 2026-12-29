@@ -76,7 +76,21 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
       from public.stories
       order by coalesce(published_at, synced_at, fetched_at) desc nulls last
       limit ${limit}`;
-    return json({ ok: true, stories: rows });
+    // Stories already published to Instagram before the 29 Dec 2026 wipe stay in the dedupe list,
+    // so the auto pipeline never recreates and re-publishes them.
+    const published = await sql`
+      select post_id as id, title, link, ig_published_at as published_at
+      from private.ig_published_links
+      where link is not null or title is not null`;
+    return json({ ok: true, stories: [...rows, ...published] });
+  }
+
+  if (op === 'post_band') {
+    // post_id 0 => default promotion only (used when the post row does not exist yet, first render).
+    const postId = body.post_id == null ? 0 : Number(body.post_id);
+    if (!Number.isInteger(postId) || postId < 0) return json({ error: 'invalid post_id' }, 400);
+    const [row] = await sql`select private.worker_post_band(${postId}) as band`;
+    return json({ ok: true, ...(row?.band || {}) });
   }
 
   if (op === 'get_post') {
