@@ -88,6 +88,25 @@ export function initGlassFX() {
   }
   if (fxMounted) return;
   fxMounted = true;
+  // Cursor-following light that sits behind the glass panels (desktop pointers only).
+  if (!document.getElementById('k-cursor-light') && window.matchMedia('(pointer: fine)').matches &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const light = document.createElement('div');
+    light.id = 'k-cursor-light';
+    light.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(light);
+    let lx = 0, ly = 0, lraf = 0;
+    window.addEventListener('pointermove', (e) => {
+      lx = e.clientX; ly = e.clientY;
+      if (lraf) return;
+      lraf = requestAnimationFrame(() => {
+        lraf = 0;
+        light.style.transform = 'translate3d(' + lx + 'px,' + ly + 'px,0)';
+        document.documentElement.classList.add('sg-cursor');
+      });
+    }, { passive: true });
+    document.addEventListener('pointerleave', () => document.documentElement.classList.remove('sg-cursor'));
+  }
 
   // Scroll listener for floating Back-to-Top glass pill
   window.addEventListener('scroll', () => {
