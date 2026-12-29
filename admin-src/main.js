@@ -836,16 +836,36 @@ const VIEWS = {
       <form class="panel form" data-key="pipeline"><div class="ph"><h3><small>02</small>${esc(t('pipeline'))}</h3></div>
         <label><span class="lt">${lang === 'gu' ? 'દરેક રનમાં વધુમાં વધુ પોસ્ટ' : 'Max posts per run'}</span><input name="maxPerRun" type="number" min="1" max="30" value="${esc(p.maxPerRun ?? 6)}" ${dis}></label>
         <label><span class="lt">${lang === 'gu' ? 'ઓટો-મંજૂરી સ્કોર (0 = બંધ, કાલાવડ માટે હંમેશાં મેન્યુઅલ)' : 'Auto-approve score (0 = off; Kalavad always manual)'}</span><input name="autoApproveScore" type="number" min="0" max="100" value="${esc(p.autoApproveScore ?? 0)}" ${dis}></label>${lv().thresholdField(p.noNewsMinutes, dis)}${adm ? `<button class="btn primary">${esc(t('save'))}</button>` : ''}</form></div>
-      <div class="stack"><div class="panel"><div class="ph"><h3><small>03</small>Instagram</h3><span class="chip st-draft" id="ig-set-badge">Locked / Dry-Run</span></div><p class="muted">${lang === 'gu' ? 'સીધું પબ્લિશિંગ લૉક છે. અપલોડ ફક્ત પુષ્ટિ મોડલ પછી થાય છે. લાઇવ માટે INSTAGRAM_IG_USER_ID, INSTAGRAM_ACCESS_TOKEN અને INSTAGRAM_LIVE_ENABLED=true જોઈએ.' : 'Direct publishing stays locked / dry-run. Uploads happen only after the confirmation modal. Live mode needs INSTAGRAM_IG_USER_ID, INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_LIVE_ENABLED=true.'}</p><p class="muted small" id="ig-set-miss"></p></div>
+      <div class="stack"><div class="panel"><div class="ph"><h3><small>03</small>Instagram</h3><span class="chip st-draft" id="ig-set-badge">Locked / Dry-Run</span></div><p class="muted">${lang === 'gu' ? 'અપલોડ ફક્ત પુષ્ટિ મોડલ પછી થાય છે. પુષ્ટિ કરેલી વિનંતી GitHub Instagram અપલોડર પ્રકાશિત કરે છે.' : 'Uploads happen only after the confirmation modal. Confirmed requests are published by the GitHub Instagram uploader.'}</p><p class="muted small" id="ig-set-miss"></p></div>
       <div class="panel"><div class="ph"><h3><small>04</small>${esc(t('sources'))}</h3><a href="#/watcher" class="link">${esc(t('watcher'))} →</a></div><p class="muted">${lang === 'gu' ? 'સ્રોત ચાલુ/બંધ હવે “વૉચર હેલ્થ” પેજ પર છે.' : 'Source on/off switches now live on the Watcher health page.'}</p></div></div></div>`;
     $$('form[data-key]', v).forEach((fm) => fm.addEventListener('submit', async (e) => { e.preventDefault(); const fd = Object.fromEntries(new FormData(fm)); const key = fm.dataset.key;
       const value = { ...(S_[key] || {}), ...Object.fromEntries(Object.entries(fd).map(([k, x]) => [k, key === 'pipeline' ? Number(x) : x])) };
       const { error } = await sb.from('app_settings').update({ value }).eq('key', key); if (error) return toast(error.message, 'err'); delete S.cache.handle; toast('✓ ' + t('queued')); window.dispatchEvent(new Event('att-live-recheck')); }));
     ig().call({ action: 'status' }).then((st) => {
-      const badge = $('#ig-set-badge'); const miss = $('#ig-set-miss');
-      if (badge) { badge.textContent = st.configured ? 'Live Ready (@atthistime_kalavad)' : 'Locked / Dry-Run'; badge.className = 'chip ' + (st.configured ? 'st-approved' : 'st-draft'); }
-      if (miss) miss.textContent = (st.missing || []).length ? ('Missing: ' + st.missing.join(', ')) : 'Graph API v21.0 · official Meta publishing';
+      const badge = $('#ig-set-badge'); const miss = $('#ig-set-miss'); const gu = lang === 'gu';
+      const acct = st.username ? '@' + String(st.username).replace(/^@/, '') : '';
+      if (badge) {
+        if (st.connected && st.blocked) { badge.textContent = gu ? 'Meta બ્લૉક' : 'Meta blocked'; badge.className = 'chip st-rejected'; }
+        else if (st.connected) { badge.textContent = (gu ? 'લાઇવ' : 'Live') + (acct ? ' (' + acct + ')' : ''); badge.className = 'chip st-approved'; }
+        else { badge.textContent = gu ? 'કનેક્ટ નથી' : 'Not connected'; badge.className = 'chip st-draft'; }
+      }
+      if (miss) {
+        const when = st.last_checked ? new Date(st.last_checked).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' }) + ' IST' : (gu ? 'હજુ તપાસ થઈ નથી' : 'not checked yet');
+        let txt = (st.connected ? (gu ? 'GitHub Instagram અપલોડર કનેક્ટેડ છે' : 'GitHub Instagram uploader connected') : (gu ? 'GitHub Instagram અપલોડર કનેક્ટેડ નથી' : 'GitHub Instagram uploader not connected')) + ' · ' + (gu ? 'છેલ્લી તપાસ: ' : 'Last checked: ') + when;
+        if (st.meta_ok === false && st.last_meta_error) txt += ' · ' + (gu ? 'Meta ભૂલ: ' : 'Meta error: ') + st.last_meta_error;
+        miss.textContent = txt;
+        if (st.meta_ok === false) miss.style.color = '#fda4af';
+      }
     }).catch(() => {});
+    // Live status of manual upload requests (queued / publishing / published / failed)
+    sb.from('ig_publish_requests').select('id, kind, post_id, reel_tag, status, error, created_at, ig_media_id').order('created_at', { ascending: false }).limit(8).then(({ data }) => {
+      const panel = $('#ig-set-miss')?.closest('.panel'); if (!panel || !data || !data.length || $('#ig-set-reqs')) return;
+      const gu = lang === 'gu';
+      const lab = { queued: gu ? 'કતારમાં' : 'Queued', publishing: gu ? 'પ્રકાશિત થઈ રહ્યું છે' : 'Publishing', published: gu ? 'પ્રકાશિત' : 'Published', failed: gu ? 'નિષ્ફળ' : 'Failed', cancelled: gu ? 'રદ' : 'Cancelled' };
+      const el = document.createElement('div'); el.id = 'ig-set-reqs'; el.className = 'small';
+      el.innerHTML = '<p class="muted" style="margin-top:8px"><b>' + (gu ? 'મેન્યુઅલ અપલોડ વિનંતીઓ' : 'Manual upload requests') + '</b></p><ul class="igm-miss">' + data.map((r) => '<li data-state="' + esc(r.status) + '">#' + esc(r.id) + ' · ' + esc(r.kind === 'reel' ? r.reel_tag : 'post ' + r.post_id) + ' · ' + esc(lab[r.status] || r.status) + (r.status === 'failed' && r.error ? ' — ' + esc(r.error) : '') + '</li>').join('') + '</ul>';
+      panel.appendChild(el);
+    });
   },
 };
 

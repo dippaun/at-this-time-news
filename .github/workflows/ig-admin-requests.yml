@@ -1,0 +1,59 @@
+# Watches for confirmed Kalavad Admin Instagram upload requests and starts ig-admin-publish.yml promptly.
+# One light job checks public.ig_publish_requests (via atur-bridge, HMAC) every 20 s for ~5h40m, then queues its successor.
+# It never publishes itself and never sees Instagram tokens. Hourly schedule restarts the chain if it breaks.
+# Kill switch: repo variable IG_REQUEST_WATCH=off.
+name: ig-admin-requests
+on:
+  schedule:
+    - cron: '11 * * * *'
+  workflow_dispatch:
+permissions: { actions: write, contents: read }
+concurrency: { group: ig-admin-requests-watch, cancel-in-progress: false }
+jobs:
+  watch:
+    if: vars.IG_REQUEST_WATCH != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Watch for Admin Instagram requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATUR_BRIDGE_URL: ${{ vars.ATUR_BRIDGE_URL }}
+          ATUR_BRIDGE_WORKER_SECRET: ${{ secrets.ATUR_BRIDGE_WORKER_SECRET }}
+          REPO: ${{ github.repository }}
+        run: |
+          set +x
+          end=$(( $(date +%s) + 340*60 ))
+          last_ready=0
+          dispatched_at=0
+          while [ "$(date +%s)" -lt "$end" ]; do
+            now=$(date +%s)
+            # Refresh the readiness signal (read-only Meta check) about every 30 minutes.
+            if [ $(( now - last_ready )) -ge 1800 ]; then
+              if gh workflow run ig-admin-publish.yml -R "$REPO" --ref main -f readiness_only=true; then last_ready=$now; echo "readiness check dispatched"; fi
+            fi
+            n=$(node -e '
+              import("./scripts/atur-bridge-client.mjs").then(async (m) => {
+                const r = await m.callAturBridge({ op: "ig_pending_count" });
+                console.log(Number(r.queued || 0));
+              }).catch(() => console.log("err"));
+            ' 2>/dev/null || echo err)
+            if [ "$n" != "err" ] && [ "${n:-0}" -gt 0 ] 2>/dev/null; then
+              active=$(gh run list -R "$REPO" -w ig-admin-publish.yml --json status,createdAt -L 10 -q '[.[] | select(.status != "completed")] | length' 2>/dev/null || echo 0)
+              # Avoid piling up runs while one is queued/running, but re-dispatch if a request stayed queued > 10 min.
+              if [ "${active:-0}" = "0" ] || [ $(( now - dispatched_at )) -ge 600 ]; then
+                if gh workflow run ig-admin-publish.yml -R "$REPO" --ref main -f readiness_only=false; then dispatched_at=$now; echo "queued requests: $n -> dispatched ig-admin-publish"; fi
+              fi
+            fi
+            sleep 20
+          done
+      - name: Queue the next watcher
+        if: always() && vars.IG_REQUEST_WATCH != 'off' && github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh workflow run ig-admin-requests.yml -R "${{ github.repository }}" --ref main && echo "queued next watcher"

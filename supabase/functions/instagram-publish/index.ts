@@ -1,9 +1,10 @@
 // instagram-publish: official Meta Instagram Graph API publishing for AT THIS TIME Kalavad.
 // Auth: signed-in Kalavad editor/admin JWT (verify_jwt is off at the gateway; this function checks Auth itself).
-// Default is LOCKED dry-run. Live Graph calls happen only when ALL of:
-//   1. body.confirm_live === true
-//   2. INSTAGRAM_LIVE_ENABLED === 'true'
-//   3. INSTAGRAM_IG_USER_ID and INSTAGRAM_ACCESS_TOKEN are set
+// Publishing is done by the GitHub Actions Instagram uploader (GitHub secrets IG_USER_ID / IG_ACCESS_TOKEN).
+// A confirmed publish_post / publish_reel only records a row in public.ig_publish_requests (status queued);
+// the GitHub worker claims it, publishes, and writes back published/failed. This function never calls Meta to publish.
+// Readiness (connected, credentials present, last Meta error, username) comes from public.ig_uploader_status,
+// which only the GitHub worker writes.
 // Never logs or returns token values. Never uses Instagram username/password login.
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import postgres from 'npm:postgres@3.4.5';
@@ -229,6 +230,50 @@ function reelPreview(reel: any) {
   };
 }
 
+async function uploaderStatus() {
+  const [st] = await sql`select connected, credentials_present, enabled, supabase_access, username, meta_ok,
+    last_meta_error, last_meta_error_at, last_checked from public.ig_uploader_status where id = 1`;
+  const checked = st?.last_checked ? new Date(st.last_checked).getTime() : 0;
+  const fresh = checked > 0 && Date.now() - checked < 6 * 3600 * 1000;
+  const connected = !!st?.connected && fresh;
+  return {
+    connected,
+    github_connected: !!st?.connected,
+    credentials_present: !!st?.credentials_present,
+    enabled: !!st?.enabled,
+    username: st?.username || null,
+    meta_ok: st?.meta_ok ?? null,
+    last_meta_error: st?.last_meta_error || null,
+    last_meta_error_at: st?.last_meta_error_at || null,
+    last_checked: st?.last_checked || null,
+    stale: !!st?.connected && !fresh,
+  };
+}
+
+async function queueRequest(kind: 'post' | 'reel', postId: number | null, reelTag: string | null, caption: string, userId: string, email: string | null) {
+  const cap = String(caption || '').trim().slice(0, CAPTION_MAX);
+  if (!cap) return { ok: false, error: 'caption_empty' };
+  if (kind === 'post' && postId === 7) return { ok: false, error: 'protected_promo' };
+  const [existing] = kind === 'post'
+    ? await sql`select * from public.ig_publish_requests where kind = 'post' and post_id = ${postId} and status in ('queued', 'publishing') limit 1`
+    : await sql`select * from public.ig_publish_requests where kind = 'reel' and reel_tag = ${reelTag} and status in ('queued', 'publishing') limit 1`;
+  if (existing) return { ok: true, duplicate: true, request: existing };
+  try {
+    const [created] = await sql`insert into public.ig_publish_requests (kind, post_id, reel_tag, caption, confirmed, allow_older, requested_by, requested_email)
+      values (${kind}, ${kind === 'post' ? postId : null}, ${kind === 'reel' ? reelTag : null}, ${cap}, true, true, ${userId}, ${email})
+      returning *`;
+    await sql`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details)
+      values (${userId}, ${email}, 'instagram.request_publish', ${kind}, ${String(postId ?? reelTag ?? '')}, ${sql.json({ request_id: created.id } as any)})`.catch(() => {});
+    return { ok: true, duplicate: false, request: created };
+  } catch (e) {
+    const msg = String((e as Error).message || e);
+    if (/duplicate key|unique/i.test(msg)) return { ok: true, duplicate: true, request: null };
+    const known = ['protected_promo', 'already_published', 'post_not_found', 'post_not_approved', 'post_inactive', 'reel_not_found', 'reel_has_no_video'];
+    const hit = known.find((k) => msg.includes(k));
+    return { ok: false, error: hit || msg.slice(0, 200) };
+  }
+}
+
 Deno.serve(async (req) => {
   const h = cors(req.headers.get('origin'));
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...h, 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -249,16 +294,27 @@ Deno.serve(async (req) => {
 
   try {
     if (action === 'status') {
-      const missing = missingSecrets();
+      const up = await uploaderStatus();
       return json({
         ok: true,
-        live_enabled: envLive(),
-        configured: missing.length === 0,
-        handle: HANDLE,
+        ...up,
+        configured: up.connected,
+        live_enabled: up.connected,
+        handle: up.username ? '@' + up.username : null,
         graph_version: GRAPH_VERSION,
-        missing,
-        mode: missing.length ? 'dry_run' : 'live_ready',
+        missing: up.connected ? [] : ['github_uploader'],
+        mode: up.connected ? 'github_uploader' : 'not_connected',
+        publisher: 'github-actions',
       });
+    }
+
+    if (action === 'request_status') {
+      const id = Number(b.request_id);
+      if (!Number.isInteger(id) || id <= 0) return json({ error: 'bad request_id' }, 400);
+      const [r] = await sql`select id, kind, post_id, reel_tag, status, error, ig_media_id, ig_published_at, permalink, created_at, claimed_at, finished_at
+        from public.ig_publish_requests where id = ${id}`;
+      if (!r) return json({ error: 'request not found' }, 404);
+      return json({ ok: true, request: r });
     }
 
     if (action === 'refresh_token') {
@@ -306,24 +362,15 @@ Deno.serve(async (req) => {
       if (!preview.slide1) return json({ error: 'post has no public Slide 1 image URL' }, 400);
       if (!preview.caption) return json({ error: 'caption is empty' }, 400);
 
-      const canLive = confirmLive && liveReady();
-      if (!canLive) return json(dryRun(preview, { action, post_id: postId }));
-
-      if (post.ig_media_id) {
-        return json({ ok: true, mode: 'live', already_published: true, ig_media_id: post.ig_media_id, ig_published_at: post.ig_published_at, handle: HANDLE });
+      if (!confirmLive) return json(dryRun(preview, { action, post_id: postId }));
+      if (postId === 7) return json({ error: 'protected_promo', message: 'This promo cannot be published to Instagram.' }, 400);
+      if (post.ig_media_id || post.ig_published_at) {
+        return json({ ok: true, mode: 'live', already_published: true, ig_media_id: post.ig_media_id, ig_published_at: post.ig_published_at });
       }
-      if (!['approved', 'published'].includes(String(post.status))) {
-        return json({ error: 'approve the post before a live Instagram publish' }, 400);
-      }
-
-      const mediaId = preview.image_urls.length > 1
-        ? await publishCarousel(preview.image_urls, preview.caption)
-        : await publishSingleImage(preview.image_urls[0], preview.caption);
-      const publishedAt = new Date().toISOString();
-      await sql`update public.posts set ig_media_id = ${mediaId}, ig_published_at = ${publishedAt} where id = ${postId}`;
-      await sql`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details)
-        values (${u.user.id}, ${me.email}, 'instagram.publish_post', 'post', ${String(postId)}, ${sql.json({ ig_media_id: mediaId, handle: HANDLE } as any)})`.catch(() => {});
-      return json({ ok: true, mode: 'live', ig_media_id: mediaId, ig_published_at: publishedAt, handle: HANDLE, post_id: postId });
+      const cap = typeof b.caption === 'string' && b.caption.trim() ? b.caption : preview.caption;
+      const q = await queueRequest('post', postId, null, cap, u.user.id, me.email);
+      if (!q.ok) return json({ error: q.error, message: q.error }, 400);
+      return json({ ok: true, mode: 'queued', duplicate: q.duplicate, request: q.request, request_id: q.request?.id ?? null, post_id: postId, uploader: await uploaderStatus() });
     }
 
     if (action === 'publish_reel') {
@@ -333,19 +380,15 @@ Deno.serve(async (req) => {
       if (!preview.video_url) return json({ error: 'reel has no public video URL' }, 400);
       if (!preview.caption) return json({ error: 'caption is empty' }, 400);
 
-      const canLive = confirmLive && liveReady();
-      if (!canLive) return json(dryRun(preview, { action, reel_id: preview.reel_id }));
-
-      if (reel.ig_media_id) {
-        return json({ ok: true, mode: 'live', already_published: true, ig_media_id: reel.ig_media_id, ig_published_at: reel.ig_published_at, handle: HANDLE });
+      if (!confirmLive) return json(dryRun(preview, { action, reel_id: preview.reel_id }));
+      if (reel.ig_media_id || reel.ig_published_at) {
+        return json({ ok: true, mode: 'live', already_published: true, ig_media_id: reel.ig_media_id, ig_published_at: reel.ig_published_at });
       }
-
-      const mediaId = await publishReel(preview.video_url, preview.caption);
-      const publishedAt = new Date().toISOString();
-      if (reel.tag) await sql`update public.reels set ig_media_id = ${mediaId}, ig_published_at = ${publishedAt} where tag = ${reel.tag}`;
-      await sql`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details)
-        values (${u.user.id}, ${me.email}, 'instagram.publish_reel', 'reel', ${String(reel.tag || reel.reel_request_id || '')}, ${sql.json({ ig_media_id: mediaId, handle: HANDLE } as any)})`.catch(() => {});
-      return json({ ok: true, mode: 'live', ig_media_id: mediaId, ig_published_at: publishedAt, handle: HANDLE, reel_id: preview.reel_id });
+      if (!reel.tag) return json({ error: 'reel_not_found', message: 'Reel is not saved yet.' }, 400);
+      const cap = typeof b.caption === 'string' && b.caption.trim() ? b.caption : preview.caption;
+      const q = await queueRequest('reel', null, String(reel.tag), cap, u.user.id, me.email);
+      if (!q.ok) return json({ error: q.error, message: q.error }, 400);
+      return json({ ok: true, mode: 'queued', duplicate: q.duplicate, request: q.request, request_id: q.request?.id ?? null, reel_id: preview.reel_id, uploader: await uploaderStatus() });
     }
 
     return json({ error: 'unknown action' }, 400);

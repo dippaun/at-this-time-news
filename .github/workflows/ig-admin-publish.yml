@@ -1,0 +1,43 @@
+# Kalavad Admin manual Instagram uploads: publishes confirmed rows in public.ig_publish_requests.
+# Uses the same concurrency group as kalavad-auto-pipeline so the automatic publisher and this worker never run at the same time.
+# Lightweight: no checkout of news state, no news sweep. Shares the automatic publisher lock via concurrency group kalavad-auto-pipeline.
+# readiness_only=true records the readiness signal and does a read-only Meta account check; it never claims or publishes.
+name: ig-admin-publish
+on:
+  workflow_dispatch:
+    inputs:
+      readiness_only:
+        description: 'Only record readiness + read-only Meta check (no publishing)'
+        required: false
+        default: 'false'
+        type: choice
+        options: ['false', 'true']
+permissions: { contents: read }
+concurrency:
+  group: kalavad-auto-pipeline
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Process confirmed Admin Instagram requests
+        env:
+          ATUR_BRIDGE_URL: ${{ vars.ATUR_BRIDGE_URL }}
+          ATUR_BRIDGE_WORKER_SECRET: ${{ secrets.ATUR_BRIDGE_WORKER_SECRET }}
+          IG_AUTOPUBLISH_ENABLED: ${{ vars.IG_AUTOPUBLISH_ENABLED || 'false' }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          READINESS_ONLY: ${{ inputs.readiness_only || 'false' }}
+        run: |
+          set +x
+          echo "IG_USER_ID=$([ -n "$IG_USER_ID" ] && echo set || echo missing), IG_ACCESS_TOKEN=$([ -n "$IG_ACCESS_TOKEN" ] && echo set || echo missing), enabled=$IG_AUTOPUBLISH_ENABLED"
+          if [ "$READINESS_ONLY" = "true" ]; then
+            node scripts/ig-admin-requests.mjs --readiness-only
+          else
+            node scripts/ig-admin-requests.mjs
+          fi

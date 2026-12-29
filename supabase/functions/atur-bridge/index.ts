@@ -324,6 +324,120 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
     return json({ ok: true, request_id: id, status });
   }
 
+  // ---- Kalavad Admin manual Instagram uploads (public.ig_publish_requests) ----
+  // Worker side only (HMAC). Returns how many confirmed requests are waiting, without claiming.
+  if (op === 'ig_pending_count') {
+    const [row] = await sql`select count(*)::int as n, min(created_at) as oldest from public.ig_publish_requests where status = 'queued'`;
+    const [busy] = await sql`select count(*)::int as n from public.ig_publish_requests where status = 'publishing'`;
+    return json({ ok: true, queued: row?.n || 0, publishing: busy?.n || 0, oldest: row?.oldest || null });
+  }
+
+  // Atomically claim the oldest queued request (FOR UPDATE SKIP LOCKED) and return its media.
+  // Stale 'publishing' claims (> 30 min, worker died) are failed, never silently retried, to avoid double posts.
+  if (op === 'ig_claim_publish_request') {
+    await sql`update public.ig_publish_requests
+      set status = 'failed', error = 'Worker stopped while publishing; check Instagram before retrying.', finished_at = now(), updated_at = now()
+      where status = 'publishing' and claimed_at < now() - interval '30 minutes'`;
+    const run = String(body.worker_run || '').slice(0, 200) || null;
+    const [claimed] = await sql`
+      with c as (
+        select id from public.ig_publish_requests where status = 'queued' order by created_at, id limit 1 for update skip locked
+      )
+      update public.ig_publish_requests q
+        set status = 'publishing', claimed_at = now(), updated_at = now(), attempts = q.attempts + 1, worker_run = ${run}
+        from c where q.id = c.id
+      returning q.*`;
+    if (!claimed) return json({ ok: true, request: null });
+
+    const fail = async (reason: string) => {
+      await sql`update public.ig_publish_requests set status = 'failed', error = ${reason}, finished_at = now(), updated_at = now() where id = ${claimed.id}`;
+      return json({ ok: true, request: null, skipped: { id: claimed.id, reason } });
+    };
+
+    if (claimed.kind === 'post') {
+      const [p] = await sql`select id, headline, caption, frame_url, slides, status, active, ig_media_id, ig_published_at from public.posts where id = ${claimed.post_id}`;
+      if (!p) return fail('post_not_found');
+      if (Number(p.id) === 7) return fail('protected_promo');
+      if (p.ig_media_id || p.ig_published_at) {
+        await sql`update public.ig_publish_requests set status = 'published', ig_media_id = ${p.ig_media_id}, ig_published_at = ${p.ig_published_at}, error = 'Already on Instagram before this request ran.', finished_at = now(), updated_at = now() where id = ${claimed.id}`;
+        return json({ ok: true, request: null, skipped: { id: claimed.id, reason: 'already_published' } });
+      }
+      return json({ ok: true, request: { id: claimed.id, kind: 'post', caption: claimed.caption, post: { ...p, caption: claimed.caption } } });
+    }
+    const [r] = await sql`select tag, url, poster, caption, ig_media_id, ig_published_at from public.reels where tag = ${claimed.reel_tag}`;
+    if (!r) return fail('reel_not_found');
+    if (r.ig_media_id || r.ig_published_at) {
+      await sql`update public.ig_publish_requests set status = 'published', ig_media_id = ${r.ig_media_id}, ig_published_at = ${r.ig_published_at}, error = 'Already on Instagram before this request ran.', finished_at = now(), updated_at = now() where id = ${claimed.id}`;
+      return json({ ok: true, request: null, skipped: { id: claimed.id, reason: 'already_published' } });
+    }
+    return json({ ok: true, request: { id: claimed.id, kind: 'reel', caption: claimed.caption, reel: r } });
+  }
+
+  // Finish a claimed request. On success also marks posts/reels ig_media_id + ig_published_at.
+  if (op === 'ig_finish_publish_request') {
+    const id = Number(body.id);
+    const status = String(body.status || '');
+    if (!Number.isInteger(id) || id <= 0) return json({ error: 'invalid id' }, 400);
+    if (!['published', 'failed', 'queued'].includes(status)) return json({ error: 'invalid status' }, 400);
+    const [req] = await sql`select * from public.ig_publish_requests where id = ${id}`;
+    if (!req) return json({ error: 'request not found' }, 404);
+    if (status === 'queued') {
+      // dry-run / not enabled: put it back without publishing
+      await sql`update public.ig_publish_requests set status = 'queued', claimed_at = null, updated_at = now() where id = ${id} and status = 'publishing'`;
+      return json({ ok: true });
+    }
+    if (status === 'failed') {
+      const err = String(body.error || 'publish failed').slice(0, 500);
+      await sql`update public.ig_publish_requests set status = 'failed', error = ${err}, finished_at = now(), updated_at = now() where id = ${id} and status = 'publishing'`;
+      return json({ ok: true });
+    }
+    const mediaId = String(body.ig_media_id || '').trim().slice(0, 64);
+    if (!/^[0-9]{5,64}$/.test(mediaId)) return json({ error: 'invalid ig_media_id' }, 400);
+    const publishedAt = body.ig_published_at && !Number.isNaN(Date.parse(String(body.ig_published_at)))
+      ? new Date(String(body.ig_published_at)).toISOString() : new Date().toISOString();
+    const permalink = body.permalink ? String(body.permalink).slice(0, 300) : null;
+    if (req.kind === 'post' && Number(req.post_id) !== 7) {
+      await sql`update public.posts set ig_media_id = ${mediaId}, ig_published_at = ${publishedAt}
+        where id = ${req.post_id} and ig_media_id is null and ig_published_at is null`;
+    } else if (req.kind === 'reel') {
+      await sql`update public.reels set ig_media_id = ${mediaId}, ig_published_at = ${publishedAt}
+        where tag = ${req.reel_tag} and ig_media_id is null and ig_published_at is null`;
+    }
+    await sql`update public.ig_publish_requests set status = 'published', ig_media_id = ${mediaId}, ig_published_at = ${publishedAt},
+      permalink = ${permalink}, error = null, finished_at = now(), updated_at = now() where id = ${id}`;
+    await sql`insert into public.audit_log (actor, actor_email, action, entity, entity_id, details)
+      values (${req.requested_by}, ${req.requested_email}, ${'instagram.publish_' + req.kind}, ${req.kind}, ${String(req.post_id ?? req.reel_tag ?? '')},
+        ${sql.json({ ig_media_id: mediaId, request_id: id, via: 'github-uploader' })})`.catch(() => {});
+    return json({ ok: true });
+  }
+
+  // Non-secret readiness signal from the GitHub uploader.
+  if (op === 'ig_record_readiness') {
+    const connected = body.connected === true;
+    const creds = body.credentials_present === true;
+    const enabled = body.enabled === true;
+    const supa = body.supabase_access === true;
+    const username = body.username ? String(body.username).replace(/^@/, '').slice(0, 64) : null;
+    const metaOk = typeof body.meta_ok === 'boolean' ? body.meta_ok : null;
+    const metaErr = body.last_meta_error ? String(body.last_meta_error).slice(0, 500) : null;
+    const run = body.worker_run ? String(body.worker_run).slice(0, 200) : null;
+    await sql`insert into public.ig_uploader_status (id, connected, credentials_present, enabled, supabase_access, username, meta_ok, last_meta_error, last_meta_error_at, last_checked, worker_run, updated_at)
+      values (1, ${connected}, ${creds}, ${enabled}, ${supa}, ${username}, ${metaOk}, ${metaErr}, ${metaErr ? new Date().toISOString() : null}, now(), ${run}, now())
+      on conflict (id) do update set
+        connected = excluded.connected,
+        credentials_present = excluded.credentials_present,
+        enabled = excluded.enabled,
+        supabase_access = excluded.supabase_access,
+        username = coalesce(excluded.username, public.ig_uploader_status.username),
+        meta_ok = coalesce(excluded.meta_ok, public.ig_uploader_status.meta_ok),
+        last_meta_error = case when excluded.meta_ok is true then null when excluded.last_meta_error is not null then excluded.last_meta_error else public.ig_uploader_status.last_meta_error end,
+        last_meta_error_at = case when excluded.meta_ok is true then null when excluded.last_meta_error is not null then now() else public.ig_uploader_status.last_meta_error_at end,
+        last_checked = now(),
+        worker_run = coalesce(excluded.worker_run, public.ig_uploader_status.worker_run),
+        updated_at = now()`;
+    return json({ ok: true });
+  }
+
   return json({ error: `unknown op: ${op}` }, 400);
 }
 
