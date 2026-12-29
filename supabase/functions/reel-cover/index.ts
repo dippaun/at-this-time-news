@@ -90,6 +90,7 @@ async function geminiMerge(images: { bytes: Uint8Array; type: string }[]) {
     'Blend the photographs naturally into one realistic documentary composition, as if shot for a Gujarati TV news bulletin in rural Gujarat, India.',
     'Keep the scenes recognizable. Do not add any text, letters, numbers, captions, logos, watermarks, borders, frames, signs, tape lettering, or UI. Do not reproduce text that appears inside the source photographs.',
     'Do not depict blood, gore, wounds, injuries, corpses, or graphic violence. Keep the scene calm, realistic, and suitable as a news cover.',
+    'Absolutely no readable or unreadable writing anywhere: no crime-scene tape text, no banners, posters, hoardings, number plates, signs or labels with letters. If a source photo contains police tape, show plain tape with no printing, or leave the tape out. The finished image must contain zero text.',
     'Do not add a news anchor or presenter. Leave the center and the top area visually calm enough for a logo and an anchor to be placed later.',
     'No illustration, no collage borders, no split-screen lines.',
   ].join(' ');
