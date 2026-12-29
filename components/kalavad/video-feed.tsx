@@ -21,19 +21,17 @@ export function KalavadPublishedVideos() {
   }, []);
   if (!rows.length) return null;
   return (
-    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+    <div className="mt-8 grid gap-6 sm:grid-cols-2">
       {rows.map((r) => {
         const play: Playable | null = playableFromUrls(r.video_url, r.video_kind, r.poster, r.headline);
         if (!play) return null;
         return (
-          <article key={r.id} className="k-glass-card overflow-hidden rounded-[22px]">
-            <div className="relative z-10">
-              <KalavadPlayer play={play} className="rounded-none border-0" />
-              <div className="space-y-2 p-4">
-                <div className="gu k-neon-cyan inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold">{r.location || 'કાલાવડ'}</div>
-                <h3 className="gu text-[16.5px] font-bold leading-snug text-white">{r.headline}</h3>
-                <p className="gu line-clamp-3 text-sm text-slate-300">{r.summary}</p>
-              </div>
+          <article key={r.id} className="ke-card overflow-hidden rounded-2xl">
+            <KalavadPlayer play={play} className="rounded-none border-0" />
+            <div className="space-y-2 p-4">
+              <div className="gu inline-flex rounded-full bg-red-50 px-2.5 py-0.5 text-[11.5px] font-bold text-[#E31E24]">{r.location || 'કાલાવડ'}</div>
+              <h3 className="gu text-[17px] font-bold leading-snug text-slate-900">{r.headline}</h3>
+              <p className="gu line-clamp-3 text-sm text-slate-600">{r.summary}</p>
             </div>
           </article>
         );

@@ -12,6 +12,7 @@ import { createPostModule } from './create-post.js';
 import { instagramPublish } from './instagram-publish.js';
 import { packSlide2, resolveSlide2, SLIDE2_FOOTER, SLIDE2_KICKER } from '../lib/slide2.mjs';
 import { fetchLastScan, paintScrapePill, scrapePillHTML } from './scrape-countdown.js';
+import { initGlassFX, setGlassRoute, logoMarkHTML, radarHudHTML, eqHTML, attachSheetDismiss } from './glass-fx.js';
 import {
   ackRequest, dropRequest, isBusyStatus, isFailStatus, newsFound, noticeHtml, parseNewsNote,
   readStore, trackRequest, visibleRequests,
@@ -170,7 +171,7 @@ const langSwitch = (c = '') => `<div class="lang-switch ${c}"><button type="butt
 function bindLang(root = document) { $$('[data-lang]', root).forEach((b) => b.addEventListener('click', () => { lang = b.dataset.lang; localStorage.setItem('att-lang', lang); document.documentElement.lang = lang; S.cache = {}; mountShell(); })); }
 function loginView() {
   document.body.innerHTML = `<div id="toasts"></div><div class="login"><div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <section class="login-art"><div class="logo"><span class="mark">AT</span><div><b>AT THIS TIME KALAVAD</b><small>${esc(t('brandSub'))}</small></div></div>
+    <section class="login-art"><div class="logo">${logoMarkHTML(esc(t('brandSub')))}</div>
       <div><span class="tally"><i class="dot-live"></i>${esc(t('standby'))}</span><h1 class="sig">${t('loginSig')}</h1><p>${esc(t('loginLead'))}</p></div>
       <div class="lbl">dippaun.github.io / at-this-time-news / kalavad</div></section>
     <section class="login-form"><form id="lf" autocomplete="on">${langSwitch()}
@@ -178,6 +179,7 @@ function loginView() {
       <label><span class="lt">${esc(t('email'))}</span><input name="email" type="email" required autocomplete="username" placeholder="name@example.com"></label>
       <label><span class="lt">${esc(t('password'))}</span><input name="password" type="password" required autocomplete="current-password" placeholder="••••••••"></label>
       <button class="btn primary lg" type="submit">${ic('lock')} ${esc(t('signIn'))}</button><p class="err" id="lerr" role="alert"></p></form></section></div>`;
+  initGlassFX();
   bindLang();
   $('#lf').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = new FormData(e.target); const b = e.target.querySelector('button[type=submit]'); b.disabled = true; $('#lerr').textContent = '';
@@ -203,7 +205,7 @@ function mountShell() {
   const acc = [[true, 'aRead'], [can.edit(), 'aApprove'], [can.admin(), 'aManage']].map(([on, k]) => `<li class="${on ? '' : 'no'}"><i></i>${esc(t(k))}</li>`).join('');
   document.body.innerHTML = `<div id="toasts"></div><div id="modal"></div><div id="ig-modal"></div><div id="pal"></div><div class="scrim" id="scrim"></div>
   <div class="app"><aside class="side" id="side">
-      <div class="logo"><span class="mark">AT</span><div><b>AT THIS TIME KALAVAD</b><small>${esc(t('brandSub'))}</small></div></div>
+      <div class="logo">${logoMarkHTML(esc(t('brandSub')))}</div>
       <nav>${['gNews', 'gData', 'gAdmin'].map(grp).join('')}</nav>
       <div class="access"><div class="lbl">${esc(t('yourAccess'))}</div><ul>${acc}</ul></div>
       <div class="side-foot">${langSwitch()}
@@ -211,17 +213,18 @@ function mountShell() {
         <button class="btn" id="out">${ic('logout')} ${esc(t('signOut'))}</button></div></aside>
     <main><header class="top"><button class="iconbtn" id="burger" aria-label="menu">${ic('menu')}</button>
         <div class="ttl"><div class="crumb">KALAVAD · કાલાવડ</div><h1 id="title"></h1></div>
-        <div class="top-r"><div class="tc"><small>IST</small><span id="clock">${tick()}</span></div>
+        <div class="top-r">${radarHudHTML()}<div class="tc"><small>IST</small><span id="clock">${tick()}</span></div>
           ${scrapePillHTML(lang)}
           <button class="cmdk" id="cmdk" aria-label="command palette">${ic('search')}<span>${esc(t('cmdHint'))}</span><span class="kbd">Ctrl K</span></button>
           ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Deep તાજા સમાચાર લાવો</span></button>` : ''}<a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
       <div id="deep-notice-host"></div>
       ${lv().barHTML()}
-      <div class="ticker" id="ticker"><div class="onair"><i></i>ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
+      <div class="ticker" id="ticker"><div class="onair">${eqHTML()} ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
       <section id="view" class="view"></section></main></div>
   <nav class="tabbar">${[['dashboard', 'home'], ...(can.edit() ? [['create', 'create']] : []), ['drafts', 'drafts'], ['reels', 'reels'], ['ads', 'ads'], ...(can.edit() ? [] : [['mandi', 'mandi']])].map(([k, l]) => `<a href="#/${k}" data-nav="${k}">${ic(k)}<span>${esc(t(l === 'drafts' ? 'draft' : l === 'home' ? 'home' : k))}</span>${k === 'drafts' ? '<em id="tab-count"></em>' : ''}</a>`).join('')}<button id="tabmenu">${ic('menu')}<span>${esc(t('menu'))}</span></button></nav>`;
   bindLang(); updateNavState();
   $('#out').addEventListener('click', async () => { await sb.auth.signOut(); S.session = null; S.me = null; mountShell(); });
+  initGlassFX(); setGlassRoute(S.route);
   $('#burger').addEventListener('click', openDrawer); $('#tabmenu').addEventListener('click', openDrawer); $('#scrim').addEventListener('click', closeDrawer); $('#cmdk').addEventListener('click', openPalette);
   $('#atur-fetch')?.addEventListener('click', async () => {
     const btn = $('#atur-fetch'); if (!btn || btn.disabled) return;
@@ -253,7 +256,7 @@ function mountShell() {
 }
 const openDrawer = () => { $('#side')?.classList.add('open'); $('#scrim')?.classList.add('on'); };
 const closeDrawer = () => { $('#side')?.classList.remove('open'); $('#scrim')?.classList.remove('on'); };
-function updateNavState() { $$('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === S.route)); const h = $('#title'); if (h) h.textContent = t(S.route); }
+function updateNavState() { setGlassRoute(S.route); $('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === S.route)); const h = $('#title'); if (h) h.textContent = t(S.route); }
 const kHead = (q) => q.eq('active', true);
 async function refreshLastScan() {
   try { S.lastScan = await fetchLastScan(sb); } catch (e) { console.warn('last scan', e); }
@@ -1109,7 +1112,8 @@ async function openPost(id) {
     toast('✓ ' + t('pendingSync')); closeModal(); afterChange();
   });
   $$('[data-anyway]', $('#pf')).forEach((b) => b.addEventListener('click', async () => { if (await val().approveAnyway(id, p)) { closeModal(); afterChange(); } }));
-  $$('[data-st]', $('#pf')).forEach((b) => b.addEventListener('click', () => modalStatus(b.dataset.st)));
+  attachSheetDismiss($('#modal .sheet'), closeModal);
+  $('[data-st]', $('#pf')).forEach((b) => b.addEventListener('click', () => modalStatus(b.dataset.st)));
   $$('[data-job]').forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('jobs').insert({ kind: b.dataset.job, post_id: id }); if (error) return toast(error.message, 'err');
     if (b.dataset.job === 'regenerate_frame') {
       try {

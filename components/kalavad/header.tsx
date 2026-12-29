@@ -1,30 +1,36 @@
 'use client';
+/* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Menu, X, ArrowUpRight } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { AtmLogoMark, LiveEqualizer } from './tech-hud';
+import { BASE } from '@/lib/site';
 import { KNAV } from './nav';
 
-/** "AT THIS TIME | KALAVAD" 2027 Liquid Glass header for story pages with official AT THIS TIME logo. */
+const ATM_LOGO = `${BASE}/brand/atm-logo.png`;
+
+/** Bright clean editorial "AT THIS TIME MEDIA | KALAVAD" header with official logo and live ticker. */
 export function KalavadHeader({ brand, ticker }: { brand: any; ticker: { id: number; title: string }[] }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
   useEffect(() => setOpen(false), [path]);
 
   return (
-    <header className="k-glass-strong sticky top-0 z-40 border-b border-white/10">
-      <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-3 px-4 sm:px-6">
-        <Link href="/kalavad/" className="flex shrink-0 items-center" aria-label="AT THIS TIME KALAVAD">
-          <AtmLogoMark compact tag={brand.brandTag || 'KALAVAD'} />
+    <header className="ke-header sticky top-0 z-40">
+      <div className="h-1 bg-gradient-to-r from-[#E31E24] via-[#E31E24] to-[#1b2957]" />
+      <div className="container flex h-16 items-center gap-3">
+        <Link href="/kalavad/" className="flex shrink-0 items-center gap-2.5" aria-label="AT THIS TIME KALAVAD">
+          <img src={ATM_LOGO} alt="AT THIS TIME MEDIA" className="h-7 w-auto object-contain sm:h-8" />
+          <span className="rounded-md bg-[#E31E24] px-2 py-0.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-white shadow-sm">
+            {brand.brandTag || 'KALAVAD'}
+          </span>
         </Link>
-        <nav className="ml-4 hidden items-center gap-1 xl:flex">
+        <nav className="ml-4 hidden items-center gap-0.5 xl:flex">
           {KNAV.map((n) => (
             <Link
               key={n.id}
               href={`/kalavad/#${n.id}`}
-              className="gu rounded-xl px-3 py-1.5 text-[13.5px] font-semibold text-slate-300 transition hover:bg-white/[0.08] hover:text-white"
+              className="gu rounded-xl px-3 py-2 text-[14.5px] font-semibold text-slate-600 transition hover:bg-red-50 hover:text-[#E31E24]"
             >
               {n.gu}
             </Link>
@@ -33,12 +39,12 @@ export function KalavadHeader({ brand, ticker }: { brand: any; ticker: { id: num
         <div className="ml-auto flex items-center gap-2">
           <Link
             href="/"
-            className="gu hidden items-center gap-1 rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-[12.5px] font-semibold text-slate-300 transition hover:bg-white/[0.1] hover:text-white sm:inline-flex"
+            className="gu hidden items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[13px] font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 sm:inline-flex"
           >
             મુખ્ય પોર્ટલ <ArrowUpRight className="size-3.5" />
           </Link>
           <button
-            className="inline-flex size-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] text-slate-200 xl:hidden"
+            className="inline-flex size-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 xl:hidden"
             onClick={() => setOpen(!open)}
             aria-label="Menu"
           >
@@ -48,14 +54,14 @@ export function KalavadHeader({ brand, ticker }: { brand: any; ticker: { id: num
       </div>
 
       {open ? (
-        <div className="border-t border-white/10 xl:hidden">
-          <div className="mx-auto grid max-w-[1440px] grid-cols-2 gap-1.5 px-4 py-3">
+        <div className="border-t border-slate-200 bg-white xl:hidden">
+          <div className="container grid grid-cols-2 gap-1.5 py-3">
             {KNAV.map((n) => (
-              <Link key={n.id} href={`/kalavad/#${n.id}`} className="gu rounded-xl bg-white/[0.04] px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-white/[0.1]">
+              <Link key={n.id} href={`/kalavad/#${n.id}`} className="gu rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-red-50 hover:text-[#E31E24]">
                 {n.gu}
               </Link>
             ))}
-            <Link href="/" className="gu rounded-xl bg-white/[0.04] px-3 py-2 text-sm font-semibold text-cyan-300 hover:bg-white/[0.1]">
+            <Link href="/" className="gu rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-500 hover:bg-slate-100">
               મુખ્ય પોર્ટલ →
             </Link>
           </div>
@@ -63,21 +69,20 @@ export function KalavadHeader({ brand, ticker }: { brand: any; ticker: { id: num
       ) : null}
 
       {ticker.length ? (
-        <div className="k-ticker-wrap flex h-9 items-center overflow-hidden border-t border-white/10 bg-black/35">
-          <span className="gu z-10 flex h-full shrink-0 items-center gap-2 bg-gradient-to-r from-rose-500/95 via-fuchsia-600/95 to-violet-600/95 px-3 text-[11.5px] font-bold text-white">
-            <LiveEqualizer color="bg-white" className="h-2.5" />
-            તાજા
+        <div className="flex h-9 items-center overflow-hidden border-t border-slate-200/80 bg-[#111c3a] text-white">
+          <span className="z-10 flex h-full shrink-0 items-center gap-2 bg-[#E31E24] px-3.5 text-[12px] font-bold tracking-wider text-white">
+            <span className="relative flex size-2">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75" />
+              <span className="relative inline-flex size-2 rounded-full bg-white" />
+            </span>
+            <span className="gu">તાજા</span>
           </span>
-          <div className="relative flex-1 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_4%,black_96%,transparent)]">
-            <div className="k-ticker-track items-center gap-10 pl-6">
+          <div className="group relative flex-1 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_4%,black_96%,transparent)]">
+            <div className="flex w-max animate-ticker gap-10 pl-6 group-hover:[animation-play-state:paused]">
               {[...ticker, ...ticker].map((t, i) => (
-                <Link
-                  key={i}
-                  href={`/kalavad/story/${t.id}/`}
-                  className={cn('gu flex items-center gap-10 whitespace-nowrap text-[13px] font-medium text-slate-200 hover:text-cyan-300')}
-                >
+                <Link key={i} href={`/kalavad/story/${t.id}/`} className="gu flex items-center gap-10 whitespace-nowrap text-[13px] font-medium text-white/90 transition hover:text-white">
                   {t.title}
-                  <span className="size-1 rounded-full bg-cyan-400" />
+                  <span className="size-1.5 rounded-full bg-[#E31E24]" />
                 </Link>
               ))}
             </div>

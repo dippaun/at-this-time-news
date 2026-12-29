@@ -1,0 +1,51 @@
+/* AT THIS TIME KALAVAD — Bright Clean Light Editorial News Theme (strictly scoped to .kalavad-editorial-root) */
+
+.kalavad-editorial-root {
+  --background: 210 40% 98%;
+  --foreground: 222 47% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --muted: 210 40% 96%;
+  --muted-foreground: 215 16% 42%;
+  --border: 214 32% 90%;
+  --primary: 358 77% 50%;
+  --primary-foreground: 0 0% 100%;
+
+  background:
+    radial-gradient(ellipse 80% 35% at 50% 0%, rgba(227, 30, 36, 0.045), transparent 70%),
+    #f8fafc;
+  color: #0f172a;
+  color-scheme: light;
+}
+
+.ke-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, border-color 0.25s ease;
+}
+
+.ke-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(227, 30, 36, 0.28);
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.10);
+}
+
+.ke-header {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border-bottom: 1px solid #e2e8f0;
+  box-shadow: 0 2px 16px rgba(15, 23, 42, 0.04);
+}
+
+.ke-section-band {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ke-card { transition: none !important; }
+  .ke-card:hover { transform: none !important; }
+}
