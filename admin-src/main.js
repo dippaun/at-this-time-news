@@ -256,7 +256,7 @@ function mountShell() {
 }
 const openDrawer = () => { $('#side')?.classList.add('open'); $('#scrim')?.classList.add('on'); };
 const closeDrawer = () => { $('#side')?.classList.remove('open'); $('#scrim')?.classList.remove('on'); };
-function updateNavState() { setGlassRoute(S.route); $('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === S.route)); const h = $('#title'); if (h) h.textContent = t(S.route); }
+function updateNavState() { setGlassRoute(S.route); $$('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === S.route)); const h = $('#title'); if (h) h.textContent = t(S.route); }
 const kHead = (q) => q.eq('active', true);
 async function refreshLastScan() {
   try { S.lastScan = await fetchLastScan(sb); } catch (e) { console.warn('last scan', e); }
@@ -1113,7 +1113,7 @@ async function openPost(id) {
   });
   $$('[data-anyway]', $('#pf')).forEach((b) => b.addEventListener('click', async () => { if (await val().approveAnyway(id, p)) { closeModal(); afterChange(); } }));
   attachSheetDismiss($('#modal .sheet'), closeModal);
-  $('[data-st]', $('#pf')).forEach((b) => b.addEventListener('click', () => modalStatus(b.dataset.st)));
+  $$('[data-st]', $('#pf')).forEach((b) => b.addEventListener('click', () => modalStatus(b.dataset.st)));
   $$('[data-job]').forEach((b) => b.addEventListener('click', async () => { const { error } = await sb.from('jobs').insert({ kind: b.dataset.job, post_id: id }); if (error) return toast(error.message, 'err');
     if (b.dataset.job === 'regenerate_frame') {
       try {
