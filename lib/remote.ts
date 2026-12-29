@@ -1,3 +1,4 @@
+import { clearedReels } from './cleared-reels';
 /**
  * Supabase admin sync (permanent Kalavad admin panel).
  * pull: human edits (approve / reject / edited headline+caption), queued jobs, villages/keywords, settings, source toggles -> applied to SQLite.
@@ -258,7 +259,7 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
       created_at: ts(p.created_at), pipeline_updated_at: ts(p.updated_at),
     };
   });
-  const reels = (d.prepare('SELECT * FROM reels').all() as any[]).map((r) => ({ tag: r.tag, url: r.url, poster: r.poster, title: r.title, story_ids: safe(r.story_ids), created_at: ts(r.created_at) }));
+  const reels = (d.prepare('SELECT * FROM reels').all() as any[]).filter((r) => !clearedReels.has(String(r.tag))).map((r) => ({ tag: r.tag, url: r.url, poster: r.poster, title: r.title, story_ids: safe(r.story_ids), created_at: ts(r.created_at) }));
   const since = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
   const mandi = (d.prepare("SELECT yard, date, commodity, min_price, max_price, modal_price, unit, arrival, source FROM mandi_rates WHERE ws_id=? AND sample=0 AND source<>'' AND date>=? ORDER BY date DESC LIMIT 1500").all(wsId, since) as any[])
     .filter((m) => /^\d{4}-\d{2}-\d{2}$/.test(String(m.date)));

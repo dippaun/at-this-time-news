@@ -1,3 +1,4 @@
+import { clearedReels } from './cleared-reels';
 /** Kalavad bulletin reels: when enough new drafted stories pile up, ask the anchor-reel workflow for one reel; sync finished reels (GitHub Releases) into the portal. */
 import { db, log, kvGet, kvSet } from './db';
 import { fetchWithTimeout } from './fetcher';
@@ -72,6 +73,6 @@ export async function maybeTriggerReel(wsId: number): Promise<{ triggered: boole
 }
 
 export function kalavadReels(limit = 6): Reel[] {
-  return (db().prepare('SELECT * FROM reels ORDER BY created_at DESC LIMIT ?').all(limit) as any[]).map((r) => ({ ...r, story_ids: JSON.parse(r.story_ids || '[]') }));
+  return (db().prepare('SELECT * FROM reels ORDER BY created_at DESC').all() as any[]).filter((r) => !clearedReels.has(String(r.tag))).slice(0, limit).map((r) => ({ ...r, story_ids: JSON.parse(r.story_ids || '[]') }));
 }
 export const reelStatus = () => ({ last: kvGet('kalavad_reel_last') });

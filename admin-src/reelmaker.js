@@ -218,6 +218,13 @@ export function reelMaker(ctx) {
   const coverOf = (r) => r.cover_url || r.poster || '';
   const reelKey = (r) => r.tag ? 'reel:' + r.tag : 'req:' + r.id;
 
+  function reelDate(d) {
+    if (!d) return '—';
+    const date = new Date(d);
+    if (Number.isNaN(date.getTime())) return '—';
+    return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+  }
+
   function captureDrafts(el) {
     $('[data-reelkey]', el);
     $$('[data-reelkey]', el).forEach((card) => {
@@ -248,31 +255,85 @@ export function reelMaker(ctx) {
     });
   }
 
+  function closeReelCard(card, discard = false) {
+    if (!card) return;
+    const key = card.dataset.reelkey;
+    if (card.matches(':popover-open')) card.hidePopover();
+    card.removeAttribute('popover');
+    card.classList.remove('is-open'); card.classList.add('is-collapsed');
+    openReels.delete(key);
+    if (discard) reelDrafts.delete(key);
+    $$('video', card).forEach((v) => v.pause());
+    document.body.style.overflow = '';
+    $('[data-reel-open]', card)?.focus({ preventScroll: true });
+  }
+
+  function showReelCard(card) {
+    $$('.reel-portrait.is-open').forEach((other) => { if (other !== card) closeReelCard(other); });
+    card.classList.add('is-open'); card.classList.remove('is-collapsed');
+    openReels.add(card.dataset.reelkey);
+    if (typeof card.showPopover === 'function') {
+      card.setAttribute('popover', 'manual');
+      if (!card.matches(':popover-open')) card.showPopover();
+    }
+    document.body.style.overflow = 'hidden';
+    $('[data-reel-close]', card)?.focus({ preventScroll: true });
+  }
+
+  function closeAllForInstagram() {
+    $$('.reel-portrait.is-open', document).forEach((card) => closeReelCard(card));
+    return true;
+  }
+
   function bindCollapse(el) {
-    $$('.rq-v', el).forEach((v) => {
-      v.addEventListener('click', (e) => {
-        const card = v.closest('[data-reelkey]');
-        if (!card || card.classList.contains('is-open')) return;
-        e.preventDefault();
-        e.stopPropagation();
-        card.classList.add('is-open'); card.classList.remove('is-collapsed');
-        openReels.add(card.dataset.reelkey);
-      }, true);
-    });
-    $$('[data-reel-toggle]', el).forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const card = btn.closest('[data-reelkey]');
-        if (!card) return;
-        const key = card.dataset.reelkey;
-        const open = !card.classList.contains('is-open');
-        card.classList.toggle('is-open', open);
-        card.classList.toggle('is-collapsed', !open);
-        if (open) openReels.add(key); else { openReels.delete(key); reelDrafts.delete(key); }
+    $$('.reel-portrait', el).forEach((card) => {
+      card.setAttribute('aria-label', $('.reel-card-title', card)?.textContent || 'Reel');
+      card.addEventListener('click', (e) => {
+        if (!card.classList.contains('is-open')) {
+          if (e.target.closest('a, button:not([data-reel-open])')) return;
+          e.preventDefault();
+          showReelCard(card);
+        } else if (e.target === card && card.hasAttribute('popover')) {
+          // The card itself fills the modal; clicks on its outer padding are ignored.
+        }
       });
+      $$('[data-reel-open]', card).forEach((btn) => btn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!card.classList.contains('is-open')) showReelCard(card); }
+      }));
+      $$('[data-reel-close]', card).forEach((btn) => btn.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        closeReelCard(card, true);
+      }));
+      if (card.classList.contains('is-open')) {
+        if (typeof card.showPopover === 'function') {
+          card.setAttribute('popover', 'manual');
+          if (!card.matches(':popover-open')) card.showPopover();
+        }
+        document.body.style.overflow = 'hidden';
+      }
     });
   }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const card = $('.reel-portrait.is-open', document);
+    if (card) { captureDrafts(card.parentElement); closeReelCard(card); }
+  });
+  document.addEventListener('pointerdown', (e) => {
+    const card = $('.reel-portrait.is-open', document);
+    if (!card) return;
+    const box = card.getBoundingClientRect();
+    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) {
+      if (e.target === card || !card.contains(e.target)) {
+        captureDrafts(card.parentElement);
+        closeReelCard(card);
+      }
+    }
+  }, true);
+  window.addEventListener('hashchange', () => {
+    $$('.reel-portrait.is-open', document).forEach((card) => closeReelCard(card));
+    document.body.style.overflow = '';
+  });
 
   async function regenCover(tag, btn, reload) {
     if (!tag) return;
@@ -541,6 +602,16 @@ export function reelMaker(ctx) {
     const { data, error } = await sb.from('reel_requests').select('*').order('created_at', { ascending: false }).limit(12);
     if (!live() || error) { if (error) el.innerHTML = ''; return; }
     const rows = data || [];
+    const tags = rows.map((r) => r.tag).filter(Boolean);
+    if (tags.length) {
+      const saved = await sb.from('reels').select('tag,cover_url,poster').in('tag', tags);
+      const savedByTag = new Map((saved.data || []).map((r) => [r.tag, r]));
+      rows.forEach((r) => {
+        const match = savedByTag.get(r.tag);
+        if (match) { r.cover_url = match.cover_url || null; r.poster = match.poster || r.poster || ''; }
+      });
+    }
+    if (!live()) return;
     const packed = [];
     for (const r of rows) {
       const posts = await resolvePosts(r);
@@ -552,20 +623,27 @@ export function reelMaker(ctx) {
     const step = { queued: 1, dispatched: 2, rendering: 3, ready: 4, failed: 4, cancelled: 4 };
     const ed = can.edit();
     el.innerHTML = `<div class="panel rq"><div class="rq-h"><b>${ic('reels')} ${esc(t('myReels'))}</b><div class="row">${ed ? `<button type="button" class="btn sm primary" id="rm-create-btn">${ic('reels')} ${esc(t('make'))}</button>` : ''}<a class="btn sm" href="#/drafts">${esc(t('pick'))}</a></div></div>
-      ${packed.length ? packed.map(({ r, posts, heads }) => {
+      <div class="reels reel-portrait-grid">${packed.length ? packed.map(({ r, posts, heads }) => {
         const cap = r.caption || defaultCaption(r.title, heads);
         const scr = r.custom_script || r.script || '';
         const key = reelKey(r);
         const open = openReels.has(key);
         const cover = coverOf(r);
-        return `<div class="rq-i reel-fold st-${esc(r.status)} ${open ? 'is-open' : 'is-collapsed'}" data-rqcard="${r.id}" data-reelkey="${esc(key)}">
-        <div class="rq-v">${r.status === 'ready' && r.url ? `<video src="${esc(r.url)}" poster="${esc(cover)}" controls playsinline webkit-playsinline preload="metadata"></video>` : `<div class="rq-ph"><span class="spin ${['queued', 'dispatched', 'rendering'].includes(r.status) ? 'on' : ''}"></span></div>`}</div>
-        <div class="rq-b"><div class="row"><span class="chip st-${r.status === 'ready' ? 'approved' : r.status === 'failed' || r.status === 'cancelled' ? 'rejected' : 'draft'}">${esc(t(r.status))}</span><small class="muted mono">#${r.id} · ${fmt(r.created_at)}${r.duration ? ` · ${Math.round(r.duration)}s` : ''}</small></div>
-          <b class="gu rq-title">${esc(r.title || tx.gu.titlePh)}</b>
-          <div class="rq-steps">${[1, 2, 3, 4].map((k) => `<i class="${step[r.status] >= k ? 'on' : ''} ${r.status === 'failed' && k === 4 ? 'bad' : ''}"></i>`).join('')}</div>
-          <small class="muted">${esc(r.status === 'failed' ? (r.error || '') : (r.progress || ''))}${['queued', 'dispatched', 'rendering'].includes(r.status) ? ` · ${ago(r.created_at)}` : ''}</small>
-          <button type="button" class="btn sm reel-toggle" data-reel-toggle aria-expanded="${open ? 'true' : 'false'}">${esc(t('openEdit'))}</button>
+        return `<div class="rq-i reel-fold reel-portrait st-${esc(r.status)} ${open ? 'is-open' : 'is-collapsed'}" data-rqcard="${esc(r.id)}" data-reelkey="${esc(key)}">
+        <button type="button" class="btn sm reel-modal-close" data-reel-close aria-label="${esc(t('close'))}">${esc(t('close'))} ×</button>
+        <div class="rq-v reel-card-media">
+          <div class="reel-open" data-reel-open role="button" tabindex="0" aria-label="${esc(t('openEdit'))}: ${esc(r.title || tx.gu.titlePh)}">
+            ${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" />` : ''}
+            ${r.status !== 'ready' ? `<div class="rq-ph reel-status-overlay"><span class="spin ${['queued', 'dispatched', 'rendering'].includes(r.status) ? 'on' : ''}"></span><span>${esc(t(r.status) || r.status)}</span></div>` : ''}
+          </div>
+          <div class="reel-modal-video"></div>
+        </div>
+        <div class="rq-b">
+          <b class="gu rq-title reel-card-title">${esc(r.title || tx.gu.titlePh)}</b>
+          <small class="muted mono reel-card-date">${esc(reelDate(r.created_at))}</small>
           <div class="reel-editwrap">
+          <div class="row"><span class="chip">${esc(t(r.status) || r.status)}</span><small class="muted mono">#${esc(r.id)}</small></div>
+          <small class="muted">${esc(r.status === 'failed' ? (r.error || '') : (r.progress || ''))}${['queued', 'dispatched', 'rendering'].includes(r.status) ? ` · ${ago(r.created_at)}` : ''}</small>
           <div class="row rq-actions">
             ${r.status === 'ready' && r.url ? `
               <button type="button" class="btn sm" data-rcopy="${r.id}">${esc(t('copyCap'))}</button>
@@ -577,12 +655,30 @@ export function reelMaker(ctx) {
             ${r.status === 'queued' && ed ? `<button type="button" class="btn sm" data-rcancel="${r.id}">${esc(t('cancel'))}</button>` : ''}
           </div>
           ${editorHtml(r, cap, scr, posts, ed)}
-          <div class="row">${ed && r.tag ? `<button type="button" class="btn sm" data-cover="${esc(r.tag)}">${esc(t('regenCover'))}</button>` : ''}<button type="button" class="btn sm" data-reel-toggle>${esc(t('closeEdit'))}</button></div>
+          <div class="row">${ed && r.tag ? `<button type="button" class="btn sm" data-cover="${esc(r.tag)}">${esc(t('regenCover'))}</button>` : ''}<button type="button" class="btn sm" data-reel-close>${esc(t('closeEdit'))}</button></div>
           </div>
         </div></div>`;
-      }).join('') : `<p class="muted">${esc(t('none'))}</p>`}</div>`;
+      }).join('') : `<p class="muted">${esc(t('none'))}</p>`}</div></div>`;
 
     restoreDrafts(el); bindCollapse(el);
+    $$('.reel-portrait', el).forEach((card) => {
+      const key = card.dataset.reelkey;
+      const row = rows.find((r) => reelKey(r) === key);
+      if (!row || !row.url || (card.dataset.rqcard && row.status !== 'ready')) return;
+      const host = $('.reel-modal-video', card);
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'btn sm reel-play';
+      btn.textContent = '▶ ' + (L() === 'gu' ? 'રીલ જુઓ' : 'Play reel');
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const vid = document.createElement('video');
+        vid.src = row.url; vid.poster = coverOf(row); vid.controls = true; vid.autoplay = true; vid.playsInline = true;
+        vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
+        host.replaceChildren(vid);
+        vid.play().catch(() => {});
+      });
+      host.appendChild(btn);
+    });
     $$('[data-cover]', el).forEach((b) => (b.onclick = () => regenCover(b.dataset.cover, b, () => panel(el, live))));
     $('#rm-create-btn', el)?.addEventListener('click', () => openCreateFromReels(() => panel(el, live)));
     const byId = Object.fromEntries(packed.map(({ r, posts, heads }) => [String(r.id), Object.assign(r, { _posts: posts, _heads: heads })]));
@@ -610,7 +706,7 @@ export function reelMaker(ctx) {
       const r = byId[b.dataset.rig];
       const c = curCapOf(b.dataset.rig);
       if (!c) return toast(t('noCap'), 'err');
-      if (openIgReel) openIgReel(r?.tag || b.dataset.rig, c, { url: r?.url, poster: r?.poster });
+      if (openIgReel && closeAllForInstagram()) openIgReel(r?.tag || b.dataset.rig, c, { url: r?.url, poster: r?.poster });
       else toast(t('igStub'), 'info');
     }));
     $$('[data-rcancel]', el).forEach((b) => (b.onclick = async () => { const { error: er } = await sb.from('reel_requests').update({ status: 'cancelled' }).eq('id', b.dataset.rcancel); if (er) return toast(er.message, 'err'); panel(el, live); }));
@@ -634,21 +730,27 @@ export function reelMaker(ctx) {
     captureDrafts(el);
     const ed = can.edit();
     el.innerHTML = `<div class="panel" style="margin-bottom:16px"><div class="ph"><h3>${esc(t('gallery'))}</h3><small class="muted">${esc(t('reorderReels'))}</small></div></div>
-      <div class="reels reel-manage-list">${packed.map(({ r, posts, heads }, idx) => {
+      <div class="reels reel-manage-list reel-portrait-grid">${packed.map(({ r, posts, heads }, idx) => {
         const cap = r.caption || defaultCaption(r.title || r.tag, heads);
         const scr = r.custom_script || r.script || '';
         const st = r.status || 'approved';
         const cover = coverOf(r);
         const key = reelKey(r);
         const open = openReels.has(key);
-        return `<div class="panel reel reel-fold ${open ? 'is-open' : 'is-collapsed'} ${r.hidden || st === 'archived' ? 'dim' : ''}" data-reelcard="${esc(r.tag)}" data-reelkey="${esc(key)}">
-          <div class="rv" data-url="${esc(r.url)}" data-poster="${esc(cover)}" style="background-image:url('${esc(cover)}')"><span class="tag">REEL 9:16</span><div class="play"><span><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span></div></div>
+        return `<div class="panel reel reel-fold reel-portrait ${open ? 'is-open' : 'is-collapsed'} ${r.hidden || st === 'archived' ? 'dim' : ''}" data-reelcard="${esc(r.tag)}" data-reelkey="${esc(key)}">
+          <button type="button" class="btn sm reel-modal-close" data-reel-close aria-label="${esc(t('close'))}">${esc(t('close'))} ×</button>
+          <div class="rv reel-card-media" data-url="${esc(r.url || '')}" data-poster="${esc(cover)}">
+            <div class="reel-open" data-reel-open role="button" tabindex="0" aria-label="${esc(t('openEdit'))}: ${esc(r.title || r.tag)}">
+              ${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" />` : ''}
+            </div>
+            <div class="reel-modal-video"></div>
+          </div>
           <div class="reel-b">
-            <div class="row"><span class="chip st-${st === 'published' ? 'published' : st === 'draft' ? 'draft' : st === 'archived' ? 'rejected' : 'approved'}">${esc(t(st) || st)}</span>
-              <b class="gu reel-t">${esc(r.title || r.tag)}</b></div>
-            <small class="muted mono">${fmt(r.created_at)} · ${(storyIdsOf(r).length || posts.length)} ${esc(t('stories'))}</small>
-            <button type="button" class="btn sm reel-toggle" data-reel-toggle aria-expanded="${open ? 'true' : 'false'}">${esc(t('openEdit'))}</button>
+            <b class="gu reel-t reel-card-title">${esc(r.title || r.tag)}</b>
+            <small class="muted mono reel-card-date">${esc(reelDate(r.created_at))}</small>
             <div class="reel-editwrap">
+            <div class="row"><span class="chip st-${st === 'published' ? 'published' : st === 'draft' ? 'draft' : st === 'archived' ? 'rejected' : 'approved'}">${esc(t(st) || st)}</span>
+              <small class="muted mono">${(storyIdsOf(r).length || posts.length)} ${esc(t('stories'))}</small></div>
             <div class="row rq-actions">
               ${ed ? `<button type="button" class="btn sm" data-gup="${esc(r.tag)}" ${idx ? '' : 'disabled'}>↑</button>
                 <button type="button" class="btn sm" data-gdn="${esc(r.tag)}" ${idx < packed.length - 1 ? '' : 'disabled'}>↓</button>` : ''}
@@ -665,26 +767,29 @@ export function reelMaker(ctx) {
                 <button type="button" class="btn sm danger" data-gdel="${esc(r.tag)}">${esc(t('del'))}</button>` : ''}
             </div>
             ${editorHtml(r, cap, scr, posts, ed)}
-            <div class="row">${ed ? `<button type="button" class="btn sm" data-cover="${esc(r.tag)}">${esc(t('regenCover'))}</button>` : ''}<button type="button" class="btn sm" data-reel-toggle>${esc(t('closeEdit'))}</button></div>
+            <div class="row">${ed ? `<button type="button" class="btn sm" data-cover="${esc(r.tag)}">${esc(t('regenCover'))}</button>` : ''}<button type="button" class="btn sm" data-reel-close>${esc(t('closeEdit'))}</button></div>
             </div>
           </div></div>`;
       }).join('') || `<div class="empty big">${esc(t('none'))}</div>`}</div>`;
 
-    $$('.rv', el).forEach((node) => node.addEventListener('click', () => {
-      const card = node.closest('[data-reelkey]');
-      if (card && !card.classList.contains('is-open')) {
-        const key = card.dataset.reelkey;
-        card.classList.add('is-open'); card.classList.remove('is-collapsed');
-        openReels.add(key);
-        return;
-      }
-      $$('.rv video', el).forEach((x) => { x.pause(); x.remove(); }); $$('.rv .play', el).forEach((p) => (p.style.display = ''));
-      const vid = document.createElement('video'); vid.src = node.dataset.url; if (node.dataset.poster) vid.poster = node.dataset.poster;
-      vid.controls = true; vid.autoplay = true; vid.playsInline = true; vid.preload = 'metadata';
-      vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
-      node.appendChild(vid); $('.play', node).style.display = 'none'; vid.play().catch(() => {});
-    }));
-
+    $$('.reel-portrait', el).forEach((card) => {
+      const key = card.dataset.reelkey;
+      const row = rows.find((r) => reelKey(r) === key);
+      if (!row || !row.url || (card.dataset.rqcard && row.status !== 'ready')) return;
+      const host = $('.reel-modal-video', card);
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'btn sm reel-play';
+      btn.textContent = '▶ ' + (L() === 'gu' ? 'રીલ જુઓ' : 'Play reel');
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const vid = document.createElement('video');
+        vid.src = row.url; vid.poster = coverOf(row); vid.controls = true; vid.autoplay = true; vid.playsInline = true;
+        vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
+        host.replaceChildren(vid);
+        vid.play().catch(() => {});
+      });
+      host.appendChild(btn);
+    });
     restoreDrafts(el); bindCollapse(el);
     $$('[data-cover]', el).forEach((b) => (b.onclick = () => regenCover(b.dataset.cover, b, () => gallery(el, live))));
     const byTag = Object.fromEntries(packed.map(({ r, posts, heads }) => [r.tag, Object.assign(r, { _posts: posts, _heads: heads })]));
@@ -701,7 +806,7 @@ export function reelMaker(ctx) {
     $$('[data-gig]', el).forEach((b) => (b.onclick = async () => {
       const tag = b.dataset.gig; const c = capOf(tag); const r = byTag[tag];
       if (!c) return toast(t('noCap'), 'err');
-      if (openIgReel) openIgReel(tag, c, { url: r?.url, poster: r?.poster });
+      if (openIgReel && closeAllForInstagram()) openIgReel(tag, c, { url: r?.url, poster: r?.poster });
       else toast(t('igStub'), 'info');
     }));
     $$('[data-gst]', el).forEach((b) => (b.onclick = async () => {
