@@ -68,6 +68,10 @@ export function ensureGlassBackdrop() {
 
 export function setGlassRoute(route) {
   document.body.dataset.tab = route || 'dashboard';
+  if (introMO && (route || 'dashboard') !== introRoute) {
+    introRouteChanged(route || 'dashboard');
+    introSchedule();
+  }
 }
 
 export function initGlassFX() {
@@ -88,25 +92,7 @@ export function initGlassFX() {
   }
   if (fxMounted) return;
   fxMounted = true;
-  // Cursor-following light that sits behind the glass panels (desktop pointers only).
-  if (!document.getElementById('k-cursor-light') && window.matchMedia('(pointer: fine)').matches &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const light = document.createElement('div');
-    light.id = 'k-cursor-light';
-    light.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(light);
-    let lx = 0, ly = 0, lraf = 0;
-    window.addEventListener('pointermove', (e) => {
-      lx = e.clientX; ly = e.clientY;
-      if (lraf) return;
-      lraf = requestAnimationFrame(() => {
-        lraf = 0;
-        light.style.transform = 'translate3d(' + lx + 'px,' + ly + 'px,0)';
-        document.documentElement.classList.add('sg-cursor');
-      });
-    }, { passive: true });
-    document.addEventListener('pointerleave', () => document.documentElement.classList.remove('sg-cursor'));
-  }
+  initIntroLines();
 
   // Scroll listener for floating Back-to-Top glass pill
   window.addEventListener('scroll', () => {
@@ -165,4 +151,153 @@ export function attachSheetDismiss(sheetEl, onClose) {
       sheetEl.style.transform = '';
     }
   });
+}
+
+/* One-time intro line: each box gets a single thin light line the first time it appears. */
+const introSeen = new Set();
+const introObserved = new Map(); // element -> key
+const introElements = new Map(); // key -> element (latest)
+const introActive = new Map();
+let introRoute = null;
+let introIO = null;
+let introMO = null;
+let introScanRaf = 0;
+let introFrame = 0;
+const introReduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+const INTRO_SHELL = '.app .side, .app .top, .app .ticker, .app .livebar, .tabbar';
+const INTRO_BOX = '.kpi, .panel, .pcard, .rcard, .adcard, .ms, .tabs, .login-form form, .login-art, .sheet, .igm, .pal-box, .rsheet, .adcrop-dlg, #rbar';
+const INTRO_ALL = INTRO_SHELL + ', ' + INTRO_BOX;
+const INTRO_TYPES = ['side','top','ticker','livebar','tabbar','kpi','ms','panel','pcard','rcard','adcard','tabs','login-art','sheet','igm','pal-box','rsheet','adcrop-dlg'];
+
+function introStop(key) {
+  const a = introActive.get(key);
+  if (!a) return;
+  a.clip.remove();
+  introActive.delete(key);
+}
+
+function introRouteChanged(route) {
+  route = route || 'dashboard';
+  if (introRoute === route) return;
+  introRoute = route;
+  for (const k of [...introSeen]) if (k.startsWith(route + '|')) introSeen.delete(k);
+  for (const k of [...introActive.keys()]) if (!k.startsWith('shell|')) introStop(k);
+  for (const [el, k] of [...introObserved]) {
+    if (!k.startsWith('shell|')) { introIO?.unobserve(el); introObserved.delete(el); }
+  }
+  for (const k of [...introElements.keys()]) if (!k.startsWith('shell|')) introElements.delete(k);
+}
+
+function introType(el) {
+  if (el.matches('.login-form form')) return 'login-form';
+  if (el.id === 'rbar') return 'rbar';
+  for (const t of INTRO_TYPES) if (el.classList.contains(t)) return t;
+  return 'box';
+}
+
+function introPosition(a) {
+  let el = a.el;
+  if (!el.isConnected) {
+    el = introElements.get(a.key);
+    if (!el || !el.isConnected) return false;
+    a.el = el;
+  }
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  a.clip.style.transform = 'translate3d(' + r.left + 'px,' + r.top + 'px,0)';
+  a.clip.style.width = r.width + 'px';
+  a.clip.style.height = r.height + 'px';
+  const p = Math.min(1, Math.max(0, (performance.now() - a.start) / a.duration));
+  const e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+  const x = -12 + (r.width + 24) * e;
+  a.line.style.transform = 'translate3d(' + x.toFixed(1) + 'px,0,0)';
+  a.line.style.opacity = p < .08 ? String(p / .08) : p > .88 ? String(Math.max(0, (1 - p) / .12)) : '1';
+  return p < 1;
+}
+
+function introTick() {
+  introFrame = 0;
+  for (const [key, a] of introActive) {
+    if (introReduced.matches || !introPosition(a)) introStop(key);
+  }
+  if (introActive.size) introFrame = requestAnimationFrame(introTick);
+}
+
+function introPlay(key, el) {
+  if (introSeen.has(key) || !el.isConnected || introReduced.matches) return;
+  introSeen.add(key);
+  const clip = document.createElement('div');
+  clip.className = 'k-intro-clip';
+  clip.setAttribute('aria-hidden', 'true');
+  clip.style.borderRadius = getComputedStyle(el).borderRadius;
+  const layer = el.closest('.ov, .pal, .igm-ov, .adcrop, .scrim') || ['sheet','igm','pal-box','rsheet','adcrop-dlg'].some(c => el.classList.contains(c));
+  if (layer) clip.style.zIndex = '85';
+  const line = document.createElement('i');
+  clip.appendChild(line);
+  document.body.appendChild(clip);
+  const a = { key, el, clip, line, start: performance.now(), duration: 1500 };
+  introActive.set(key, a);
+  introPosition(a);
+  if (!introFrame) introFrame = requestAnimationFrame(introTick);
+}
+
+function introScan() {
+  introScanRaf = 0;
+  const route = document.body.dataset.tab || (location.hash.slice(2).split('?')[0]) || 'dashboard';
+  if (route !== introRoute) introRouteChanged(route);
+  if (introReduced.matches) return;
+  const counts = {};
+  const present = new Set();
+  for (const el of document.querySelectorAll(INTRO_ALL)) {
+    if (el.classList.contains('sk') || el.closest('.sk, [data-skeleton]')) continue;
+    const type = introType(el);
+    const shell = el.matches(INTRO_SHELL);
+    const modal = el.matches('.sheet, .igm, .pal-box, .rsheet, .adcrop-dlg');
+    const scope = shell ? 'shell' : modal ? (route + '') + '|modal' : (el.closest('.login') ? 'login' : route);
+    const base = shell ? 'shell|' + type : scope + '|' + type;
+    const n = counts[base] || 0;
+    counts[base] = n + 1;
+    const key = base + '|' + n;
+    present.add(el);
+    introElements.set(key, el);
+    const old = introObserved.get(el);
+    if (old && old !== key) { introIO.unobserve(el); introObserved.delete(el); }
+    if (!introSeen.has(key) && !introObserved.has(el)) {
+      introObserved.set(el, key);
+      introIO.observe(el);
+    }
+  }
+  for (const el of [...introObserved.keys()]) {
+    if (!present.has(el)) { introIO.unobserve(el); introObserved.delete(el); }
+  }
+}
+
+function introSchedule() {
+  if (!introScanRaf) introScanRaf = requestAnimationFrame(introScan);
+}
+
+function initIntroLines() {
+  if (!('IntersectionObserver' in window) || !('MutationObserver' in window)) return;
+  introIO = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      const el = en.target;
+      const key = introObserved.get(el);
+      if (!key) continue;
+      introIO.unobserve(el);
+      introObserved.delete(el);
+      introPlay(key, el);
+    }
+  }, { threshold: 0.01 });
+  introMO = new MutationObserver((records) => {
+    for (const rec of records) {
+      if (rec.type === 'attributes') { introSchedule(); return; }
+      for (const n of [...rec.addedNodes, ...rec.removedNodes]) {
+        if (n.nodeType === 1 && !n.classList.contains('k-intro-clip')) { introSchedule(); return; }
+      }
+    }
+  });
+  introMO.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-tab'] });
+  window.addEventListener('hashchange', introSchedule);
+  introScan();
 }

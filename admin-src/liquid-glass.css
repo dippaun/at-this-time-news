@@ -2,13 +2,9 @@
 :root {
   --mut: #d5dbea;
   --mut2: #b8c0d5;
-  --lg-fill: linear-gradient(135deg, rgba(255,255,255,.17) 0%, rgba(255,255,255,.075) 24%, rgba(255,255,255,.035) 48%, rgba(167,139,250,.085) 78%, rgba(34,211,238,.09) 100%);
-  --lg-edge: rgba(255,255,255,.30);
-  --lg-shadow:
-    inset 1px 1px 0 rgba(255,255,255,.48),
-    inset -1px -1px 0 rgba(255,255,255,.14),
-    inset 0 12px 28px -18px rgba(255,255,255,.30),
-    0 0 32px -6px rgba(139,92,246,.32),
+  --lg-fill: linear-gradient(135deg, rgba(14,17,21,.25) 0%, rgba(14,17,21,.25) 24%, rgba(14,17,21,.25) 48%, rgba(167,139,250,.085) 78%, rgba(34,211,238,.09) 100%);
+  --lg-edge: rgba(62,69,78,.55);
+  --lg-shadow: 0 0 32px -6px rgba(139,92,246,.32),
     0 18px 44px -18px rgba(8,5,35,.55);
 }
 
@@ -76,7 +72,7 @@ body .k-backtop {
   -webkit-backdrop-filter:blur(32px) saturate(190%) brightness(1.10) !important;
   backdrop-filter:blur(32px) saturate(190%) brightness(1.10) !important;
   border:1px solid var(--lg-edge) !important;
-  border-color:rgba(255,255,255,.43) rgba(255,255,255,.22) rgba(186,230,253,.28) rgba(255,255,255,.32) !important;
+  border-color:rgba(62,69,78,.55) rgba(62,69,78,.55) rgba(62,69,78,.55) rgba(62,69,78,.55) !important;
   box-shadow:var(--lg-shadow) !important;
 }
 body .app .ticker,
@@ -87,12 +83,12 @@ body .app .livebar {
 body .kpi:hover,
 body .pcard:hover,
 body .rcard:hover {
-  border-color:rgba(255,255,255,.58) rgba(196,181,253,.40) rgba(103,232,249,.42) rgba(255,255,255,.48) !important;
-  box-shadow:inset 1px 1px 0 rgba(255,255,255,.62),inset -1px -1px 0 rgba(255,255,255,.2),0 0 38px -4px rgba(167,139,250,.48),0 22px 46px -18px rgba(8,5,35,.55) !important;
+  border-color:rgba(62,69,78,.55) rgba(62,69,78,.55) rgba(103,232,249,.42) rgba(62,69,78,.55) !important;
+  box-shadow: 0 0 38px -4px rgba(167,139,250,.48),0 22px 46px -18px rgba(8,5,35,.55) !important;
 }
 body .pcard.sel {
   border-color:rgba(255,150,170,.85) !important;
-  box-shadow:inset 1px 1px 0 rgba(255,255,255,.5),0 0 0 1px rgba(251,113,133,.65),0 0 30px -4px rgba(244,63,94,.4) !important;
+  box-shadow: 0 0 0 1px rgba(251,113,133,.65),0 0 30px -4px rgba(244,63,94,.4) !important;
 }
 .kpi:before,.panel:before,.pcard:before { opacity:0; }
 .kpi:hover:before,.panel:hover:before,.pcard:hover:before { opacity:.65; }
@@ -124,9 +120,9 @@ body .top .k-radar,
 body .top #burger,
 body .btn:not(.primary):not(.atur-top),
 body .igq-empty {
-  background:linear-gradient(135deg,rgba(255,255,255,.14),rgba(255,255,255,.055) 55%,rgba(196,181,253,.08)) !important;
-  border:1px solid rgba(255,255,255,.22) !important;
-  box-shadow:inset 1px 1px 0 rgba(255,255,255,.24),inset -1px -1px 0 rgba(255,255,255,.08) !important;
+  background:linear-gradient(135deg,rgba(14,17,21,.25),rgba(14,17,21,.25) 55%,rgba(14,17,21,.25)) !important;
+  border:1px solid rgba(62,69,78,.55) !important;
+  box-shadow: none !important;
   -webkit-backdrop-filter:none !important;
   backdrop-filter:none !important;
 }
@@ -137,52 +133,52 @@ body .pcard .pbody,body .pcard .pact {
 body .pcard .pact { margin-bottom:8px; padding-top:8px; }
 body .panel .mr,body .panel .audit li { border-radius:12px; padding:10px 12px; margin-bottom:6px; }
 body .igq-item:hover {
-  background:linear-gradient(135deg,rgba(255,255,255,.22),rgba(167,139,250,.13)) !important;
-  border-color:rgba(255,255,255,.43) !important;
+  background:linear-gradient(135deg,rgba(48,55,64,.48),rgba(167,139,250,.13)) !important;
+  border-color:rgba(62,69,78,.55) !important;
 }
 body .igq-item:has(.igq-badge.next) {
-  background:linear-gradient(120deg,rgba(52,211,153,.16),rgba(255,255,255,.09) 45%,rgba(34,211,238,.10)) !important;
-  border-color:rgba(167,243,208,.42) !important;
+  background:linear-gradient(120deg,rgba(52,211,153,.16),rgba(14,17,21,.25) 45%,rgba(34,211,238,.10)) !important;
+  border-color:rgba(62,69,78,.55) !important;
 }
 body .k-logo-pill {
-  background:linear-gradient(135deg,rgba(255,255,255,.15),rgba(255,255,255,.05)) !important;
-  border:1px solid rgba(255,255,255,.34) !important;
+  background:linear-gradient(135deg,rgba(14,17,21,.25),rgba(14,17,21,.25)) !important;
+  border:1px solid rgba(62,69,78,.55) !important;
   animation:none;
-  box-shadow:inset 1px 1px 0 rgba(255,255,255,.4),0 0 24px rgba(139,92,246,.25) !important;
+  box-shadow: 0 0 24px rgba(139,92,246,.25) !important;
 }
 body .side nav a { color:#e5e7f5; }
-body .side nav a:hover { background:rgba(255,255,255,.12) !important; }
+body .side nav a:hover { background:rgba(48,55,64,.48) !important; }
 body .side nav a.on,
 body .tabbar a.on,
 body .tabbar button.on,
 body .tabs button.on {
   background:linear-gradient(135deg,rgba(167,139,250,.45),rgba(99,102,241,.28) 55%,rgba(34,211,238,.28)) !important;
-  border:1px solid rgba(255,255,255,.42) !important;
-  box-shadow:inset 1px 1px 0 rgba(255,255,255,.5),0 0 22px -2px rgba(139,92,246,.5) !important;
+  border:1px solid rgba(62,69,78,.55) !important;
+  box-shadow: 0 0 22px -2px rgba(139,92,246,.5) !important;
   color:#fff !important;
 }
 body .ticker .onair {
   background:linear-gradient(135deg,rgba(236,72,153,.65),rgba(147,51,234,.62)) !important;
-  box-shadow:inset 1px 1px 0 rgba(255,255,255,.4) !important;
+  box-shadow: none !important;
 }
 body .top .scrape-cd.due {
-  background:linear-gradient(135deg,rgba(52,211,153,.22),rgba(255,255,255,.06)) !important;
+  background:linear-gradient(135deg,rgba(52,211,153,.22),rgba(20,24,27,.20)) !important;
 }
 
 /* Editing surfaces stay a little denser to preserve form readability. */
 body .sheet,
 body .igm {
   background:
-    linear-gradient(135deg,rgba(255,255,255,.15),rgba(255,255,255,.04) 40%,rgba(167,139,250,.08)),
+    linear-gradient(135deg,rgba(14,17,21,.25),rgba(14,17,21,.25) 40%,rgba(167,139,250,.08)),
     linear-gradient(145deg,rgba(43,30,104,.66),rgba(24,30,76,.64) 52%,rgba(20,62,94,.64)) !important;
-  border:1px solid rgba(255,255,255,.38) !important;
+  border:1px solid rgba(62,69,78,.55) !important;
   box-shadow:var(--lg-shadow),0 40px 100px -30px rgba(3,2,20,.75) !important;
   -webkit-backdrop-filter:blur(40px) saturate(200%) !important;
   backdrop-filter:blur(40px) saturate(200%) !important;
 }
 body .sheet-l {
-  background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.025)) !important;
-  border-right:1px solid rgba(255,255,255,.20) !important;
+  background:linear-gradient(160deg,rgba(14,17,21,.25),rgba(14,17,21,.25)) !important;
+  border-right:1px solid rgba(62,69,78,.55) !important;
 }
 body .ov,body .pal { background:rgba(12,8,36,.38); }
 
@@ -190,15 +186,15 @@ body input:not([type=checkbox]):not([type=radio]):not([type=range]),
 body textarea,
 body select,
 body .search {
-  background:linear-gradient(135deg,rgba(255,255,255,.14),rgba(255,255,255,.065)) !important;
-  border:1px solid rgba(255,255,255,.30) !important;
+  background:linear-gradient(135deg,rgba(14,17,21,.25),rgba(14,17,21,.25)) !important;
+  border:1px solid rgba(62,69,78,.55) !important;
   color:#fff !important;
-  box-shadow:inset 1px 1px 0 rgba(255,255,255,.22),inset 0 2px 8px rgba(15,10,45,.10);
+  box-shadow: inset 0 2px 8px rgba(15,10,45,.10);
 }
 body input:focus,body textarea:focus,body select:focus,body .search:focus {
-  background:linear-gradient(135deg,rgba(255,255,255,.20),rgba(139,92,246,.15)) !important;
+  background:linear-gradient(135deg,rgba(14,17,21,.25),rgba(139,92,246,.15)) !important;
   border-color:rgba(165,243,252,.85) !important;
-  box-shadow:0 0 0 3px rgba(34,211,238,.20),inset 1px 1px 0 rgba(255,255,255,.3) !important;
+  box-shadow: 0 0 0 3px rgba(34,211,238,.20) !important;
 }
 body select option { background:#211b48; color:#fff; }
 body input::placeholder,body textarea::placeholder { color:#d6dced; opacity:1; }
@@ -272,10 +268,10 @@ body .igq-hl { overflow-wrap:anywhere; }
   }
   body .kpi:after { animation:none; }
   body .app .side {
-    background:linear-gradient(135deg,rgba(255,255,255,.15),rgba(255,255,255,.04)),linear-gradient(150deg,rgba(58,35,125,.86),rgba(24,45,88,.86)) !important;
+    background:linear-gradient(135deg,rgba(14,17,21,.25),rgba(14,17,21,.25)),linear-gradient(150deg,rgba(58,35,125,.86),rgba(24,45,88,.86)) !important;
   }
   body .tabbar {
-    background:linear-gradient(135deg,rgba(255,255,255,.17),rgba(255,255,255,.06)),linear-gradient(120deg,rgba(49,32,112,.80),rgba(24,48,91,.80)) !important;
+    background:linear-gradient(135deg,rgba(14,17,21,.25),rgba(14,17,21,.25)),linear-gradient(120deg,rgba(49,32,112,.80),rgba(24,48,91,.80)) !important;
     -webkit-backdrop-filter:blur(20px) saturate(180%) !important;
     backdrop-filter:blur(20px) saturate(180%) !important;
   }
@@ -324,8 +320,8 @@ body .pal-box,
 body .rsheet,
 body .adcrop-dlg,
 body #rbar {
-  background:linear-gradient(135deg,rgba(255,255,255,.13),rgba(255,255,255,.04)),linear-gradient(140deg,rgba(43,30,104,.76),rgba(24,43,88,.76)) !important;
-  border-color:rgba(255,255,255,.28) !important;
+  background:linear-gradient(135deg,rgba(14,17,21,.25),rgba(14,17,21,.25)),linear-gradient(140deg,rgba(43,30,104,.76),rgba(24,43,88,.76)) !important;
+  border-color:rgba(62,69,78,.55) !important;
   -webkit-backdrop-filter:blur(24px) saturate(180%) !important;
   backdrop-filter:blur(24px) saturate(180%) !important;
 }
