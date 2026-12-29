@@ -1095,7 +1095,7 @@ input:focus, textarea:focus, select:focus, .search:focus {
 .igq-rank.posted { background: rgba(139,92,246,0.2); color: #ddd6fe; border-color: rgba(167,139,250,0.42); }
 
 .igq-thumb {
-  flex: 0 0 46px !important; width: 46px !important; height: 56px !important; max-width: 46px !important; max-height: 56px !important;
+  flex: 0 0 88px !important; width: 88px !important; height: 68px !important; max-width: 88px !important; max-height: 68px !important;
   border-radius: 10px !important; object-fit: cover !important; display: block !important;
   background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
 }
@@ -1126,6 +1126,6 @@ input:focus, textarea:focus, select:focus, .search:focus {
 .igq-ext:hover { background: linear-gradient(135deg, rgba(236,72,153,0.45), rgba(139,92,246,0.45)); }
 @media (max-width: 520px) {
   .igq-item { padding: 8px 9px; gap: 9px; }
-  .igq-thumb { width: 38px; height: 48px; }
+  .igq-thumb { flex-basis: 72px !important; width: 72px !important; max-width: 72px !important; height: 64px !important; max-height: 64px !important; }
   .igq-ext span { display: none; }
 }

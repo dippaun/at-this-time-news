@@ -619,9 +619,12 @@ const VIEWS = {
     igWaiting.sort((a, b) => (Date.parse(b.story?.published_at || b.created_at || 0) || 0) - (Date.parse(a.story?.published_at || a.created_at || 0) || 0) || (b.id - a.id));
 
     const thumbHtml = (p) => {
-      if (isDyn(p)) { POSTS.set(p.id, p); return `<img class="igq-thumb" src="${DYN_BLANK}" data-dyn="1" data-post="${p.id}" alt="">`; }
-      const f = frameList(p)[0] || p.story?.image_url || '';
-      return f ? `<img class="igq-thumb" src="${esc(f)}" alt="" loading="lazy">` : `<span class="igq-thumb igq-thumb-empty">IG</span>`;
+      POSTS.set(p.id, p);
+      const candidates = [...new Set([posterLayoutOf(p).slots[0]?.url, draftPhoto(p), p.story?.image_url, p.frame_url]
+        .map((u) => String(u || '').trim())
+        .filter((u) => u && !/(?:^|\/)brand\/|atm-logo|frame-pending/i.test(u)))];
+      if (!candidates.length) return '<span class="igq-thumb igq-thumb-empty" aria-hidden="true"></span>';
+      return '<img class="igq-thumb" src="' + esc(candidates[0]) + '" data-igq-fallbacks="' + esc(JSON.stringify(candidates.slice(1))) + '" alt="" loading="eager" referrerpolicy="no-referrer">';
     };
     const igRow = (p, rankText, badgeCls, badgeText, metaRight = '') => `
       <div class="igq-item" data-id="${p.id}" role="button" tabindex="0">
@@ -699,6 +702,12 @@ const VIEWS = {
         <div class="panel"><div class="ph"><h3><small>03</small>${esc(t('latestRates'))} · કાલાવડ</h3><a href="#/mandi" class="link">${esc(t('open'))} →</a></div>
           ${rr.length ? rr.map((r) => { const hi = Number(r.max_price), lo = Number(r.min_price); const w = Math.max(6, (lo / hi) * 100); return `<div class="mr"><div><div class="nm">${esc(r.commodity)}</div><div class="rng" title="${esc(t('spread'))}"><i style="left:${(w).toFixed(0)}%;right:0"></i></div></div><div></div><div class="pr">₹${hi.toLocaleString('en-IN')}<small>₹${lo.toLocaleString('en-IN')} min</small></div></div>`; }).join('') + `<p class="muted small" style="margin:12px 0 0">${esc(rd)} · ${esc(rr[0]?.unit || '')}</p>` : `<div class="empty">${esc(t('noData'))}</div>`}</div>
       </div></div>`;
+    $$('.igq-panel img.igq-thumb', v).forEach((img) => img.addEventListener('error', () => {
+      let rest = [];
+      try { rest = JSON.parse(img.dataset.igqFallbacks || '[]'); } catch { /* no remaining image */ }
+      if (rest.length) { const next = rest.shift(); img.dataset.igqFallbacks = JSON.stringify(rest); img.src = next; }
+      else { const empty = document.createElement('span'); empty.className = 'igq-thumb igq-thumb-empty'; empty.setAttribute('aria-hidden', 'true'); img.replaceWith(empty); }
+    }));
     $$('.dm, .igq-item', v).forEach((el) => el.addEventListener('click', () => openPost(Number(el.dataset.id))));
     const upd = () => { const el = $('#k-sync'); if (!el || !el.dataset.at) return; const m = mins(el.dataset.at); el.innerHTML = `${m >= 120 ? Math.round(m / 60) : m}<small>${m >= 120 ? 'h' : 'm'}</small>`; };
     S.timers.push(setInterval(upd, 20000));
