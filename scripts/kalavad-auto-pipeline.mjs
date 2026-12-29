@@ -818,7 +818,11 @@ async function main() {
       summary.ig_publish = { live: isAutoPublishEnabled(), dryRun: !isAutoPublishEnabled(), source: igSource, attempted: 0, published: 0, skipped: 0, error: listError };
     } else if (ready.length > 0) {
       const batch = ready.slice(0, remainingToday);
-      summary.ig_publish = { source: igSource, published_today: publishedToday, daily_limit: dailyLimit, ready_post_ids: batch.map((p) => p.id), ...(await publishBatch(batch, { onPublished: markPostPublished, maxPerRun: Math.min(Number(process.env.IG_MAX_POSTS_PER_RUN || 3), remainingToday) })) };
+      try {
+        summary.ig_publish = { source: igSource, published_today: publishedToday, daily_limit: dailyLimit, ready_post_ids: batch.map((p) => p.id), ...(await publishBatch(batch, { onPublished: markPostPublished, maxPerRun: Math.min(Number(process.env.IG_MAX_POSTS_PER_RUN || 3), remainingToday) })) };
+      } catch (e) {
+        summary.ig_publish = { source: igSource, published_today: publishedToday, daily_limit: dailyLimit, attempted: batch.length, published: 0, error: String(e?.message || e).slice(0, 300) };
+      }
     } else {
       summary.ig_publish = {
         live: isAutoPublishEnabled(), dryRun: !isAutoPublishEnabled(), source: igSource, attempted: 0, published: 0, skipped: 0,
