@@ -38,6 +38,14 @@ import {
   looksKalavadRelated,
 } from '../lib/kalavad-sources.mjs';
 import fsSync from 'node:fs';
+import {
+  findPublishedIncident, loadPublishedIncidents, itemIncident, postIncident,
+  filterPublishedIncidents, isNewDevelopment, callPublishedIncidentService,
+} from './published-incident-dedupe.mjs';
+
+function publishedIncidentSource() {
+  return { callBridge: callAturBridge, direct: USE_DIRECT_SUPABASE ? supaRest : null };
+}
 
 const args = process.argv.slice(2);
 const argNum = (name, def) => {
@@ -436,8 +444,28 @@ async function reevaluateFreshDrafts(summary) {
     summary.draft_reeval = { error: String(e?.message || e).slice(0, 240) };
     return;
   }
+  let publishedIncidents = [];
+  if (drafts.length) {
+    try {
+      publishedIncidents = await loadPublishedIncidents(publishedIncidentSource());
+    } catch (e) {
+      // Leave drafts untouched if published history cannot be checked.
+      summary.draft_reeval = { error: 'published_incident_check_failed: ' + String(e?.message || e).slice(0, 200) };
+      return;
+    }
+  }
   for (const post of drafts) {
     if (Number(post.id) === 7) continue;
+    const publishedDuplicate = findPublishedIncident(postIncident(post), publishedIncidents);
+    if (publishedDuplicate) {
+      try {
+        await callAturBridge({ op: 'set_auto_status', post_id: post.id, status: 'rejected' });
+        out.push({ id: post.id, action: 'rejected', reasons: ['duplicate_published_incident'], duplicate_of: publishedDuplicate.published_post_id });
+      } catch (e) {
+        out.push({ id: post.id, action: 'update_failed', error: String(e?.message || e).slice(0, 180), reasons: ['duplicate_published_incident'] });
+      }
+      continue;
+    }
     const title = post.headline || post.story_title || '';
     const body = sanitizePosterText(stripNewsBoilerplate(post.story_body || post.summary || ''), { collapse: false });
     const summaryText = sanitizePosterText(stripNewsBoilerplate(post.summary || body.slice(0, 500)));
@@ -559,8 +587,19 @@ async function main() {
       console.warn('[dedupe] dry-run without Supabase credentials; skipping remote dedupe list');
     }
   }
-  const seenLinks = new Set(existingStories.map((s) => String(s.link || '').trim()));
+  let publishedIncidents = [];
+  if (!DRY_RUN || USE_DIRECT_SUPABASE) {
+    try {
+      publishedIncidents = await loadPublishedIncidents(publishedIncidentSource());
+    } catch (e) {
+      if (!DRY_RUN) throw e;
+      console.warn('[dedupe] dry-run could not load published Instagram incidents');
+    }
+  }
+  const seenLinks = new Set([...existingStories, ...publishedIncidents].map((s) => String(s.link || '').trim()).filter(Boolean));
   const seenTitles = existingStories.map((s) => String(s.title || ''));
+  const similarSeenTitle = (title) => seenTitles.some((t) => isSimilarHeadline(t, title) && !isNewDevelopment(title, t));
+  summary.duplicate_published_incidents = [];
 
   // 2. Fetch feeds in parallel
   const batches = await Promise.all([...FEEDS.map(fetchRssFeed), ...LISTING_SOURCES.map(fetchListingSource)]);
@@ -579,7 +618,7 @@ async function main() {
       summary.dropped.outside_24h_window++;
       continue;
     }
-    if (seenLinks.has(raw.link) || seenTitles.some((t) => isSimilarHeadline(t, raw.title))) {
+    if (seenLinks.has(raw.link) || similarSeenTitle(raw.title)) {
       summary.dropped.duplicate++;
       continue;
     }
@@ -594,7 +633,7 @@ async function main() {
       summary.dropped.other++;
       continue;
     }
-    if (seenTitles.some((t) => isSimilarHeadline(t, item.title))) {
+    if (similarSeenTitle(item.title)) {
       summary.dropped.duplicate++;
       continue;
     }
@@ -616,6 +655,13 @@ async function main() {
       const k = decision.hardFailReason || 'below_score';
       if (k in summary.dropped) summary.dropped[k]++;
       else summary.dropped.other++;
+      continue;
+    }
+
+    const publishedDuplicate = findPublishedIncident(itemIncident(item, decision), publishedIncidents);
+    if (publishedDuplicate) {
+      summary.dropped.duplicate++;
+      summary.duplicate_published_incidents.push({ title: item.title, link: item.link, duplicate_of: publishedDuplicate.published_post_id });
       continue;
     }
 
@@ -659,6 +705,18 @@ async function main() {
     });
 
     const caption = buildCleanCaption(item.title, cleanBody, decision.place || 'કાલાવડ', decision.sourceName);
+
+    // Final approval check in case the same incident was published during rendering.
+    let lateDuplicate = null;
+    if (!DRY_RUN) {
+      publishedIncidents = await loadPublishedIncidents(publishedIncidentSource());
+      lateDuplicate = findPublishedIncident(itemIncident(item, decision), publishedIncidents);
+    }
+    if (lateDuplicate) {
+      summary.dropped.duplicate++;
+      summary.duplicate_published_incidents.push({ title: item.title, link: item.link, duplicate_of: lateDuplicate.published_post_id });
+      continue;
+    }
 
     // Auto-approve ONLY fully verified stories (classifier, Kalavad taluka, 24h, verified source, no boilerplate,
     // clean Slide 1 + Slide 2 uploaded with a real/reference photo). Everything else stays 'draft'.
@@ -796,8 +854,20 @@ async function main() {
     let ready = [];
     let listError = null;
     try {
-      ready = await listReadyPostsForIg(Number(process.env.IG_MAX_POSTS_PER_RUN || 3));
+      const runLimit = Number(process.env.IG_MAX_POSTS_PER_RUN || 3);
+      ready = await listReadyPostsForIg(Math.max(runLimit, Math.min(10, runLimit + 5)));
+      if (ready.length) {
+        const checked = await filterPublishedIncidents(ready, {
+          ...publishedIncidentSource(),
+          reject: isAutoPublishEnabled() ? async (post, match) => {
+            await callPublishedIncidentService({ op: 'reject_duplicate', post_id: post.id, duplicate_of: match.published_post_id });
+          } : null,
+        });
+        ready = checked.ready.slice(0, runLimit);
+        summary.ig_duplicate_incidents = checked.duplicates;
+      }
     } catch (e) {
+      ready = [];
       listError = String(e?.message || e).slice(0, 300);
     }
     let publishedToday = 0;

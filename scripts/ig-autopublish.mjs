@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { callAturBridge } from './atur-bridge-client.mjs';
 import { lookupReel, resolveReelCover } from './reel-cover-client.mjs';
 import { MAX_NEWS_AGE_HOURS } from '../lib/news-age.mjs';
+import { filterPublishedIncidents } from './published-incident-dedupe.mjs';
 
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
@@ -104,6 +105,12 @@ async function main() {
       if (post.ig_media_id || post.ig_published_at) { rejected.push({ id, reason: 'already_published', ig_media_id: post.ig_media_id || null }); continue; }
       rows.push(post);
     }
+    const checked = await filterPublishedIncidents(rows, {
+      callBridge: callAturBridge,
+      direct: useDirect ? supa : null,
+    });
+    rows.splice(0, rows.length, ...checked.ready);
+    for (const duplicate of checked.duplicates) rejected.push(duplicate);
     const batch = await publishBatch(rows, {
       maxPerRun: Math.max(rows.length, 1),
       onPublished: async ({ postId, ig_media_id, ig_published_at }) => {
@@ -126,6 +133,15 @@ async function main() {
   } else {
     rows = (await callAturBridge({ op: 'list_ig_ready_posts', limit: LIMIT })).posts || [];
   }
+  let duplicateIncidents = [];
+  if (rows?.length) {
+    const checked = await filterPublishedIncidents(rows, {
+      callBridge: callAturBridge,
+      direct: useDirect ? supa : null,
+    });
+    rows = checked.ready;
+    duplicateIncidents = checked.duplicates;
+  }
   const batch = await publishBatch(rows || [], {
     maxPerRun: LIMIT,
     onPublished: async ({ postId, ig_media_id, ig_published_at }) => {
@@ -139,7 +155,7 @@ async function main() {
       }
     },
   });
-  console.log(JSON.stringify({ source: useDirect ? 'supabase-direct' : 'atur-bridge', ready_post_ids: (rows || []).map((r) => r.id), ...batch }, null, 2));
+  console.log(JSON.stringify({ duplicate_incidents: duplicateIncidents, source: useDirect ? 'supabase-direct' : 'atur-bridge', ready_post_ids: (rows || []).map((r) => r.id), ...batch }, null, 2));
   if (batch.failed > 0) process.exit(1);
 }
 
