@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild main.js --bundle --minify --format=esm --target=es2020 --outfile=../public/admin/app.js && esbuild mandi-share.js --bundle --minify --format=esm --target=es2020 --outfile=../public/admin/mandi-share.js && esbuild poster-frame.js --bundle --minify --format=esm --target=es2020 --outfile=../public/admin/poster-frame.js && cat styles.css glass-theme.css > ../public/admin/app.css"
+    "build": "esbuild main.js --bundle --minify --format=esm --target=es2020 --outfile=../public/admin/app.js && esbuild mandi-share.js --bundle --minify --format=esm --target=es2020 --outfile=../public/admin/mandi-share.js && esbuild poster-frame.js --bundle --minify --format=esm --target=es2020 --outfile=../public/admin/poster-frame.js && cat styles.css glass-theme.css liquid-glass.css > ../public/admin/app.css"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0",

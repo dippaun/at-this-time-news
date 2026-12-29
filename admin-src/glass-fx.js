@@ -72,6 +72,20 @@ export function setGlassRoute(route) {
 
 export function initGlassFX() {
   ensureGlassBackdrop();
+  // Progressive refraction for Chromium desktops; other devices use standard frosted glass.
+  const chromium = navigator.userAgentData?.brands?.some((b) => /Chromium/i.test(b.brand));
+  if (chromium && window.matchMedia('(min-width: 901px) and (pointer: fine)').matches &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+      !document.getElementById('k-liquid-refraction')) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('width', '0');
+    svg.setAttribute('height', '0');
+    svg.setAttribute('style', 'position:absolute;width:0;height:0;pointer-events:none;overflow:hidden');
+    svg.innerHTML = '<defs><filter id="k-liquid-refraction" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.008 0.012" numOctaves="2" seed="7" result="noise"/><feDisplacementMap in="SourceGraphic" in2="noise" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter></defs>';
+    document.body.appendChild(svg);
+    document.documentElement.classList.add('lg-refract');
+  }
   if (fxMounted) return;
   fxMounted = true;
 
