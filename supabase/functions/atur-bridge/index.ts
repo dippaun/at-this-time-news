@@ -65,6 +65,48 @@ function decodeBase64(b64: string): Uint8Array {
   return out;
 }
 
+// Generate covers after the reel row is saved, without holding up the caller.
+function scheduleCovers(tags: string[], secret: string) {
+  const unique = [...new Set(tags)].filter(Boolean);
+  if (!unique.length) return;
+  const base = (Deno.env.get('SUPABASE_URL') || 'https://ieuvqiuzqyqfiiayafqo.supabase.co').replace(/\/+$/, '');
+  const work = (async () => {
+    for (const tag of unique) {
+      try {
+        const r = await fetch(base + '/functions/v1/reel-cover', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-sync-secret': secret },
+          body: JSON.stringify({ tag, only_if_missing: true }),
+          signal: AbortSignal.timeout(240000),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok || !data.ok) console.error('reel cover failed', tag, r.status, String(data.error || '').slice(0, 160));
+      } catch (e) {
+        console.error('reel cover failed', tag, String((e as Error)?.message || e).slice(0, 160));
+      }
+    }
+  })();
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (runtime && typeof runtime.waitUntil === 'function') runtime.waitUntil(work);
+}
+
+async function coverWorkerSecret(): Promise<string> {
+  const [kv] = await sql`select decrypted_secret as k from vault.decrypted_secrets where name = 'atur_bridge_worker_secret' limit 1`;
+  const worker = String(kv?.k || '').trim();
+  if (worker.length >= 32) return worker;
+  return (Deno.env.get('KALAVAD_SYNC_SECRET') || '').trim();
+}
+async function queueBridgeCovers(tags: string[]) {
+  if (!tags.length) return;
+  try {
+    const secret = await coverWorkerSecret();
+    if (!secret) throw new Error('cover credentials not configured');
+    scheduleCovers(tags, secret);
+  } catch (e) {
+    console.error('reel cover scheduling failed', String((e as Error)?.message || e).slice(0, 160));
+  }
+}
+
 async function handleWorker(body: any, json: (b: unknown, s?: number) => Response): Promise<Response> {
   const op = String(body?.op || '');
   const admin = createClient(SUPA_URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -417,8 +459,8 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
       ) returning id`;
 
     await sql`
-      insert into public.reels (tag, url, poster, title, story_ids, hidden, created_at, synced_at, caption, script)
-      values (${tag}, ${url}, ${poster}, ${title}, ${sql.json(storyIds)}, false, ${nowIso}, ${nowIso}, ${caption}, ${script})
+      insert into public.reels (tag, url, poster, title, story_ids, hidden, created_at, synced_at, caption, script, post_ids)
+      values (${tag}, ${url}, ${poster}, ${title}, ${sql.json(storyIds)}, false, ${nowIso}, ${nowIso}, ${caption}, ${script}, ${postIds.length ? postIds : null}::bigint[])
       on conflict (tag) do update set
         url = excluded.url,
         poster = excluded.poster,
@@ -426,9 +468,51 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
         story_ids = excluded.story_ids,
         caption = excluded.caption,
         script = excluded.script,
+        post_ids = case when public.reels.edited_at is not null then public.reels.post_ids else coalesce(excluded.post_ids, public.reels.post_ids) end,
         synced_at = excluded.synced_at`;
 
-    return json({ ok: true, tag, reel_request_id: reqRow?.id, url, poster });
+    const [saved] = await sql`select cover_url, ig_media_id, ig_published_at from public.reels where tag = ${tag}`;
+    const queued = !!saved && !String(saved.cover_url || '').trim() && !saved.ig_media_id && !saved.ig_published_at;
+    if (queued) await queueBridgeCovers([tag]);
+    return json({ ok: true, tag, reel_request_id: reqRow?.id, url, poster, cover_url: saved?.cover_url || null, cover_queued: queued });
+  }
+
+  if (op === 'get_reel') {
+    const tag = String(body.tag || '').trim();
+    const requestId = String(body.request_id || '').trim();
+    const videoUrl = String(body.video_url || '').trim();
+    let reel: any = null;
+    if (tag) {
+      [reel] = await sql`select tag, url, poster, cover_url, ig_media_id, ig_published_at from public.reels where tag = ${tag}`;
+    } else if (/^[0-9]+$/.test(requestId)) {
+      [reel] = await sql`select r.tag, r.url, r.poster, r.cover_url, r.ig_media_id, r.ig_published_at
+        from public.reels r join public.reel_requests q on q.tag = r.tag where q.id = ${Number(requestId)}`;
+    } else if (videoUrl) {
+      const releaseTag = videoUrl.match(/\/releases\/download\/([^/]+)\//)?.[1] || '';
+      [reel] = await sql`select tag, url, poster, cover_url, ig_media_id, ig_published_at from public.reels
+        where url = ${videoUrl} or tag = ${releaseTag} order by (url = ${videoUrl}) desc nulls last limit 1`;
+    } else {
+      return json({ error: 'tag, request_id or video_url required' }, 400);
+    }
+    return json({ ok: true, reel: reel || null });
+  }
+
+  if (op === 'ensure_reel_cover') {
+    const tag = String(body.tag || '').trim();
+    if (!tag) return json({ error: 'tag required' }, 400);
+    const [reel] = await sql`select tag, cover_url from public.reels where tag = ${tag}`;
+    if (!reel) return json({ error: 'reel not found' }, 404);
+    if (String(reel.cover_url || '').trim()) return json({ ok: true, tag, cover_url: String(reel.cover_url).trim(), mode: 'existing' });
+    const secret = await coverWorkerSecret();
+    if (!secret) return json({ error: 'cover credentials not configured' }, 503);
+    const r = await fetch(SUPA_URL + '/functions/v1/reel-cover', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-sync-secret': secret },
+      body: JSON.stringify({ tag, only_if_missing: true }),
+      signal: AbortSignal.timeout(240000),
+    });
+    const data = await r.json().catch(() => ({}));
+    return json(data, r.status);
   }
 
   if (op === 'update_request') {

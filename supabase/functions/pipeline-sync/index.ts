@@ -14,6 +14,31 @@ async function sha256(s: string) {
 function same(a: string, b: string) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
 const arr = (x: unknown) => (Array.isArray(x) ? x : []);
 
+// Generate covers after the reel row is saved, without holding up the caller.
+function scheduleCovers(tags: string[], secret: string) {
+  const unique = [...new Set(tags)].filter(Boolean);
+  if (!unique.length) return;
+  const base = (Deno.env.get('SUPABASE_URL') || 'https://ieuvqiuzqyqfiiayafqo.supabase.co').replace(/\/+$/, '');
+  const work = (async () => {
+    for (const tag of unique) {
+      try {
+        const r = await fetch(base + '/functions/v1/reel-cover', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-sync-secret': secret },
+          body: JSON.stringify({ tag, only_if_missing: true }),
+          signal: AbortSignal.timeout(240000),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok || !data.ok) console.error('reel cover failed', tag, r.status, String(data.error || '').slice(0, 160));
+      } catch (e) {
+        console.error('reel cover failed', tag, String((e as Error)?.message || e).slice(0, 160));
+      }
+    }
+  })();
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (runtime && typeof runtime.waitUntil === 'function') runtime.waitUntil(work);
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   const secret = req.headers.get('x-sync-secret') || '';
@@ -113,6 +138,7 @@ Deno.serve(async (req) => {
       const skippedPosts = allPosts.length - posts.length;
       if (skippedStories || skippedPosts) console.log(`pipeline-sync: skipped ${skippedStories} stories and ${skippedPosts} posts outside the ${MAX_NEWS_AGE_HOURS}h window`);
       const reels = arr(body.reels), mandi = arr(body.mandi), sources = arr(body.sources);
+      let newReelTags: string[] = [];
       await sql.begin(async (tx: any) => {
         if (stories.length) await tx`
           insert into public.stories (id, title, excerpt, body, link, publisher, image_url, published_at, tag, place, kalavad, kscore, focus, category, via, public_url, synced_at)
@@ -146,14 +172,18 @@ Deno.serve(async (req) => {
             score = excluded.score, keyword = excluded.keyword, location = excluded.location, frame_url = case when p.frame_url like '%/storage/v1/object/public/%' then p.frame_url else excluded.frame_url end, reel_frame_url = excluded.reel_frame_url,
             slides = case when p.frame_url like '%/storage/v1/object/public/%' then p.slides else excluded.slides end, rev = case when p.frame_url like '%/storage/v1/object/public/%' then greatest(coalesce(p.rev, 1), coalesce(excluded.rev, 1)) else excluded.rev end, summarizer = excluded.summarizer, caption_parts = coalesce(excluded.caption_parts, p.caption_parts), media_applied = excluded.media_applied, validation = case when p.admin_version > p.admin_synced_version then p.validation else excluded.validation end, active = true, pipeline_updated_at = excluded.pipeline_updated_at, synced_at = now()`;
         if (body.full && posts.length) await tx`update public.posts set active = false where active and left(coalesce(template, ''), 6) <> 'mandi_' and id < 5000000000 and not (id = any(${posts.map((p: any) => Number(p.id))}::bigint[]))`;   // admin-made drafts (mandi-share, Social Media / Location Traffic instant drafts; ids >= 5e9) are not pipeline rows
-        if (reels.length) await tx`
+        if (reels.length) {
+        const syncedReels = await tx`
           insert into public.reels (tag, url, poster, title, story_ids, created_at, synced_at)
           select tag, url, poster, title, coalesce(story_ids,'[]'), created_at, now() from jsonb_to_recordset(${tx.json(reels)}::jsonb)
             as x(tag text, url text, poster text, title text, story_ids jsonb, created_at timestamptz)
           on conflict (tag) do update set url = excluded.url, poster = excluded.poster,
             title = case when public.reels.edited_at is not null then public.reels.title else excluded.title end,
             story_ids = case when public.reels.edited_at is not null then public.reels.story_ids else excluded.story_ids end,
-            synced_at = now()`;
+            synced_at = now()
+            returning tag, cover_url, hidden, status, ig_media_id, ig_published_at, (xmax = 0) as inserted`;
+        newReelTags = syncedReels.filter((r: any) => r.inserted && !String(r.cover_url || '').trim() && !r.hidden && r.status !== 'archived' && !r.ig_media_id && !r.ig_published_at).map((r: any) => String(r.tag));
+        }
         if (mandi.length) {
           await tx`
             insert into public.mandi_rates (yard, date, commodity, min_price, max_price, modal_price, unit, arrival, source, synced_at)
@@ -172,6 +202,7 @@ Deno.serve(async (req) => {
         await tx`insert into public.sync_runs (kind, counts) values ('push', ${tx.json({ stories: stories.length, posts: posts.length, reels: reels.length, mandi: mandi.length, sources: sources.length, run: body.run || null })})`;
         await tx`delete from public.sync_runs where at < now() - interval '14 days'`;
       });
+      scheduleCovers(newReelTags, secret);
       return json({ ok: true, stories: stories.length, posts: posts.length, reels: reels.length, mandi: mandi.length, sources: sources.length });
     }
     return json({ error: 'unknown action' }, 400);

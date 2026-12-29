@@ -332,13 +332,6 @@ jobs:
           echo "mp4_url=$mp4_url" >> "$GITHUB_OUTPUT"
           echo "poster_url=$poster_url" >> "$GITHUB_OUTPUT"
           echo "Supabase Storage upload: mp4=${mp4_url:-fallback} poster=${poster_url:-fallback}"
-      - name: Generate reel cover banner (logo + AI-merged story photos + anchor)
-        if: inputs.tag != '' && env.KALAVAD_SYNC_SECRET != ''
-        continue-on-error: true
-        env:
-          TAG: ${{ inputs.tag }}
-        run: |
-          jq -nc --arg t "$TAG" '{tag:$t}' | curl -sS -m 180 -X POST "https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-cover" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
       - name: Report request status (ready)
         if: inputs.request_id != ''
         env:
@@ -355,6 +348,23 @@ jobs:
           jq -nc --arg id "$REQ_ID" --arg u "$u" --arg p "$p" --arg t "$TAG" --arg d "$dur" --arg run "$RUN_URL" --arg cap "$cap" --arg scr "$scr" \
             '{action:"status", id:($id|tonumber), status:"ready", progress:"done", url:$u, poster:$p, tag:$t, duration:($d|tonumber), run_url:$run, caption:$cap, script:$scr}' \
             | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
+      - name: Generate reel cover banner (logo + AI-merged story photos + anchor)
+        if: inputs.tag != '' && env.KALAVAD_SYNC_SECRET != ''
+        continue-on-error: true
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          # Manual requests are saved by the ready report above. Automatic reels get their row (and cover) when pipeline-sync saves them.
+          resp=$(jq -nc --arg t "$TAG" '{tag:$t,only_if_missing:true}' | curl -sS -m 240 -w '\n%{http_code}' -X POST "https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-cover" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @-)
+          code=$(printf '%s\n' "$resp" | tail -n 1)
+          body=$(printf '%s\n' "$resp" | sed '$d')
+          printf '%s\n' "$body"
+          if [ "$code" = 404 ] && [ -z "${REQ_ID:-}" ]; then
+            echo 'Reel is not synced yet; its cover will be generated when pipeline-sync saves it.'
+            exit 0
+          fi
+          case "$code" in 2??) ;; *) echo "::warning::Reel cover request failed (HTTP $code)"; exit 1;; esac
+          printf '%s' "$body" | jq -e '.ok == true and .row == true and (.cover_url | startswith("https://"))' >/dev/null
       - name: Report request status (failed)
         if: failure() && inputs.request_id != ''
         run: |
@@ -541,13 +551,6 @@ jobs:
           echo "mp4_url=$mp4_url" >> "$GITHUB_OUTPUT"
           echo "poster_url=$poster_url" >> "$GITHUB_OUTPUT"
           echo "Supabase Storage upload: mp4=${mp4_url:-fallback} poster=${poster_url:-fallback}"
-      - name: Generate reel cover banner (logo + AI-merged story photos + anchor)
-        if: inputs.tag != '' && env.KALAVAD_SYNC_SECRET != ''
-        continue-on-error: true
-        env:
-          TAG: ${{ inputs.tag }}
-        run: |
-          jq -nc --arg t "$TAG" '{tag:$t}' | curl -sS -m 180 -X POST "https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-cover" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
       - name: Report request status (ready)
         if: inputs.request_id != ''
         env:
@@ -564,6 +567,23 @@ jobs:
           jq -nc --arg id "$REQ_ID" --arg u "$u" --arg p "$p" --arg t "$TAG" --arg d "$dur" --arg run "$RUN_URL" --arg cap "$cap" --arg scr "$scr" \
             '{action:"status", id:($id|tonumber), status:"ready", progress:"done", url:$u, poster:$p, tag:$t, duration:($d|tonumber), run_url:$run, caption:$cap, script:$scr}' \
             | curl -s -m 30 -X POST "$REQ_URL" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
+      - name: Generate reel cover banner (logo + AI-merged story photos + anchor)
+        if: inputs.tag != '' && env.KALAVAD_SYNC_SECRET != ''
+        continue-on-error: true
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          # Manual requests are saved by the ready report above. Automatic reels get their row (and cover) when pipeline-sync saves them.
+          resp=$(jq -nc --arg t "$TAG" '{tag:$t,only_if_missing:true}' | curl -sS -m 240 -w '\n%{http_code}' -X POST "https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-cover" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @-)
+          code=$(printf '%s\n' "$resp" | tail -n 1)
+          body=$(printf '%s\n' "$resp" | sed '$d')
+          printf '%s\n' "$body"
+          if [ "$code" = 404 ] && [ -z "${REQ_ID:-}" ]; then
+            echo 'Reel is not synced yet; its cover will be generated when pipeline-sync saves it.'
+            exit 0
+          fi
+          case "$code" in 2??) ;; *) echo "::warning::Reel cover request failed (HTTP $code)"; exit 1;; esac
+          printf '%s' "$body" | jq -e '.ok == true and .row == true and (.cover_url | startswith("https://"))' >/dev/null
       - name: Report request status (failed)
         if: failure() && inputs.request_id != ''
         run: |

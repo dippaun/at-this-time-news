@@ -33,37 +33,95 @@ async function fetchBytes(url: string) {
   return new Uint8Array(await r.arrayBuffer());
 }
 function idsOf(v: unknown): number[] {
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return []; } }
   if (!Array.isArray(v)) return [];
-  return v.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  return [...new Set(v.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
 }
-async function postPhotos(reel: any) {
-  const postIds = idsOf(reel.post_ids);
+function https(v: unknown): string {
+  return typeof v === 'string' && /^https:\/\//i.test(v.trim()) ? v.trim() : '';
+}
+function overridePhoto(v: any): string {
+  if (typeof v === 'string') {
+    if (https(v)) return https(v);
+    try { v = JSON.parse(v); } catch { return ''; }
+  }
+  if (!v || typeof v !== 'object') return '';
+  // A video override is not a still photo; use its thumbnail if it has one.
+  if (v.kind === 'video') return https(v.poster);
+  return https(v.url);
+}
+type PhotoSources = { raw: string[][]; rendered: string[][] };
+async function postPhotos(reel: any): Promise<PhotoSources> {
+  let postIds = idsOf(reel.post_ids);
   const storyIds = idsOf(reel.story_ids);
-  const photos: { url: string; headline: string }[] = [];
+  // Older bridge-created reels kept their post ids only on the reel request.
+  if (!postIds.length && reel.tag && !reel.edited_at) {
+    const [q] = await sql`select post_ids from public.reel_requests where tag = ${reel.tag} and cardinality(post_ids) > 0 order by id desc limit 1`;
+    if (q) postIds = idsOf(q.post_ids);
+  }
+  const groups: any[][] = [];
   if (postIds.length) {
-    const rows = await sql`select id, headline, media_override, frame_url, reel_frame_url from public.posts where id = any(${postIds})`;
+    const rows = await sql`select p.id, p.story_id, p.headline, p.media_override, p.frame_url, p.reel_frame_url, s.image_url
+      from public.posts p left join public.stories s on s.id = p.story_id
+      where p.id = any(${postIds}::bigint[])`;
     const byId = new Map(rows.map((p: any) => [Number(p.id), p]));
     for (const id of postIds) {
       const p: any = byId.get(id);
-      if (!p) continue;
-      const url = [p.media_override, p.reel_frame_url, p.frame_url].find((u: string) => u && /^https:\/\//.test(u));
-      if (url) photos.push({ url, headline: p.headline || '' });
+      if (p) groups.push([p]);
     }
   }
-  if (!photos.length && storyIds.length) {
-    const rows = await sql`select s.id as story_id, p.headline, p.media_override, p.frame_url, p.reel_frame_url, s.image_url
+  if (storyIds.length && (!groups.length || !groups.some((g) => g.some((p) => overridePhoto(p.media_override) || https(p.image_url))))) {
+    const rows = await sql`select s.id as story_id, p.id, p.headline, p.media_override, p.frame_url, p.reel_frame_url, s.image_url
       from public.stories s left join public.posts p on p.story_id = s.id
-      where s.id = any(${storyIds}) order by p.id desc nulls last`;
-    const byStory = new Map<number, any>();
-    for (const p of rows) if (!byStory.has(Number(p.story_id))) byStory.set(Number(p.story_id), p);
+      where s.id = any(${storyIds}::bigint[]) order by p.id desc nulls last`;
     for (const sid of storyIds) {
-      const p: any = byStory.get(sid);
-      if (!p) continue;
-      const url = [p.media_override, p.image_url, p.reel_frame_url, p.frame_url].find((u: string) => u && /^https:\/\//.test(u));
-      if (url) photos.push({ url, headline: p.headline || '' });
+      const group = rows.filter((p: any) => Number(p.story_id) === sid);
+      if (group.length) groups.push(group);
     }
   }
-  return photos;
+  const raw: string[][] = [], rendered: string[][] = [];
+  for (const posts of groups) {
+    const a = [...new Set(posts.flatMap((p) => [overridePhoto(p.media_override), https(p.image_url)]).filter(Boolean))];
+    const b = [...new Set(posts.flatMap((p) => [https(p.reel_frame_url), https(p.frame_url)]).filter(Boolean))];
+    if (a.length) raw.push(a);
+    if (b.length) rendered.push(b);
+  }
+  if (https(reel.poster)) rendered.push([https(reel.poster)]);
+  return { raw, rendered };
+}
+function mimeOf(b: Uint8Array): string {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b.length >= 12 && String.fromCharCode(...b.slice(0, 4)) === 'RIFF' && String.fromCharCode(...b.slice(8, 12)) === 'WEBP') return 'image/webp';
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return 'image/gif';
+  return '';
+}
+type LoadedPhoto = { url: string; bytes: Uint8Array; type: string; img: Image | null };
+async function loadPhoto(url: string): Promise<LoadedPhoto | null> {
+  try {
+    const r = await fetch(url, { headers: { accept: 'image/jpeg,image/png,image/webp;q=0.8,image/*;q=0.5' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return null;
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    const type = mimeOf(bytes);
+    if (type === 'image/webp') return { url, bytes, type, img: null }; // Gemini reads WebP directly.
+    const img = await Image.decode(bytes);
+    return { url, bytes, type: type || 'image/jpeg', img };
+  } catch { return null; }
+}
+async function loadPhotos(groups: string[][]): Promise<LoadedPhoto[]> {
+  const results = await Promise.all(groups.slice(0, 8).map(async (candidates) => {
+    for (const url of candidates) {
+      const photo = await loadPhoto(url);
+      if (photo) return photo;
+    }
+    return null;
+  }));
+  const seen = new Set<string>();
+  return results.filter((p): p is LoadedPhoto => {
+    if (!p || seen.has(p.url)) return false;
+    seen.add(p.url);
+    return true;
+  });
 }
 async function storedSources(tag: string) {
   const r = await fetch(SUPA + '/storage/v1/object/list/reels', {
@@ -270,6 +328,25 @@ Deno.serve(async (req) => {
       await uploadTo('posters', name, bytes, 'image/png');
       return json({ ok: true, url: PUBLIC + '/reels/' + name });
     }
+    if (body.action === 'get' || body.action === 'sources') {
+      const requestId = String(body.request_id || '').trim();
+      const videoUrl = String(body.video_url || '').trim();
+      let found: any = null;
+      if (tag) {
+        if (!/^[a-zA-Z0-9._-]{4,80}$/.test(tag)) return json({ error: 'bad tag' }, 400);
+        [found] = await sql`select tag, post_ids, story_ids, poster, url, cover_url, edited_at, ig_media_id, ig_published_at from public.reels where tag = ${tag}`;
+      } else if (/^[0-9]+$/.test(requestId)) {
+        [found] = await sql`select r.tag, r.post_ids, r.story_ids, r.poster, r.url, r.cover_url, r.edited_at, r.ig_media_id, r.ig_published_at
+          from public.reels r join public.reel_requests q on q.tag = r.tag where q.id = ${Number(requestId)}`;
+      } else if (videoUrl) {
+        const releaseTag = videoUrl.match(/\/releases\/download\/([^/]+)\//)?.[1] || '';
+        [found] = await sql`select tag, post_ids, story_ids, poster, url, cover_url, edited_at, ig_media_id, ig_published_at
+          from public.reels where url = ${videoUrl} or tag = ${releaseTag} order by (url = ${videoUrl}) desc nulls last limit 1`;
+      }
+      if (!found) return json({ error: 'reel not found' }, 404);
+      if (body.action === 'sources') return json({ ok: true, tag: found.tag, cover_url: found.cover_url, ...(await postPhotos(found)) });
+      return json({ ok: true, reel: { tag: found.tag, url: found.url, cover_url: found.cover_url, ig_media_id: found.ig_media_id, ig_published_at: found.ig_published_at } });
+    }
     if (!/^[a-zA-Z0-9._-]{4,80}$/.test(tag)) return json({ error: 'bad tag' }, 400);
     if (body.action === 'save_sources') {
       if (!syncHeader) return json({ error: 'service only' }, 403);
@@ -286,38 +363,74 @@ Deno.serve(async (req) => {
       }
       return json({ ok: true, saved: n });
     }
-    const [reel] = await sql`select tag, post_ids, story_ids, poster, url from public.reels where tag = ${tag}`;
-    const photos = reel ? await postPhotos(reel) : [];
-    const sourceUrls = photos.length ? photos.map((p: any) => p.url) : await storedSources(tag);
-    const loaded: { bytes: Uint8Array; type: string; img: Image }[] = [];
-    for (const url of sourceUrls.slice(0, 8)) {
-      try {
-        const bytes = await fetchBytes(url);
-        const img = await Image.decode(bytes);
-        loaded.push({ bytes, type: 'image/jpeg', img });
-      } catch { /* skip bad image */ }
+    const [existing] = await sql`select tag, cover_url from public.reels where tag = ${tag}`;
+    if (!existing) return json({ error: 'reel not found', code: 'reel_not_found', tag }, 404);
+    if (body.only_if_missing === true && https(existing.cover_url)) {
+      return json({ ok: true, tag, cover_url: https(existing.cover_url), mode: 'existing', row: true });
     }
-    if (!loaded.length && reel?.poster) {
-      try {
-        const bytes = await fetchBytes(reel.poster);
-        loaded.push({ bytes, type: 'image/jpeg', img: await Image.decode(bytes) });
-      } catch { /* ignore */ }
+    if (body.only_if_missing === true && inFlight.has(tag)) {
+      const result = await inFlight.get(tag)!;
+      return json(result.body, result.status);
     }
-    const ai = await geminiMerge(loaded.map((x) => ({ bytes: x.bytes, type: x.type })));
-    let bg: Image;
-    let mode = 'collage';
-    if (ai) {
-      try { bg = await Image.decode(ai.bytes); mode = 'ai:' + ai.model; }
-      catch { bg = await collage(loaded.map((x) => x.img)); }
-    } else bg = await collage(loaded.map((x) => x.img));
-    const cover = await compose(bg);
-    const jpg = await cover.encodeJPEG(88);
-    const path = tag + '/cover.jpg';
-    await upload(path, jpg, 'image/jpeg');
-    const coverUrl = PUBLIC + '/reels/' + path + '?v=' + Date.now();
-    if (reel) await sql`update public.reels set cover_url = ${coverUrl} where tag = ${tag}`;
-    return json({ ok: true, tag, cover_url: coverUrl, mode, sources: loaded.length, source_kind: photos.length ? 'posts' : 'stored-frames', row: !!reel });
+    if (inFlight.has(tag)) await inFlight.get(tag)!.catch(() => null);
+    const work = generateCover(tag, body.only_if_missing === true);
+    inFlight.set(tag, work);
+    try {
+      const result = await work;
+      return json(result.body, result.status);
+    } finally {
+      if (inFlight.get(tag) === work) inFlight.delete(tag);
+    }
   } catch (e) {
     return json({ error: String((e as Error)?.message || e).slice(0, 300) }, 500);
   }
 });
+
+type CoverResult = { body: Record<string, unknown>; status: number };
+const inFlight = new Map<string, Promise<CoverResult>>();
+async function generateCover(tag: string, onlyIfMissing: boolean): Promise<CoverResult> {
+  const done = (body: Record<string, unknown>, status = 200): CoverResult => ({ body, status });
+  const [reel] = await sql`select tag, post_ids, story_ids, poster, url, cover_url, edited_at from public.reels where tag = ${tag}`;
+  if (!reel) return done({ error: 'reel not found', code: 'reel_not_found', tag }, 404);
+  if (onlyIfMissing && https(reel.cover_url)) return done({ ok: true, tag, cover_url: https(reel.cover_url), mode: 'existing', row: true });
+
+  const photos = await postPhotos(reel);
+  let loaded = await loadPhotos(photos.raw);
+  let sourceKind = 'posts';
+  if (!loaded.length) {
+    const stored: string[] = await storedSources(tag);
+    loaded = await loadPhotos(stored.map((u) => [u]));
+    sourceKind = 'stored-photos';
+  }
+  if (!loaded.length) {
+    loaded = await loadPhotos(photos.rendered);
+    sourceKind = 'rendered-frames';
+  }
+  if (!loaded.length) return done({ error: 'no source images available for this reel', code: 'no_source_images', tag }, 422);
+
+  const ai = await geminiMerge(loaded.map((x) => ({ bytes: x.bytes, type: x.type })));
+  let bg: Image | null = null;
+  let mode = 'collage';
+  if (ai) {
+    try { bg = await Image.decode(ai.bytes); mode = 'ai:' + ai.model; }
+    catch { bg = null; }
+  }
+  if (!bg) {
+    let decoded = loaded.filter((x) => x.img).map((x) => x.img!);
+    if (!decoded.length && sourceKind !== 'rendered-frames') {
+      loaded = await loadPhotos(photos.rendered);
+      sourceKind = 'rendered-frames';
+      decoded = loaded.filter((x) => x.img).map((x) => x.img!);
+    }
+    if (!decoded.length) return done({ error: 'no decodable source images available for this reel', code: 'no_source_images', tag }, 422);
+    bg = await collage(decoded);
+  }
+  const cover = await compose(bg);
+  const jpg = await cover.encodeJPEG(88);
+  const path = tag + '/cover.jpg';
+  await upload(path, jpg, 'image/jpeg');
+  const coverUrl = PUBLIC + '/reels/' + path + '?v=' + Date.now();
+  const saved = await sql`update public.reels set cover_url = ${coverUrl} where tag = ${tag} returning tag`;
+  if (!saved.length) return done({ error: 'reel not found', code: 'reel_not_found', tag }, 404);
+  return done({ ok: true, tag, cover_url: coverUrl, mode, sources: loaded.length, source_kind: sourceKind, row: true });
+}

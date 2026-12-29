@@ -10,6 +10,7 @@
 
 import { isAutoPublishEnabled, publishCarouselPost, publishReelVideo } from '../lib/ig-autopublish.mjs';
 import { callAturBridge } from './atur-bridge-client.mjs';
+import { resolveReelCover } from './reel-cover-client.mjs';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const READINESS_ONLY = process.argv.includes('--readiness-only');
@@ -114,7 +115,8 @@ async function main() {
         const post = { ...req.post, caption: req.caption };
         result = await publishCarouselPost(post, { live: true });
       } else {
-        result = await publishReelVideo({ videoUrl: req.reel?.url, caption: req.caption, coverUrl: req.reel?.cover_url || req.reel?.poster || '' }, { live: true });
+        const cover = await resolveReelCover(req.reel, { live: true });
+        result = await publishReelVideo({ videoUrl: req.reel?.url, caption: req.caption, coverUrl: cover.coverUrl }, { live: true });
       }
     } catch (e) {
       result = { ok: false, error: scrub(e?.message || e) };

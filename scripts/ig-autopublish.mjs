@@ -6,6 +6,7 @@
 import { isAutoPublishEnabled, publishBatch, publishReelVideo } from '../lib/ig-autopublish.mjs';
 import fs from 'node:fs';
 import { callAturBridge } from './atur-bridge-client.mjs';
+import { lookupReel, resolveReelCover } from './reel-cover-client.mjs';
 import { MAX_NEWS_AGE_HOURS } from '../lib/news-age.mjs';
 
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
@@ -40,28 +41,37 @@ async function publishReelFromDispatch() {
   const requestId = String(process.env.IG_REEL_REQUEST_ID || '').trim();
   const useDirect = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
-  if (useDirect && (tag || requestId)) {
-    let existing = null;
-    if (tag) {
-      const rows = await supa(`reels?select=tag,ig_media_id,ig_published_at,cover_url,poster&tag=eq.${encodeURIComponent(tag)}`);
-      existing = rows && rows[0];
-    }
-    if (!cover && existing?.cover_url) cover = String(existing.cover_url).trim();
-    if (existing && (existing.ig_media_id || existing.ig_published_at)) {
-      console.log(JSON.stringify({ mode: 'reel', skipped: true, reason: 'already_published', tag, ig_media_id: existing.ig_media_id, ig_published_at: existing.ig_published_at }));
-      return;
-    }
+  const live = isAutoPublishEnabled() && !process.argv.includes('--dry-run');
+  let existing = null;
+  let lookupWarning = '';
+  try {
+    existing = await lookupReel({ tag, requestId, videoUrl: reelUrl });
+  } catch (e) {
+    if (live) throw e;
+    lookupWarning = String(e?.message || e);
   }
+  if (existing && (existing.ig_media_id || existing.ig_published_at)) {
+    console.log(JSON.stringify({ mode: 'reel', skipped: true, reason: 'already_published', tag: existing.tag || tag, ig_media_id: existing.ig_media_id, ig_published_at: existing.ig_published_at }));
+    return;
+  }
+  let resolvedCover = {};
+  if (existing) {
+    resolvedCover = await resolveReelCover(existing, { live });
+    cover = resolvedCover.coverUrl;
+  } else if (live) {
+    throw new Error('Reel is not saved in Supabase; cannot use or generate its cover');
+  }
+  const savedTag = String(existing?.tag || tag || '');
 
-  const result = await publishReelVideo({ videoUrl: reelUrl, caption, coverUrl: cover });
-  if (result.ok && !result.dryRun && result.ig_media_id && useDirect && tag) {
-    await supa(`reels?tag=eq.${encodeURIComponent(tag)}`, {
+  const result = await publishReelVideo({ videoUrl: reelUrl, caption, coverUrl: cover }, live ? {} : { live: false });
+  if (result.ok && !result.dryRun && result.ig_media_id && useDirect && savedTag) {
+    await supa(`reels?tag=eq.${encodeURIComponent(savedTag)}`, {
       method: 'PATCH',
       headers: { prefer: 'return=representation' },
       body: JSON.stringify({ ig_media_id: result.ig_media_id, ig_published_at: result.ig_published_at }),
     });
   }
-  console.log(JSON.stringify({ mode: 'reel', reel_url: reelUrl, tag: tag || null, request_id: requestId || null, ...result }, null, 2));
+  console.log(JSON.stringify({ mode: 'reel', reel_url: reelUrl, tag: savedTag || null, request_id: requestId || null, cover_url: cover || null, ...(resolvedCover.wouldGenerate ? { cover_would_generate: true } : {}), ...(lookupWarning ? { cover_lookup_warning: lookupWarning } : {}), ...result }, null, 2));
   if (!result.ok || result.skipped) process.exit(1);
   if (isAutoPublishEnabled() && result.dryRun) process.exit(1);
 }
