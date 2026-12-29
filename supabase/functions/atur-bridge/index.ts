@@ -483,7 +483,7 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
       }
       return json({ ok: true, request: { id: claimed.id, kind: 'post', caption: claimed.caption, post: { ...p, caption: claimed.caption } } });
     }
-    const [r] = await sql`select tag, url, poster, caption, ig_media_id, ig_published_at from public.reels where tag = ${claimed.reel_tag}`;
+    const [r] = await sql`select tag, url, poster, cover_url, caption, ig_media_id, ig_published_at from public.reels where tag = ${claimed.reel_tag}`;
     if (!r) return fail('reel_not_found');
     if (r.ig_media_id || r.ig_published_at) {
       await sql`update public.ig_publish_requests set status = 'published', ig_media_id = ${r.ig_media_id}, ig_published_at = ${r.ig_published_at}, error = 'Already on Instagram before this request ran.', finished_at = now(), updated_at = now() where id = ${claimed.id}`;

@@ -641,3 +641,13 @@ body .rm-texture {
     background: linear-gradient(rgba(12,14,17,.94), rgba(12,14,17,.94)) padding-box, var(--sg-rim) border-box !important;
   }
 }
+
+/* Reels: editing stays hidden until the reel is opened */
+.reel-fold.is-collapsed .reel-editwrap { display: none !important; }
+.reel-fold.is-open .reel-toggle { display: none; }
+.reel-fold.is-collapsed { cursor: pointer; }
+.reel-fold.is-collapsed .rq-v video { pointer-events: none; }
+.reel-fold .reel-toggle { margin-top: 8px; align-self: flex-start; }
+.reel-fold.is-collapsed .reel-b,
+.reel-fold.is-collapsed .rq-b { gap: 6px; }
+.reel-manage-list .reel-fold.is-collapsed .rv { max-height: 280px; }

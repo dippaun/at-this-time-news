@@ -1,5 +1,7 @@
 // "Make reel from selected posts" + full Reels tab management with post-level parity.
 export function reelMaker(ctx) {
+  const openReels = new Set();
+  const reelDrafts = new Map();
   const { sb, $, $$, esc, toast, ic, can, L, fmt, ago, callAI, callAturBridge, aturWatch, startAturWatch, trackDeepRequest, ackDeepRequest, dropDeepRequest, paintDeepNotices, openIgReel } = ctx;
   const MAX = 8;
   const DEFAULT_AD = 7;
@@ -16,7 +18,7 @@ export function reelMaker(ctx) {
       promo: 'જાહેરાત / પ્રમોશન', promoHint: 'પસંદ કરેલી જાહેરાત Supabaseમાં સેવ થાય છે અને આગલી રીલ રેન્ડર વખતે લાગે છે.', nonePromo: 'પ્રમોશન નહીં', defPromo: 'ડિફૉલ્ટ · Atur જીરુ',
       draft: 'ડ્રાફ્ટ', approved: 'તૈયાર', published: 'પ્રકાશિત', archived: 'આર્કાઇવ', toDraft: 'ડ્રાફ્ટમાં પાછું', markReady: 'તૈયાર માર્ક', markPublished: 'પ્રકાશિત માર્ક', archive: 'આર્કાઇવ', restore: 'પાછી લાવો', del: 'કાઢી નાખો',
       deepWait: 'Deep તમારી રીલ તૈયાર કરી રહ્યા છે / અપડેટ ટૂંક સમયમાં', deepAudio: 'Deep ઓડિયો + રીલ બનાવી દે?', deepCopy: 'Deep લખાણ બનાવી દે?', deepCap: 'Deep કૅપ્શન બનાવી દે?', deepUpd: 'Deep અપડેટ કરી દે?',
-      gallery: 'તૈયાર રીલ્સ', reorderReels: 'રીલનો ક્રમ', moveUp: 'ઉપર', moveDn: 'નીચે', confirmDel: 'આ રીલ કાઢી નાખીએ?', noPosts: 'આ રીલની પોસ્ટ મળી નથી — ફરી બનાવવા પોસ્ટ જોઈએ',
+      gallery: 'તૈયાર રીલ્સ', reorderReels: 'રીલનો ક્રમ', moveUp: 'ઉપર', moveDn: 'નીચે', confirmDel: 'આ રીલ કાઢી નાખીએ?', openEdit: 'સંપાદન', closeEdit: 'બંધ કરો', regenCover: 'કવર ફરી બનાવો', coverWorking: 'કવર બની રહ્યું છે…', noPosts: 'આ રીલની પોસ્ટ મળી નથી — ફરી બનાવવા પોસ્ટ જોઈએ',
       hide: 'છુપાવો', show: 'બતાવો' },
     en: { sel: 'selected', make: 'Make reel', clear: 'Clear', order: 'Reel order', title: 'Reel title', titlePh: 'Kalavad news bulletin', submit: 'Send to the reel maker',
       hint: 'The AI reporter reads the stories in exactly this order. Move them up/down or drag to change it.', sent: 'Reel queued — follow it on the Reels page', max: `Up to ${MAX} posts`,
@@ -30,7 +32,7 @@ export function reelMaker(ctx) {
       promo: 'Ad / promotion', promoHint: 'The chosen ad is saved in Supabase and applied the next time this reel is rendered.', nonePromo: 'No promotion', defPromo: 'Default · Atur જીરુ',
       draft: 'Draft', approved: 'Ready', published: 'Published', archived: 'Archived', toDraft: 'Back to draft', markReady: 'Mark ready', markPublished: 'Mark published', archive: 'Archive', restore: 'Restore', del: 'Delete',
       deepWait: 'Deep is preparing your reel / updates soon', deepAudio: 'Deep, make the audio + reel?', deepCopy: 'Deep, write the script?', deepCap: 'Deep, write the caption?', deepUpd: 'Deep, apply the update?',
-      gallery: 'Finished reels', reorderReels: 'Reel order', moveUp: 'Up', moveDn: 'Down', confirmDel: 'Delete this reel?', noPosts: 'No posts found for this reel — recreate needs the source posts',
+      gallery: 'Finished reels', reorderReels: 'Reel order', moveUp: 'Up', moveDn: 'Down', confirmDel: 'Delete this reel?', openEdit: 'Edit', closeEdit: 'Close', regenCover: 'Regenerate cover', coverWorking: 'Making cover…', noPosts: 'No posts found for this reel — recreate needs the source posts',
       hide: 'Hide', show: 'Show' },
   };
   const t = (k) => tx[L()][k] ?? tx.en[k] ?? k;
@@ -177,7 +179,30 @@ export function reelMaker(ctx) {
     if (!ids.length) return [];
     const { data: posts } = await sb.from('posts').select('id, story_id, headline').in('id', ids);
     const byId = Object.fromEntries((posts || []).map((p) => [p.id, p]));
-    return ids.map((id) => byId[id] || { id, headline: `#${id}` });
+    const resolved = ids.map((id) => byId[id] || { id, headline: `#${id}`, missing: true });
+    return fillMissingHeadlines(row, resolved);
+  }
+
+  function captionHeadlines(row) {
+    const cap = String(row.caption || '');
+    if (!cap.includes('▪')) return [];
+    const parts = cap.split('▪').map((x) => x.trim()).filter(Boolean);
+    if (parts.length < 2) return [];
+    const stories = parts.slice(1);
+    const last = stories[stories.length - 1] || '';
+    const cut = last.search(/\s+રોજ તાજા|\s+એટ ધીસ ટાઈમ|\s+#/);
+    if (cut > 0) stories[stories.length - 1] = last.slice(0, cut).trim();
+    return stories.filter(Boolean);
+  }
+
+  function fillMissingHeadlines(row, posts) {
+    const stored = captionHeadlines(row);
+    if (!stored.length) return posts;
+    return posts.map((p, i) => {
+      if (!p.missing && p.headline && !String(p.headline).startsWith('#')) return p;
+      const h = stored[i];
+      return h ? { ...p, headline: h, missing: true } : p;
+    });
   }
 
   async function headlinesFor(row, posts) {
@@ -187,6 +212,87 @@ export function reelMaker(ctx) {
     const { data } = await sb.from('stories').select('id, title').in('id', ids);
     const byId = Object.fromEntries((data || []).map((s) => [s.id, s.title]));
     return ids.map((id) => byId[id]).filter(Boolean);
+  }
+
+
+  const coverOf = (r) => r.cover_url || r.poster || '';
+  const reelKey = (r) => r.tag ? 'reel:' + r.tag : 'req:' + r.id;
+
+  function captureDrafts(el) {
+    $('[data-reelkey]', el);
+    $$('[data-reelkey]', el).forEach((card) => {
+      if (!card.classList.contains('is-open')) return;
+      const key = card.dataset.reelkey;
+      openReels.add(key);
+      reelDrafts.set(key, {
+        title: $('[data-ftitle]', card)?.value,
+        caption: $('[data-fcap]', card)?.value,
+        script: $('[data-fscr]', card)?.value,
+        promo: $('[data-rpromo]', card)?.value,
+      });
+    });
+  }
+
+  function restoreDrafts(el) {
+    $$('[data-reelkey]', el).forEach((card) => {
+      const key = card.dataset.reelkey;
+      const open = openReels.has(key);
+      card.classList.toggle('is-open', open);
+      card.classList.toggle('is-collapsed', !open);
+      const d = reelDrafts.get(key);
+      if (!open || !d) return;
+      if (d.title != null && $('[data-ftitle]', card)) $('[data-ftitle]', card).value = d.title;
+      if (d.caption != null && $('[data-fcap]', card)) $('[data-fcap]', card).value = d.caption;
+      if (d.script != null && $('[data-fscr]', card)) $('[data-fscr]', card).value = d.script;
+      if (d.promo != null && $('[data-rpromo]', card)) $('[data-rpromo]', card).value = d.promo;
+    });
+  }
+
+  function bindCollapse(el) {
+    $$('.rq-v', el).forEach((v) => {
+      v.addEventListener('click', (e) => {
+        const card = v.closest('[data-reelkey]');
+        if (!card || card.classList.contains('is-open')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        card.classList.add('is-open'); card.classList.remove('is-collapsed');
+        openReels.add(card.dataset.reelkey);
+      }, true);
+    });
+    $$('[data-reel-toggle]', el).forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const card = btn.closest('[data-reelkey]');
+        if (!card) return;
+        const key = card.dataset.reelkey;
+        const open = !card.classList.contains('is-open');
+        card.classList.toggle('is-open', open);
+        card.classList.toggle('is-collapsed', !open);
+        if (open) openReels.add(key); else { openReels.delete(key); reelDrafts.delete(key); }
+      });
+    });
+  }
+
+  async function regenCover(tag, btn, reload) {
+    if (!tag) return;
+    const orig = btn.textContent;
+    btn.disabled = true; btn.textContent = t('coverWorking');
+    try {
+      const { data: sess } = await sb.auth.getSession();
+      const token = sess?.session?.access_token;
+      const base = 'https://ieuvqiuzqyqfiiayafqo.supabase.co'.replace(/\/$/, '');
+      const res = await fetch(base + '/functions/v1/reel-cover', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+        body: JSON.stringify({ tag }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.ok) throw new Error(body.error || 'cover failed');
+      toast('✓ ' + t('regenCover'));
+      reload();
+    } catch (e) { toast(e.message || 'cover failed', 'err'); }
+    btn.disabled = false; btn.textContent = orig;
   }
 
   function promoChoice(row) {
@@ -442,18 +548,24 @@ export function reelMaker(ctx) {
       packed.push({ r, posts, heads });
     }
     if (!live()) return;
+    captureDrafts(el);
     const step = { queued: 1, dispatched: 2, rendering: 3, ready: 4, failed: 4, cancelled: 4 };
     const ed = can.edit();
     el.innerHTML = `<div class="panel rq"><div class="rq-h"><b>${ic('reels')} ${esc(t('myReels'))}</b><div class="row">${ed ? `<button type="button" class="btn sm primary" id="rm-create-btn">${ic('reels')} ${esc(t('make'))}</button>` : ''}<a class="btn sm" href="#/drafts">${esc(t('pick'))}</a></div></div>
       ${packed.length ? packed.map(({ r, posts, heads }) => {
         const cap = r.caption || defaultCaption(r.title, heads);
         const scr = r.custom_script || r.script || '';
-        return `<div class="rq-i st-${esc(r.status)}" data-rqcard="${r.id}">
-        <div class="rq-v">${r.status === 'ready' && r.url ? `<video src="${esc(r.url)}" poster="${esc(r.poster || '')}" controls playsinline webkit-playsinline preload="metadata"></video>` : `<div class="rq-ph"><span class="spin ${['queued', 'dispatched', 'rendering'].includes(r.status) ? 'on' : ''}"></span></div>`}</div>
+        const key = reelKey(r);
+        const open = openReels.has(key);
+        const cover = coverOf(r);
+        return `<div class="rq-i reel-fold st-${esc(r.status)} ${open ? 'is-open' : 'is-collapsed'}" data-rqcard="${r.id}" data-reelkey="${esc(key)}">
+        <div class="rq-v">${r.status === 'ready' && r.url ? `<video src="${esc(r.url)}" poster="${esc(cover)}" controls playsinline webkit-playsinline preload="metadata"></video>` : `<div class="rq-ph"><span class="spin ${['queued', 'dispatched', 'rendering'].includes(r.status) ? 'on' : ''}"></span></div>`}</div>
         <div class="rq-b"><div class="row"><span class="chip st-${r.status === 'ready' ? 'approved' : r.status === 'failed' || r.status === 'cancelled' ? 'rejected' : 'draft'}">${esc(t(r.status))}</span><small class="muted mono">#${r.id} · ${fmt(r.created_at)}${r.duration ? ` · ${Math.round(r.duration)}s` : ''}</small></div>
           <b class="gu rq-title">${esc(r.title || tx.gu.titlePh)}</b>
           <div class="rq-steps">${[1, 2, 3, 4].map((k) => `<i class="${step[r.status] >= k ? 'on' : ''} ${r.status === 'failed' && k === 4 ? 'bad' : ''}"></i>`).join('')}</div>
           <small class="muted">${esc(r.status === 'failed' ? (r.error || '') : (r.progress || ''))}${['queued', 'dispatched', 'rendering'].includes(r.status) ? ` · ${ago(r.created_at)}` : ''}</small>
+          <button type="button" class="btn sm reel-toggle" data-reel-toggle aria-expanded="${open ? 'true' : 'false'}">${esc(t('openEdit'))}</button>
+          <div class="reel-editwrap">
           <div class="row rq-actions">
             ${r.status === 'ready' && r.url ? `
               <button type="button" class="btn sm" data-rcopy="${r.id}">${esc(t('copyCap'))}</button>
@@ -465,9 +577,13 @@ export function reelMaker(ctx) {
             ${r.status === 'queued' && ed ? `<button type="button" class="btn sm" data-rcancel="${r.id}">${esc(t('cancel'))}</button>` : ''}
           </div>
           ${editorHtml(r, cap, scr, posts, ed)}
+          <div class="row">${ed && r.tag ? `<button type="button" class="btn sm" data-cover="${esc(r.tag)}">${esc(t('regenCover'))}</button>` : ''}<button type="button" class="btn sm" data-reel-toggle>${esc(t('closeEdit'))}</button></div>
+          </div>
         </div></div>`;
       }).join('') : `<p class="muted">${esc(t('none'))}</p>`}</div>`;
 
+    restoreDrafts(el); bindCollapse(el);
+    $$('[data-cover]', el).forEach((b) => (b.onclick = () => regenCover(b.dataset.cover, b, () => panel(el, live))));
     $('#rm-create-btn', el)?.addEventListener('click', () => openCreateFromReels(() => panel(el, live)));
     const byId = Object.fromEntries(packed.map(({ r, posts, heads }) => [String(r.id), Object.assign(r, { _posts: posts, _heads: heads })]));
     const curCapOf = (id) => {
@@ -515,18 +631,24 @@ export function reelMaker(ctx) {
       packed.push({ r, posts, heads });
     }
     if (!live()) return;
+    captureDrafts(el);
     const ed = can.edit();
     el.innerHTML = `<div class="panel" style="margin-bottom:16px"><div class="ph"><h3>${esc(t('gallery'))}</h3><small class="muted">${esc(t('reorderReels'))}</small></div></div>
       <div class="reels reel-manage-list">${packed.map(({ r, posts, heads }, idx) => {
         const cap = r.caption || defaultCaption(r.title || r.tag, heads);
         const scr = r.custom_script || r.script || '';
         const st = r.status || 'approved';
-        return `<div class="panel reel ${r.hidden || st === 'archived' ? 'dim' : ''}" data-reelcard="${esc(r.tag)}">
-          <div class="rv" data-url="${esc(r.url)}" data-poster="${esc(r.poster || '')}" style="background-image:url('${esc(r.poster || '')}')"><span class="tag">REEL 9:16</span><div class="play"><span><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span></div></div>
+        const cover = coverOf(r);
+        const key = reelKey(r);
+        const open = openReels.has(key);
+        return `<div class="panel reel reel-fold ${open ? 'is-open' : 'is-collapsed'} ${r.hidden || st === 'archived' ? 'dim' : ''}" data-reelcard="${esc(r.tag)}" data-reelkey="${esc(key)}">
+          <div class="rv" data-url="${esc(r.url)}" data-poster="${esc(cover)}" style="background-image:url('${esc(cover)}')"><span class="tag">REEL 9:16</span><div class="play"><span><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span></div></div>
           <div class="reel-b">
             <div class="row"><span class="chip st-${st === 'published' ? 'published' : st === 'draft' ? 'draft' : st === 'archived' ? 'rejected' : 'approved'}">${esc(t(st) || st)}</span>
               <b class="gu reel-t">${esc(r.title || r.tag)}</b></div>
             <small class="muted mono">${fmt(r.created_at)} · ${(storyIdsOf(r).length || posts.length)} ${esc(t('stories'))}</small>
+            <button type="button" class="btn sm reel-toggle" data-reel-toggle aria-expanded="${open ? 'true' : 'false'}">${esc(t('openEdit'))}</button>
+            <div class="reel-editwrap">
             <div class="row rq-actions">
               ${ed ? `<button type="button" class="btn sm" data-gup="${esc(r.tag)}" ${idx ? '' : 'disabled'}>↑</button>
                 <button type="button" class="btn sm" data-gdn="${esc(r.tag)}" ${idx < packed.length - 1 ? '' : 'disabled'}>↓</button>` : ''}
@@ -543,10 +665,19 @@ export function reelMaker(ctx) {
                 <button type="button" class="btn sm danger" data-gdel="${esc(r.tag)}">${esc(t('del'))}</button>` : ''}
             </div>
             ${editorHtml(r, cap, scr, posts, ed)}
+            <div class="row">${ed ? `<button type="button" class="btn sm" data-cover="${esc(r.tag)}">${esc(t('regenCover'))}</button>` : ''}<button type="button" class="btn sm" data-reel-toggle>${esc(t('closeEdit'))}</button></div>
+            </div>
           </div></div>`;
       }).join('') || `<div class="empty big">${esc(t('none'))}</div>`}</div>`;
 
     $$('.rv', el).forEach((node) => node.addEventListener('click', () => {
+      const card = node.closest('[data-reelkey]');
+      if (card && !card.classList.contains('is-open')) {
+        const key = card.dataset.reelkey;
+        card.classList.add('is-open'); card.classList.remove('is-collapsed');
+        openReels.add(key);
+        return;
+      }
       $$('.rv video', el).forEach((x) => { x.pause(); x.remove(); }); $$('.rv .play', el).forEach((p) => (p.style.display = ''));
       const vid = document.createElement('video'); vid.src = node.dataset.url; if (node.dataset.poster) vid.poster = node.dataset.poster;
       vid.controls = true; vid.autoplay = true; vid.playsInline = true; vid.preload = 'metadata';
@@ -554,6 +685,8 @@ export function reelMaker(ctx) {
       node.appendChild(vid); $('.play', node).style.display = 'none'; vid.play().catch(() => {});
     }));
 
+    restoreDrafts(el); bindCollapse(el);
+    $$('[data-cover]', el).forEach((b) => (b.onclick = () => regenCover(b.dataset.cover, b, () => gallery(el, live))));
     const byTag = Object.fromEntries(packed.map(({ r, posts, heads }) => [r.tag, Object.assign(r, { _posts: posts, _heads: heads })]));
     packed.forEach(({ r, posts }) => {
       const card = $(`[data-reelcard="${CSS.escape(r.tag)}"]`, el);

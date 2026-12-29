@@ -332,6 +332,13 @@ jobs:
           echo "mp4_url=$mp4_url" >> "$GITHUB_OUTPUT"
           echo "poster_url=$poster_url" >> "$GITHUB_OUTPUT"
           echo "Supabase Storage upload: mp4=${mp4_url:-fallback} poster=${poster_url:-fallback}"
+      - name: Generate reel cover banner (logo + AI-merged story photos + anchor)
+        if: inputs.tag != '' && env.KALAVAD_SYNC_SECRET != ''
+        continue-on-error: true
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          jq -nc --arg t "$TAG" '{tag:$t}' | curl -sS -m 180 -X POST "https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-cover" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
       - name: Report request status (ready)
         if: inputs.request_id != ''
         env:
@@ -534,6 +541,13 @@ jobs:
           echo "mp4_url=$mp4_url" >> "$GITHUB_OUTPUT"
           echo "poster_url=$poster_url" >> "$GITHUB_OUTPUT"
           echo "Supabase Storage upload: mp4=${mp4_url:-fallback} poster=${poster_url:-fallback}"
+      - name: Generate reel cover banner (logo + AI-merged story photos + anchor)
+        if: inputs.tag != '' && env.KALAVAD_SYNC_SECRET != ''
+        continue-on-error: true
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          jq -nc --arg t "$TAG" '{tag:$t}' | curl -sS -m 180 -X POST "https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-cover" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
       - name: Report request status (ready)
         if: inputs.request_id != ''
         env:

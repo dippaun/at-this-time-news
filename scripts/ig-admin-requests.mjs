@@ -114,7 +114,7 @@ async function main() {
         const post = { ...req.post, caption: req.caption };
         result = await publishCarouselPost(post, { live: true });
       } else {
-        result = await publishReelVideo({ videoUrl: req.reel?.url, caption: req.caption, coverUrl: req.reel?.poster || '' }, { live: true });
+        result = await publishReelVideo({ videoUrl: req.reel?.url, caption: req.caption, coverUrl: req.reel?.cover_url || req.reel?.poster || '' }, { live: true });
       }
     } catch (e) {
       result = { ok: false, error: scrub(e?.message || e) };

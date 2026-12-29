@@ -35,7 +35,7 @@ async function publishReelFromDispatch() {
   const urlArg = process.argv.find((a) => a.startsWith('--reel-url='));
   const reelUrl = String((urlArg ? urlArg.slice('--reel-url='.length) : '') || process.env.IG_REEL_URL || '').trim();
   const caption = String(process.env.IG_REEL_CAPTION || '').trim();
-  const cover = String(process.env.IG_REEL_COVER || '').trim();
+  let cover = String(process.env.IG_REEL_COVER || '').trim();
   const tag = String(process.env.IG_REEL_TAG || '').trim();
   const requestId = String(process.env.IG_REEL_REQUEST_ID || '').trim();
   const useDirect = Boolean(SUPABASE_URL && SUPABASE_KEY);
@@ -43,9 +43,10 @@ async function publishReelFromDispatch() {
   if (useDirect && (tag || requestId)) {
     let existing = null;
     if (tag) {
-      const rows = await supa(`reels?select=tag,ig_media_id,ig_published_at&tag=eq.${encodeURIComponent(tag)}`);
+      const rows = await supa(`reels?select=tag,ig_media_id,ig_published_at,cover_url,poster&tag=eq.${encodeURIComponent(tag)}`);
       existing = rows && rows[0];
     }
+    if (!cover && existing?.cover_url) cover = String(existing.cover_url).trim();
     if (existing && (existing.ig_media_id || existing.ig_published_at)) {
       console.log(JSON.stringify({ mode: 'reel', skipped: true, reason: 'already_published', tag, ig_media_id: existing.ig_media_id, ig_published_at: existing.ig_published_at }));
       return;

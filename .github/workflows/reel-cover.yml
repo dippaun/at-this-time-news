@@ -1,0 +1,19 @@
+# Regenerate the 9:16 reel cover banner (centered logo + AI-merged story photos + grounded anchor) for one existing reel tag.
+# Does not render a reel and does not publish anything to Instagram.
+name: reel-cover
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: 'Existing reel tag (reels/<tag>/cover.jpg)', required: true }
+permissions: { contents: read }
+jobs:
+  cover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Generate reel cover banner
+        env:
+          TAG: ${{ inputs.tag }}
+          KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
+        run: |
+          jq -nc --arg t "$TAG" '{tag:$t}' | curl -sS -m 240 -X POST "https://ieuvqiuzqyqfiiayafqo.supabase.co/functions/v1/reel-cover" -H 'content-type: application/json' -H "x-sync-secret: $KALAVAD_SYNC_SECRET" -d @- ; echo
