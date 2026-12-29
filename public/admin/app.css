@@ -2155,11 +2155,12 @@ body .app .ticker, body .app .livebar {
 html.lg-refract .app .kpi, html.lg-refract .app .igq-panel, html.lg-refract .app .side {
   backdrop-filter: url("#k-liquid-refraction") blur(24px) saturate(165%) brightness(1.02) !important;
 }
-/* rim glint must sit inside the padding edge so overflow:hidden cards don't clip it */
+/* subtle, thin rim glint inside the padding edge */
 body .kpi:before, body .panel:before, body .pcard:before,
 body .app .side:after, body .ms:after, body .rcard:after {
   inset: 0 !important;
-  padding: 3px !important;
+  padding: 1px !important;
+  opacity: .25 !important;
   background: conic-gradient(from var(--sg-a),
     transparent 0deg, transparent 190deg,
     rgba(190,222,240,.18) 225deg,
@@ -2168,7 +2169,8 @@ body .app .side:after, body .ms:after, body .rcard:after {
     rgba(206,232,246,.70) 300deg,
     rgba(170,206,228,.20) 322deg,
     transparent 345deg, transparent 360deg) !important;
-  filter: drop-shadow(0 0 6px rgba(214,236,250,.85)) !important;
+  filter: none !important;
+  box-shadow: none !important;
   animation-duration: 6s !important;
 }
 body .app .side:after { inset: 0 !important; }
@@ -2319,31 +2321,4 @@ body .rm-texture {
   body .tabbar, body .app .side, body .app .top {
     background: linear-gradient(rgba(12,14,17,.94), rgba(12,14,17,.94)) padding-box, var(--sg-rim) border-box !important;
   }
-}
-
-/* Single thin line that crosses a box once, when it first appears */
-html body .k-intro-clip {
-  position: fixed; left: 0; top: 0;
-  overflow: hidden; pointer-events: none !important;
-  z-index: 50;
-  contain: strict;
-  margin: 0; padding: 0; border: 0;
-  background: none;
-}
-html body .k-intro-clip > i {
-  position: absolute; top: 0; bottom: 0; left: 0;
-  width: 2px; display: block;
-  pointer-events: none !important;
-  background: linear-gradient(180deg,
-    rgba(190,222,240,.25),
-    rgba(226,242,252,.85) 15%,
-    #ffffff 50%,
-    rgba(226,242,252,.85) 85%,
-    rgba(190,222,240,.25));
-  box-shadow: 0 0 6px rgba(214,236,250,.85), 0 0 14px rgba(170,206,228,.45);
-  opacity: 0;
-  will-change: transform, opacity;
-}
-@media (prefers-reduced-motion: reduce) {
-  html body .k-intro-clip { display: none !important; }
 }
