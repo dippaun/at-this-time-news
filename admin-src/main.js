@@ -559,14 +559,39 @@ const VIEWS = {
   async dashboard(v, live) {
     const c = (q) => q.then((r) => r.count ?? 0);
     const head = () => sb.from('posts').select('id, stories!inner(kalavad)', { count: 'exact', head: true }).eq('active', true).eq('stories.kalavad', true);
-    const [draft, today, pub, rej, kst, reels, sync, rates, audit, igPending, igPosted, srcs] = await Promise.all([
+    const igQueryNow = Date.now();
+    const igSince = new Date(igQueryNow - 24 * 3600 * 1000).toISOString();
+    const igUntil = new Date(igQueryNow + 5 * 60 * 1000).toISOString();
+    const igErrors = [];
+    const igBase = () => sb.from('posts').select('*, story:stories!inner(*)').eq('active', true).eq('story.kalavad', true).is('ig_media_id', null).is('ig_published_at', null).neq('id', 7);
+    const igData = async (q) => {
+      try {
+        const r = await q;
+        if (r.error) throw new Error(r.error.message || String(r.error));
+        if (!Array.isArray(r.data)) throw new Error('Invalid response');
+        return r.data;
+      } catch (e) { igErrors.push(e?.message || String(e)); return []; }
+    };
+    const igApproved = async () => {
+      const rows = [], size = 500;
+      for (let from = 0; ; from += size) {
+        const page = await igData(igBase().eq('status', 'approved').gte('story.published_at', igSince).lte('story.published_at', igUntil).order('id', { ascending: true }).range(from, from + size - 1));
+        rows.push(...page);
+        if (page.length < size) return rows;
+      }
+    };
+    const [draft, today, pub, rej, kst, reels, sync, rates, audit, igApprovedRows, igDraftRows, igStaleRows, igFutureRows, igUndatedRows, igPosted, srcs] = await Promise.all([
       c(head().eq('status', 'draft')), c(head().eq('status', 'approved').gte('approved_at', istMidnight())), c(head().eq('status', 'published')), c(head().eq('status', 'rejected')),
       c(sb.from('stories').select('id', { count: 'exact', head: true }).eq('kalavad', true)), c(sb.from('reels').select('tag', { count: 'exact', head: true })),
       sb.from('sync_runs').select('*').order('at', { ascending: false }).limit(1).then((r) => r.data?.[0]),
       sb.from('mandi_rates').select('*').eq('yard', 'કાલાવડ').order('date', { ascending: false }).limit(40).then((r) => r.data || []),
       can.edit() ? sb.from('audit_log').select('*').order('at', { ascending: false }).limit(7).then((r) => r.data || []) : Promise.resolve([]),
-      sb.from('posts').select('*, story:stories!inner(*)').eq('active', true).eq('story.kalavad', true).in('status', ['approved', 'draft']).is('ig_media_id', null).is('ig_published_at', null).neq('id', 7).order('id', { ascending: true }).limit(80).then((r) => r.data || []),
-      sb.from('posts').select('*, story:stories!inner(*)').eq('story.kalavad', true).or('ig_media_id.not.is.null,ig_published_at.not.is.null').order('ig_published_at', { ascending: false }).limit(12).then((r) => r.data || []),
+      igApproved(),
+      igData(igBase().eq('status', 'draft').gte('story.published_at', igSince).lte('story.published_at', igUntil).order('id', { ascending: false }).limit(80)),
+      igData(igBase().in('status', ['approved', 'draft']).lt('story.published_at', igSince).order('id', { ascending: false }).limit(80)),
+      igData(igBase().in('status', ['approved', 'draft']).gt('story.published_at', igUntil).order('id', { ascending: false }).limit(80)),
+      igData(igBase().in('status', ['approved', 'draft']).is('story.published_at', null).order('id', { ascending: false }).limit(80)),
+      igData(sb.from('posts').select('*, story:stories!inner(*)').eq('story.kalavad', true).or('ig_media_id.not.is.null,ig_published_at.not.is.null').order('ig_published_at', { ascending: false }).limit(12)),
       sb.from('sources').select('enabled,last_status,last_fetched_at').then((r) => r.data || []),
     ]);
     if (!live()) return;
@@ -576,12 +601,12 @@ const VIEWS = {
     const kpi = (cls, label, n, color, sub, href) => `<a class="kpi ${cls}" style="--kc:${color}" href="${href}"><span class="lbl"><i></i>${esc(label)}</span><b data-count="${n}">0</b><span class="sub">${sub}</span></a>`;
 
     // Real Instagram auto-publisher ordering & hold conditions (mirrors scripts/ig-autopublish.mjs & lib/ig-autopublish.mjs)
-    const nowMs = Date.now(), sinceMs = nowMs - 24 * 3600 * 1000, untilMs = nowMs + 5 * 60 * 1000;
+    const nowMs = igQueryNow, sinceMs = nowMs - 24 * 3600 * 1000, untilMs = nowMs + 5 * 60 * 1000;
     const igReady = [], igWaiting = [], igHeld = [];
-    for (const p of igPending) {
-      if (p.status === 'draft') { igWaiting.push(p); continue; }
+    for (const p of [...igApprovedRows, ...igDraftRows, ...igStaleRows, ...igFutureRows, ...igUndatedRows]) {
       const pubMs = p.story?.published_at ? Date.parse(p.story.published_at) : NaN;
       const in24h = Number.isFinite(pubMs) && pubMs >= sinceMs && pubMs <= untilMs;
+      if (p.status === 'draft' && in24h) { igWaiting.push(p); continue; }
       const s1 = String(p.frame_url || '').trim();
       const s2 = Array.isArray(p.slides) ? String(p.slides[0] || '').trim() : '';
       const cap = String(p.caption || p.headline || '').trim();
@@ -589,6 +614,8 @@ const VIEWS = {
       if (in24h && payloadOk) igReady.push(p);
       else igHeld.push({ p, reason: !in24h ? (lang === 'gu' ? '24h+ જૂની' : '>24h window') : (lang === 'gu' ? 'સ્લાઇડ/કૅપ્શન અધૂરું' : 'Missing slide/caption') });
     }
+    igReady.sort((a, b) => Number(a.id) - Number(b.id));
+    igHeld.sort((a, b) => Number(b.p.id) - Number(a.p.id));
     igWaiting.sort((a, b) => (Date.parse(b.story?.published_at || b.created_at || 0) || 0) - (Date.parse(a.story?.published_at || a.created_at || 0) || 0) || (b.id - a.id));
 
     const thumbHtml = (p) => {
@@ -622,11 +649,28 @@ const VIEWS = {
       p, '!', 'held', (lang === 'gu' ? 'રોકાયેલ · ' : 'Held · ') + reason
     )).join('');
     const postedRows = igPosted.slice(0, 6).map((p) => {
-      const igHref = p.ig_permalink || 'https://www.instagram.com/atthistime_kalavad/';
-      const linkBtn = `<a class="igq-ext" href="${esc(igHref)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('ext')} <span>Instagram</span></a>`;
-      return igRow(p, '✓', 'posted', lang === 'gu' ? 'પોસ્ટ થયેલ' : 'Posted', linkBtn);
+      return igRow(p, '✓', 'posted', lang === 'gu' ? 'પોસ્ટ થયેલ' : 'Posted');
     }).join('');
 
+    const igQueuePills = `            <div class="igq-pills">
+              <span class="igq-pill next">${igReady.length} ${esc(lang === 'gu' ? 'તૈયાર' : 'Ready')}</span>
+              <span class="igq-pill wait">${igWaiting.length} ${esc(lang === 'gu' ? 'રાહમાં' : 'Waiting')}</span>
+              ${igHeld.length ? `<span class="igq-pill held">${igHeld.length} ${esc(lang === 'gu' ? 'રોકાયેલ' : 'Held')}</span>` : ''}
+              <span class="igq-pill posted">${igPosted.length} ${esc(lang === 'gu' ? 'પોસ્ટ થયેલ' : 'Posted')}</span>
+            </div>`;
+    const igQueueCols = `        <div class="igq-cols">
+          <div class="igq-col">
+            <div class="igq-sub">${esc(lang === 'gu' ? 'આગળ Instagram પર જનાર (ક્રમ પ્રમાણે)' : 'Going to Instagram Next (Publish Order)')}</div>
+            <div class="igq-list">${readyRows || `<div class="igq-empty">${esc(lang === 'gu' ? 'હાલમાં 24h મંજૂર કતારમાં કોઈ પોસ્ટ નથી — નીચેથી ડ્રાફ્ટ મંજૂર કરો' : 'No approved posts in the 24h publish queue — approve drafts below')}</div>`}</div>
+            ${waitRows ? `<div class="igq-sub" style="margin-top:14px">${esc(lang === 'gu' ? 'મંજૂરીની રાહમાં (ડ્રાફ્ટ)' : 'Waiting for Approval (Drafts)')}</div><div class="igq-list">${waitRows}</div>` : ''}
+            ${heldRows ? `<div class="igq-sub" style="margin-top:14px">${esc(lang === 'gu' ? 'રોકાયેલ / હોલ્ડ' : 'Stopped / Held')}</div><div class="igq-list">${heldRows}</div>` : ''}
+          </div>
+          <div class="igq-col igq-col-posted">
+            <div class="igq-sub">${esc(lang === 'gu' ? 'Instagram પર પોસ્ટ થયેલ' : 'Already Posted on Instagram')}</div>
+            <div class="igq-list">${postedRows || `<div class="igq-empty">${esc(lang === 'gu' ? 'હજુ કોઈ Instagram પોસ્ટ રેકોર્ડ નથી' : 'No Instagram posts recorded yet')}</div>`}</div>
+          </div>
+        </div>`;
+    const igQueueError = `<div class="igq-empty" role="alert" style="color:#fda4af;border-color:rgba(251,113,133,0.45);margin-top:12px">${esc(lang === 'gu' ? 'Instagram કતાર લોડ થઈ શકી નથી. કૃપા કરીને ફરી રિફ્રેશ કરો.' : 'Could not load the Instagram queue. Please refresh and try again.')} ${esc(igErrors[0])}</div>`;
     v.innerHTML = `
       <div class="kpis">
         ${kpi('', t('draftsWaiting'), draft, 'var(--amber)', `${ic('drafts')} ${esc(t('kalavadOnly'))}`, '#/drafts')}
@@ -642,27 +686,11 @@ const VIEWS = {
         <div class="ph igq-ph">
           <div>
             <h3><small>01</small>${esc(lang === 'gu' ? 'Instagram કતાર · હવે પછી' : 'Instagram Queue · On Deck')}</h3>
-            <div class="igq-pills">
-              <span class="igq-pill next">${igReady.length} ${esc(lang === 'gu' ? 'તૈયાર' : 'Ready')}</span>
-              <span class="igq-pill wait">${igWaiting.length} ${esc(lang === 'gu' ? 'રાહમાં' : 'Waiting')}</span>
-              ${igHeld.length ? `<span class="igq-pill held">${igHeld.length} ${esc(lang === 'gu' ? 'રોકાયેલ' : 'Held')}</span>` : ''}
-              <span class="igq-pill posted">${igPosted.length} ${esc(lang === 'gu' ? 'પોસ્ટ થયેલ' : 'Posted')}</span>
-            </div>
+            ${igErrors.length ? '' : igQueuePills}
           </div>
           <a href="#/drafts" class="link">${esc(t('open'))} →</a>
         </div>
-        <div class="igq-cols">
-          <div class="igq-col">
-            <div class="igq-sub">${esc(lang === 'gu' ? 'આગળ Instagram પર જનાર (ક્રમ પ્રમાણે)' : 'Going to Instagram Next (Publish Order)')}</div>
-            <div class="igq-list">${readyRows || `<div class="igq-empty">${esc(lang === 'gu' ? 'હાલમાં 24h મંજૂર કતારમાં કોઈ પોસ્ટ નથી — નીચેથી ડ્રાફ્ટ મંજૂર કરો' : 'No approved posts in the 24h publish queue — approve drafts below')}</div>`}</div>
-            ${waitRows ? `<div class="igq-sub" style="margin-top:14px">${esc(lang === 'gu' ? 'મંજૂરીની રાહમાં (ડ્રાફ્ટ)' : 'Waiting for Approval (Drafts)')}</div><div class="igq-list">${waitRows}</div>` : ''}
-            ${heldRows ? `<div class="igq-sub" style="margin-top:14px">${esc(lang === 'gu' ? 'રોકાયેલ / હોલ્ડ' : 'Stopped / Held')}</div><div class="igq-list">${heldRows}</div>` : ''}
-          </div>
-          <div class="igq-col igq-col-posted">
-            <div class="igq-sub">${esc(lang === 'gu' ? 'Instagram પર પોસ્ટ થયેલ' : 'Already Posted on Instagram')}</div>
-            <div class="igq-list">${postedRows || `<div class="igq-empty">${esc(lang === 'gu' ? 'હજુ કોઈ Instagram પોસ્ટ રેકોર્ડ નથી' : 'No Instagram posts recorded yet')}</div>`}</div>
-          </div>
-        </div>
+        ${igErrors.length ? igQueueError : igQueueCols}
       </div>
 
       <div class="grid2"><div class="stack">
