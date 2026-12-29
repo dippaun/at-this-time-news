@@ -133,19 +133,81 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
     const res = await sql.begin(async (tx: any) => {
       await tx`select pg_advisory_xact_lock(hashtext('atur_story_post_id'))`;
       // Dedup by exact link if present
+      const nextStoryId = async () => {
+        const [row] = await tx`
+          select greatest(
+            coalesce((select max(id) from public.stories), 0),
+            coalesce((select max(id) from private.cleared_stories), 0)
+          )::bigint + 1 as m`;
+        return Number(row.m);
+      };
+      const nextPostId = async () => {
+        const [row] = await tx`
+          select greatest(
+            coalesce((select max(id) from public.posts), 0),
+            coalesce((select max(id) from private.cleared_posts), 0)
+          )::bigint + 1 as m`;
+        return Number(row.m);
+      };
+      const insertPost = async (storyId: number, postId: number) => {
+        const slides = Array.isArray(po.slides) ? po.slides : [];
+        const hashtags = Array.isArray(po.hashtags) ? po.hashtags : ['#AtThisTimeKalavad', '#Kalavad', '#Jamnagar', '#GujaratNews'];
+        const keywords = Array.isArray(po.keywords) ? po.keywords : [];
+        const inserted = await tx`
+          insert into public.posts (
+            id, story_id, headline, summary, caption, hashtags, keywords,
+            category, focus, lang, template, score, status, keyword, location,
+            frame_url, reel_frame_url, slides, rev, summarizer, active,
+            admin_version, admin_synced_version, created_at, pipeline_updated_at, synced_at
+          ) values (
+            ${postId},
+            ${storyId},
+            ${sanitizeHeadline(po.headline).slice(0, 400)},
+            ${po.summary ? sanitizePosterText(po.summary).slice(0, 1500) : null},
+            ${po.caption ? sanitizePosterText(po.caption).slice(0, 2200) : null},
+            ${tx.json(hashtags)},
+            ${tx.json(keywords)},
+            ${po.category ? String(po.category).slice(0, 60) : 'Local'},
+            ${po.focus ? String(po.focus).slice(0, 40) : 'local'},
+            ${po.lang || 'gu'},
+            ${po.template || 'atm-v3'},
+            ${Number(po.score ?? 85)},
+            ${po.status || 'draft'},
+            ${po.keyword ? String(po.keyword).slice(0, 80) : 'કાલાવડ'},
+            ${po.location ? String(po.location).slice(0, 80) : 'કાલાવડ'},
+            ${po.frame_url ? String(po.frame_url).slice(0, 1000) : null},
+            ${po.reel_frame_url ? String(po.reel_frame_url).slice(0, 1000) : null},
+            ${tx.json(slides)},
+            1,
+            ${po.summarizer || 'atur-live'},
+            true,
+            0,
+            0,
+            ${nowIso},
+            ${nowIso},
+            ${nowIso}
+          )
+          returning id`;
+        if (!inserted.length) throw new Error(`post insert skipped for id ${postId}`);
+        return Number(inserted[0].id);
+      };
+
+      // Dedup by exact link if present. If the story survived but its post was
+      // skipped (cleared-id collision), attach a new post instead of returning null.
       if (st.link) {
         const [existing] = await tx`select id from public.stories where link = ${String(st.link)} limit 1`;
         if (existing) {
-          const [exPost] = await tx`select id from public.posts where story_id = ${existing.id} limit 1`;
-          return { story_id: Number(existing.id), post_id: exPost ? Number(exPost.id) : null, duplicate: true };
+          const storyId = Number(existing.id);
+          const [exPost] = await tx`select id from public.posts where story_id = ${storyId} limit 1`;
+          if (exPost) return { story_id: storyId, post_id: Number(exPost.id), duplicate: true };
+          const postId = await insertPost(storyId, await nextPostId());
+          return { story_id: storyId, post_id: postId, duplicate: true, repaired: true };
         }
       }
-      const [maxS] = await tx`select coalesce(max(id), 0)::bigint as m from public.stories`;
-      const [maxP] = await tx`select coalesce(max(id), 0)::bigint as m from public.posts`;
-      const storyId = Number(maxS.m) + 1;
-      const postId = Number(maxP.m) + 1;
+      const storyId = await nextStoryId();
+      const postId = await nextPostId();
 
-      await tx`
+      const storyInserted = await tx`
         insert into public.stories (
           id, title, excerpt, body, link, publisher, image_url, published_at,
           tag, place, kalavad, kscore, focus, category, via, public_url, synced_at, fetched_at
@@ -168,46 +230,12 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
           ${st.public_url ? String(st.public_url).slice(0, 1000) : null},
           ${nowIso},
           ${nowIso}
-        )`;
+        )
+        returning id`;
 
-      const slides = Array.isArray(po.slides) ? po.slides : [];
-      const hashtags = Array.isArray(po.hashtags) ? po.hashtags : ['#AtThisTimeKalavad', '#Kalavad', '#Jamnagar', '#GujaratNews'];
-      const keywords = Array.isArray(po.keywords) ? po.keywords : [];
+      if (!storyInserted.length) throw new Error(`story insert skipped for id ${storyId}`);
 
-      await tx`
-        insert into public.posts (
-          id, story_id, headline, summary, caption, hashtags, keywords,
-          category, focus, lang, template, score, status, keyword, location,
-          frame_url, reel_frame_url, slides, rev, summarizer, active,
-          admin_version, admin_synced_version, created_at, pipeline_updated_at, synced_at
-        ) values (
-          ${postId},
-          ${storyId},
-          ${sanitizeHeadline(po.headline).slice(0, 400)},
-          ${po.summary ? sanitizePosterText(po.summary).slice(0, 1500) : null},
-          ${po.caption ? sanitizePosterText(po.caption).slice(0, 2200) : null},
-          ${tx.json(hashtags)},
-          ${tx.json(keywords)},
-          ${po.category ? String(po.category).slice(0, 60) : 'Local'},
-          ${po.focus ? String(po.focus).slice(0, 40) : 'local'},
-          ${po.lang || 'gu'},
-          ${po.template || 'atm-v3'},
-          ${Number(po.score ?? 85)},
-          ${po.status || 'draft'},
-          ${po.keyword ? String(po.keyword).slice(0, 80) : 'કાલાવડ'},
-          ${po.location ? String(po.location).slice(0, 80) : 'કાલાવડ'},
-          ${po.frame_url ? String(po.frame_url).slice(0, 1000) : null},
-          ${po.reel_frame_url ? String(po.reel_frame_url).slice(0, 1000) : null},
-          ${tx.json(slides)},
-          1,
-          ${po.summarizer || 'atur-live'},
-          true,
-          0,
-          0,
-          ${nowIso},
-          ${nowIso},
-          ${nowIso}
-        )`;
+      await insertPost(storyId, postId);
 
       return { story_id: storyId, post_id: postId, duplicate: false };
     });
