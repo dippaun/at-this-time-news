@@ -299,6 +299,83 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
 
   // Record a successful Instagram publish. Only touches ig_media_id / ig_published_at, and only on an approved,
   // still-unpublished post (never rewrites copy, never re-marks an already published post).
+
+  // Fresh Kalavad drafts that no editor has touched, for automatic re-evaluation.
+  if (op === 'list_fresh_drafts') {
+    const rows = await sql`
+      select p.id, p.story_id, p.headline, p.summary, p.caption, p.status, p.frame_url, p.slides,
+             p.admin_version, p.admin_synced_version, p.edited_by, p.edited_at, p.validation, p.slide2,
+             p.location, p.keyword, p.summarizer,
+             s.title as story_title, s.excerpt as story_excerpt, s.body as story_body,
+             s.link as story_link, s.publisher as story_publisher, s.image_url as story_image_url,
+             s.published_at as story_published_at, s.place as story_place, s.kalavad as story_kalavad
+      from public.posts p
+      join public.stories s on s.id = p.story_id
+      where p.status = 'draft'
+        and p.id <> 7
+        and p.ig_media_id is null
+        and p.ig_published_at is null
+        and coalesce(p.active, true) = true
+        and p.edited_by is null
+        and p.edited_at is null
+        and coalesce(p.admin_version, 0) <= coalesce(p.admin_synced_version, 0)
+        and s.published_at >= now() - interval '24 hours'
+      order by p.id asc
+      limit 40`;
+    return json({ ok: true, posts: rows });
+  }
+
+  // Auto-approval / auto-rejection of an untouched draft. Never changes rejected, approved, or published rows,
+  // and never overrides an editor.
+  if (op === 'set_auto_status') {
+    const postId = Number(body.post_id);
+    const status = String(body.status || '');
+    if (!Number.isInteger(postId) || postId <= 0 || postId === 7) return json({ error: 'invalid post_id' }, 400);
+    if (!['approved', 'rejected'].includes(status)) return json({ error: 'invalid status' }, 400);
+    const rows = await sql`
+      update public.posts
+      set status = ${status},
+          approved_at = case when ${status} = 'approved' then coalesce(approved_at, now()) else approved_at end,
+          pipeline_updated_at = now()
+      where id = ${postId}
+        and status = 'draft'
+        and ig_media_id is null
+        and ig_published_at is null
+        and edited_by is null
+        and edited_at is null
+        and coalesce(admin_version, 0) <= coalesce(admin_synced_version, 0)
+      returning id, status`;
+    if (!rows.length) return json({ ok: false, error: 'post not an untouched draft', post_id: postId }, 409);
+    if (typeof body.body === 'string' || typeof body.summary === 'string' || typeof body.caption === 'string') {
+      await sql`
+        update public.posts
+        set summary = coalesce(${body.summary != null ? String(body.summary).slice(0, 1500) : null}, summary),
+            caption = coalesce(${body.caption != null ? String(body.caption).slice(0, 2200) : null}, caption)
+        where id = ${postId}`;
+    }
+    if (typeof body.body === 'string') {
+      await sql`update public.stories set body = ${String(body.body).slice(0, 8000)}, excerpt = ${String(body.body).slice(0, 500)} where id = (select story_id from public.posts where id = ${postId})`;
+    }
+    if (body.frame_url || Array.isArray(body.slides)) {
+      await sql`
+        update public.posts
+        set frame_url = coalesce(${body.frame_url ? String(body.frame_url).slice(0, 1000) : null}, frame_url),
+            slides = coalesce(${Array.isArray(body.slides) ? sql.json(body.slides) : null}, slides)
+        where id = ${postId}`;
+    }
+    return json({ ok: true, post_id: postId, status: rows[0].status });
+  }
+
+  if (op === 'ig_published_today') {
+    const [row] = await sql`
+      select count(*)::int as n
+      from public.posts
+      where id <> 7
+        and ig_published_at is not null
+        and (ig_published_at at time zone 'Asia/Kolkata')::date = (now() at time zone 'Asia/Kolkata')::date`;
+    return json({ ok: true, published_today: Number(row?.n || 0), limit: 7 });
+  }
+
   if (op === 'mark_ig_published') {
     const postId = Number(body.post_id);
     const mediaId = String(body.ig_media_id || '').trim().slice(0, 64);

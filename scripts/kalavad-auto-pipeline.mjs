@@ -393,6 +393,140 @@ async function markPostPublished({ postId, ig_media_id, ig_published_at }) {
   }
 }
 
+
+async function slideLooksComplete(url) {
+  if (!url || !/^https:\/\//i.test(String(url))) return { ok: false, bytes: 0 };
+  try {
+    const res = await fetch(String(url), { signal: AbortSignal.timeout(30000) });
+    if (!res.ok) return { ok: false, bytes: 0 };
+    const buf = Buffer.from(await res.arrayBuffer());
+    const jpeg = buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8;
+    const png = buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50;
+    return { ok: (jpeg || png) && buf.length >= 20000, bytes: buf.length };
+  } catch {
+    return { ok: false, bytes: 0 };
+  }
+}
+
+async function fetchPhotoBytes(url) {
+  if (!url || !/^https:\/\//i.test(String(url))) return null;
+  try {
+    const res = await fetch(String(url), { signal: AbortSignal.timeout(30000) });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > 1000 ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
+// Re-evaluate fresh drafts created by any ingestion path (discovery sync, scouts, or a failed insert).
+// Untouched drafts only. Editor rejections and manual edits are never changed.
+async function reevaluateFreshDrafts(summary) {
+  const out = [];
+  if (DRY_RUN) {
+    summary.draft_reeval = { skipped: 'dry_run' };
+    return;
+  }
+  let drafts = [];
+  try {
+    const r = await callAturBridge({ op: 'list_fresh_drafts' });
+    drafts = r.posts || [];
+  } catch (e) {
+    summary.draft_reeval = { error: String(e?.message || e).slice(0, 240) };
+    return;
+  }
+  for (const post of drafts) {
+    if (Number(post.id) === 7) continue;
+    const title = post.headline || post.story_title || '';
+    const body = sanitizePosterText(stripNewsBoilerplate(post.story_body || post.summary || ''), { collapse: false });
+    const summaryText = sanitizePosterText(stripNewsBoilerplate(post.summary || body.slice(0, 500)));
+    const caption = sanitizePosterText(stripNewsBoilerplate(post.caption || ''));
+    const decision = evaluateNewsCandidate({
+      title,
+      summary: summaryText,
+      body,
+      publisher: post.story_publisher,
+      link: post.story_link,
+      publishedAt: post.story_published_at,
+    });
+    let frameUrl = post.frame_url;
+    let slide2Url = Array.isArray(post.slides) ? post.slides[0] : null;
+    let s1 = await slideLooksComplete(frameUrl);
+    let s2 = await slideLooksComplete(slide2Url);
+    let rerendered = false;
+    if (decision.isNews === true && (!s1.ok || !s2.ok)) {
+      try {
+        const photoBytes = await fetchPhotoBytes(post.story_image_url) || await fetchPhotoBytes(frameUrl);
+        const posters = await renderAndUploadPosters({
+          slug: `auto-reeval-${post.id}-${Date.now()}`,
+          headline: title,
+          summary: summaryText,
+          body,
+          source: decision.sourceName || post.story_publisher,
+          location: decision.place || post.location || 'કાલાવડ',
+          publishedAt: post.story_published_at,
+          photoBytes,
+          postId: post.id,
+          uploadFn: USE_DIRECT_SUPABASE ? supaUploadStorage : null,
+        });
+        if (posters.frame_url && posters.slide2_url) {
+          frameUrl = posters.frame_url;
+          slide2Url = posters.slide2_url;
+          s1 = { ok: true, bytes: posters.bytes1 || 30000 };
+          s2 = { ok: true, bytes: posters.bytes2 || 30000 };
+          rerendered = true;
+        }
+      } catch (e) {
+        out.push({ id: post.id, action: 'render_failed', error: String(e?.message || e).slice(0, 180) });
+      }
+    }
+    const approval = decideAutoApproveStatus({
+      decision,
+      title,
+      summary: summaryText,
+      body,
+      caption,
+      publisher: post.story_publisher,
+      link: post.story_link,
+      publishedAt: post.story_published_at,
+      photoMode: 'ai-fallback',
+      frameUrl,
+      slide2Url,
+      slide1Bytes: s1.bytes || null,
+      slide2Bytes: s2.bytes || null,
+      renderFailed: !(s1.ok && s2.ok),
+      status: post.status,
+    });
+    const outside = decision.hardFailReason === 'outside_kalavad_taluka' || (approval.reasons || []).some((x) => String(x).includes('outside_kalavad') || String(x).includes('recheck_failed:outside_kalavad'));
+    let action = 'left_draft';
+    try {
+      if (outside) {
+        await callAturBridge({ op: 'set_auto_status', post_id: post.id, status: 'rejected', body, summary: summaryText, caption });
+        action = 'rejected';
+      } else if (approval.approved) {
+        await callAturBridge({
+          op: 'set_auto_status',
+          post_id: post.id,
+          status: 'approved',
+          body,
+          summary: summaryText,
+          caption,
+          frame_url: rerendered ? frameUrl : undefined,
+          slides: rerendered ? [slide2Url] : undefined,
+        });
+        action = 'approved';
+      }
+    } catch (e) {
+      action = 'update_failed';
+      out.push({ id: post.id, action, error: String(e?.message || e).slice(0, 180), reasons: approval.reasons });
+      continue;
+    }
+    out.push({ id: post.id, action, rerendered, reasons: approval.reasons, taluka: decision.hardFailReason || decision.place || '' });
+  }
+  summary.draft_reeval = out;
+}
+
 async function main() {
   const startedAt = Date.now();
   const summary = {
@@ -654,6 +788,8 @@ async function main() {
     });
   }
 
+  await reevaluateFreshDrafts(summary);
+
   // 5. Instagram Graph API Auto-Publisher (strictly DRY-RUN unless IG_AUTOPUBLISH_ENABLED === 'true' + credentials)
   if (!SKIP_IG && !DRY_RUN) {
     const igSource = USE_DIRECT_SUPABASE ? 'supabase-direct' : 'atur-bridge';
@@ -664,10 +800,25 @@ async function main() {
     } catch (e) {
       listError = String(e?.message || e).slice(0, 300);
     }
-    if (listError) {
+    let publishedToday = 0;
+    let dailyError = null;
+    try {
+      const d = await callAturBridge({ op: 'ig_published_today' });
+      publishedToday = Number(d.published_today || 0);
+    } catch (e) {
+      dailyError = String(e?.message || e).slice(0, 200);
+    }
+    const dailyLimit = 7;
+    const remainingToday = Math.max(0, dailyLimit - publishedToday);
+    if (dailyError) {
+      summary.ig_publish = { live: isAutoPublishEnabled(), dryRun: !isAutoPublishEnabled(), source: igSource, attempted: 0, published: 0, skipped: 0, error: 'daily_count_failed: ' + dailyError };
+    } else if (remainingToday <= 0) {
+      summary.ig_publish = { live: isAutoPublishEnabled(), dryRun: !isAutoPublishEnabled(), source: igSource, attempted: 0, published: 0, skipped: ready.length, published_today: publishedToday, daily_limit: dailyLimit, note: 'Daily Instagram limit of 7 posts reached for this IST day; auto-posting resumes on the next IST day.' };
+    } else if (listError) {
       summary.ig_publish = { live: isAutoPublishEnabled(), dryRun: !isAutoPublishEnabled(), source: igSource, attempted: 0, published: 0, skipped: 0, error: listError };
     } else if (ready.length > 0) {
-      summary.ig_publish = { source: igSource, ready_post_ids: ready.map((p) => p.id), ...(await publishBatch(ready, { onPublished: markPostPublished })) };
+      const batch = ready.slice(0, remainingToday);
+      summary.ig_publish = { source: igSource, published_today: publishedToday, daily_limit: dailyLimit, ready_post_ids: batch.map((p) => p.id), ...(await publishBatch(batch, { onPublished: markPostPublished, maxPerRun: Math.min(Number(process.env.IG_MAX_POSTS_PER_RUN || 3), remainingToday) })) };
     } else {
       summary.ig_publish = {
         live: isAutoPublishEnabled(), dryRun: !isAutoPublishEnabled(), source: igSource, attempted: 0, published: 0, skipped: 0,
