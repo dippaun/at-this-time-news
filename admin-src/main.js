@@ -216,7 +216,7 @@ function mountShell() {
         <div class="top-r">${radarHudHTML()}<div class="tc"><small>IST</small><span id="clock">${tick()}</span></div>
           ${scrapePillHTML(lang)}
           <button class="cmdk" id="cmdk" aria-label="command palette">${ic('search')}<span>${esc(t('cmdHint'))}</span><span class="kbd">Ctrl K</span></button>
-          ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Deep તાજા સમાચાર લાવો</span></button>` : ''}<a class="btn" href="${SITE}/kalavad/" target="_blank" rel="noopener">${ic('ext')} <span>${esc(t('openPortal'))}</span></a></div></header>
+          ${can.edit() ? `<button class="btn atur-top" id="atur-fetch" type="button">${ic('wand')} <span>Deep તાજા સમાચાર લાવો</span></button>` : ''}</div></header>
       <div id="deep-notice-host"></div>
       ${lv().barHTML()}
       <div class="ticker" id="ticker"><div class="onair">${eqHTML()} ON AIR</div><div class="tk"><div class="tk-run" id="tkrun"></div></div></div>
@@ -559,13 +559,14 @@ const VIEWS = {
   async dashboard(v, live) {
     const c = (q) => q.then((r) => r.count ?? 0);
     const head = () => sb.from('posts').select('id, stories!inner(kalavad)', { count: 'exact', head: true }).eq('active', true).eq('stories.kalavad', true);
-    const [draft, today, pub, rej, kst, reels, sync, rates, audit, latest, srcs] = await Promise.all([
+    const [draft, today, pub, rej, kst, reels, sync, rates, audit, igPending, igPosted, srcs] = await Promise.all([
       c(head().eq('status', 'draft')), c(head().eq('status', 'approved').gte('approved_at', istMidnight())), c(head().eq('status', 'published')), c(head().eq('status', 'rejected')),
       c(sb.from('stories').select('id', { count: 'exact', head: true }).eq('kalavad', true)), c(sb.from('reels').select('tag', { count: 'exact', head: true })),
       sb.from('sync_runs').select('*').order('at', { ascending: false }).limit(1).then((r) => r.data?.[0]),
       sb.from('mandi_rates').select('*').eq('yard', 'કાલાવડ').order('date', { ascending: false }).limit(40).then((r) => r.data || []),
       can.edit() ? sb.from('audit_log').select('*').order('at', { ascending: false }).limit(7).then((r) => r.data || []) : Promise.resolve([]),
-      fetchNewestPosts(() => sb.from('posts').select('*, story:stories!inner(*)').eq('active', true).eq('story.kalavad', true).eq('status', 'draft'), 60, 4).then((r) => r.data || []),
+      sb.from('posts').select('*, story:stories!inner(*)').eq('active', true).eq('story.kalavad', true).in('status', ['approved', 'draft']).is('ig_media_id', null).is('ig_published_at', null).neq('id', 7).order('id', { ascending: true }).limit(80).then((r) => r.data || []),
+      sb.from('posts').select('*, story:stories!inner(*)').eq('story.kalavad', true).or('ig_media_id.not.is.null,ig_published_at.not.is.null').order('ig_published_at', { ascending: false }).limit(12).then((r) => r.data || []),
       sb.from('sources').select('enabled,last_status,last_fetched_at').then((r) => r.data || []),
     ]);
     if (!live()) return;
@@ -573,6 +574,59 @@ const VIEWS = {
     const sm = mins(sync?.at); const fresh = sm !== null && sm <= 25;
     const rd = rates[0]?.date; const rr = rates.filter((r) => r.date === rd).slice(0, 6);
     const kpi = (cls, label, n, color, sub, href) => `<a class="kpi ${cls}" style="--kc:${color}" href="${href}"><span class="lbl"><i></i>${esc(label)}</span><b data-count="${n}">0</b><span class="sub">${sub}</span></a>`;
+
+    // Real Instagram auto-publisher ordering & hold conditions (mirrors scripts/ig-autopublish.mjs & lib/ig-autopublish.mjs)
+    const nowMs = Date.now(), sinceMs = nowMs - 24 * 3600 * 1000, untilMs = nowMs + 5 * 60 * 1000;
+    const igReady = [], igWaiting = [], igHeld = [];
+    for (const p of igPending) {
+      if (p.status === 'draft') { igWaiting.push(p); continue; }
+      const pubMs = p.story?.published_at ? Date.parse(p.story.published_at) : NaN;
+      const in24h = Number.isFinite(pubMs) && pubMs >= sinceMs && pubMs <= untilMs;
+      const s1 = String(p.frame_url || '').trim();
+      const s2 = Array.isArray(p.slides) ? String(p.slides[0] || '').trim() : '';
+      const cap = String(p.caption || p.headline || '').trim();
+      const payloadOk = /^https:\/\//i.test(s1) && /^https:\/\//i.test(s2) && Boolean(cap);
+      if (in24h && payloadOk) igReady.push(p);
+      else igHeld.push({ p, reason: !in24h ? (lang === 'gu' ? '24h+ જૂની' : '>24h window') : (lang === 'gu' ? 'સ્લાઇડ/કૅપ્શન અધૂરું' : 'Missing slide/caption') });
+    }
+    igWaiting.sort((a, b) => (Date.parse(b.story?.published_at || b.created_at || 0) || 0) - (Date.parse(a.story?.published_at || a.created_at || 0) || 0) || (b.id - a.id));
+
+    const thumbHtml = (p) => {
+      if (isDyn(p)) { POSTS.set(p.id, p); return `<img class="igq-thumb" src="${DYN_BLANK}" data-dyn="1" data-post="${p.id}" alt="">`; }
+      const f = frameList(p)[0] || p.story?.image_url || '';
+      return f ? `<img class="igq-thumb" src="${esc(f)}" alt="" loading="lazy">` : `<span class="igq-thumb igq-thumb-empty">IG</span>`;
+    };
+    const igRow = (p, rankText, badgeCls, badgeText, metaRight = '') => `
+      <div class="igq-item" data-id="${p.id}" role="button" tabindex="0">
+        <span class="igq-rank ${badgeCls}">${esc(rankText)}</span>
+        ${thumbHtml(p)}
+        <div class="igq-body">
+          <div class="igq-hl gu">${esc(p.headline || p.story?.title || ('#' + p.id))}</div>
+          <div class="igq-meta">
+            <span class="igq-badge ${badgeCls}">${esc(badgeText)}</span>
+            ${p.location ? `<span class="igq-loc">${esc(p.location)}</span>` : ''}
+            <span class="igq-time">${esc(fmt(p.ig_published_at || p.story?.published_at || p.created_at))}</span>
+          </div>
+        </div>
+        ${metaRight}
+      </div>`;
+
+    const readyRows = igReady.slice(0, 8).map((p, i) => igRow(
+      p, '#' + (i + 1), i === 0 ? 'next' : 'queued',
+      i === 0 ? (lang === 'gu' ? 'આગળનું (Next)' : 'Next') : (lang === 'gu' ? 'કતારમાં' : 'Queued')
+    )).join('');
+    const waitRows = igWaiting.slice(0, 6).map((p) => igRow(
+      p, '•', 'wait', lang === 'gu' ? 'મંજૂરીની રાહમાં' : 'Waiting for approval'
+    )).join('');
+    const heldRows = igHeld.slice(0, 4).map(({ p, reason }) => igRow(
+      p, '!', 'held', (lang === 'gu' ? 'રોકાયેલ · ' : 'Held · ') + reason
+    )).join('');
+    const postedRows = igPosted.slice(0, 6).map((p) => {
+      const igHref = p.ig_permalink || 'https://www.instagram.com/atthistime_kalavad/';
+      const linkBtn = `<a class="igq-ext" href="${esc(igHref)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('ext')} <span>Instagram</span></a>`;
+      return igRow(p, '✓', 'posted', lang === 'gu' ? 'પોસ્ટ થયેલ' : 'Posted', linkBtn);
+    }).join('');
+
     v.innerHTML = `
       <div class="kpis">
         ${kpi('', t('draftsWaiting'), draft, 'var(--amber)', `${ic('drafts')} ${esc(t('kalavadOnly'))}`, '#/drafts')}
@@ -583,15 +637,41 @@ const VIEWS = {
           <span class="sub"><i class="dot-live ${fresh ? 'g' : 'a'}"></i><span id="k-sync-t">${sync ? esc(fmt(sync.at)) : ''}</span></span></a>
       </div>
       <div class="mini-stats"><div class="ms"><span class="lbl">${esc(t('published2'))}</span><b>${pub}</b></div><div class="ms"><span class="lbl">${esc(t('rejected2'))}</span><b>${rej}</b></div><div class="ms"><span class="lbl">${esc(t('stories'))}</span><b>${kst}</b></div><a class="ms" href="#/watcher"><span class="lbl">${esc(t('srcOk'))}</span><b>${ok}<small class="muted" style="font-size:16px">/${en}</small></b></a></div>
+
+      <div class="panel brk igq-panel">
+        <div class="ph igq-ph">
+          <div>
+            <h3><small>01</small>${esc(lang === 'gu' ? 'Instagram કતાર · હવે પછી' : 'Instagram Queue · On Deck')}</h3>
+            <div class="igq-pills">
+              <span class="igq-pill next">${igReady.length} ${esc(lang === 'gu' ? 'તૈયાર' : 'Ready')}</span>
+              <span class="igq-pill wait">${igWaiting.length} ${esc(lang === 'gu' ? 'રાહમાં' : 'Waiting')}</span>
+              ${igHeld.length ? `<span class="igq-pill held">${igHeld.length} ${esc(lang === 'gu' ? 'રોકાયેલ' : 'Held')}</span>` : ''}
+              <span class="igq-pill posted">${igPosted.length} ${esc(lang === 'gu' ? 'પોસ્ટ થયેલ' : 'Posted')}</span>
+            </div>
+          </div>
+          <a href="#/drafts" class="link">${esc(t('open'))} →</a>
+        </div>
+        <div class="igq-cols">
+          <div class="igq-col">
+            <div class="igq-sub">${esc(lang === 'gu' ? 'આગળ Instagram પર જનાર (ક્રમ પ્રમાણે)' : 'Going to Instagram Next (Publish Order)')}</div>
+            <div class="igq-list">${readyRows || `<div class="igq-empty">${esc(lang === 'gu' ? 'હાલમાં 24h મંજૂર કતારમાં કોઈ પોસ્ટ નથી — નીચેથી ડ્રાફ્ટ મંજૂર કરો' : 'No approved posts in the 24h publish queue — approve drafts below')}</div>`}</div>
+            ${waitRows ? `<div class="igq-sub" style="margin-top:14px">${esc(lang === 'gu' ? 'મંજૂરીની રાહમાં (ડ્રાફ્ટ)' : 'Waiting for Approval (Drafts)')}</div><div class="igq-list">${waitRows}</div>` : ''}
+            ${heldRows ? `<div class="igq-sub" style="margin-top:14px">${esc(lang === 'gu' ? 'રોકાયેલ / હોલ્ડ' : 'Stopped / Held')}</div><div class="igq-list">${heldRows}</div>` : ''}
+          </div>
+          <div class="igq-col igq-col-posted">
+            <div class="igq-sub">${esc(lang === 'gu' ? 'Instagram પર પોસ્ટ થયેલ' : 'Already Posted on Instagram')}</div>
+            <div class="igq-list">${postedRows || `<div class="igq-empty">${esc(lang === 'gu' ? 'હજુ કોઈ Instagram પોસ્ટ રેકોર્ડ નથી' : 'No Instagram posts recorded yet')}</div>`}</div>
+          </div>
+        </div>
+      </div>
+
       <div class="grid2"><div class="stack">
-        <div class="panel brk"><div class="ph"><h3><small>01</small>${esc(t('onDeck'))}</h3><a href="#/drafts" class="link">${esc(t('open'))} →</a></div>
-          <div class="deck-mini">${latest.map(miniPost).join('') || `<div class="empty" style="grid-column:1/-1">${esc(t('noData'))}</div>`}</div></div>
         ${can.edit() ? `<div class="panel"><div class="ph"><h3><small>02</small>${esc(t('recent'))}</h3><a href="#/activity" class="link">${esc(t('open'))} →</a></div>${auditList(audit)}</div>` : ''}
       </div><div class="stack">
         <div class="panel"><div class="ph"><h3><small>03</small>${esc(t('latestRates'))} · કાલાવડ</h3><a href="#/mandi" class="link">${esc(t('open'))} →</a></div>
           ${rr.length ? rr.map((r) => { const hi = Number(r.max_price), lo = Number(r.min_price); const w = Math.max(6, (lo / hi) * 100); return `<div class="mr"><div><div class="nm">${esc(r.commodity)}</div><div class="rng" title="${esc(t('spread'))}"><i style="left:${(w).toFixed(0)}%;right:0"></i></div></div><div></div><div class="pr">₹${hi.toLocaleString('en-IN')}<small>₹${lo.toLocaleString('en-IN')} min</small></div></div>`; }).join('') + `<p class="muted small" style="margin:12px 0 0">${esc(rd)} · ${esc(rr[0]?.unit || '')}</p>` : `<div class="empty">${esc(t('noData'))}</div>`}</div>
       </div></div>`;
-    $$('.dm', v).forEach((el) => el.addEventListener('click', () => openPost(Number(el.dataset.id))));
+    $$('.dm, .igq-item', v).forEach((el) => el.addEventListener('click', () => openPost(Number(el.dataset.id))));
     const upd = () => { const el = $('#k-sync'); if (!el || !el.dataset.at) return; const m = mins(el.dataset.at); el.innerHTML = `${m >= 120 ? Math.round(m / 60) : m}<small>${m >= 120 ? 'h' : 'm'}</small>`; };
     S.timers.push(setInterval(upd, 20000));
   },
@@ -1064,7 +1144,7 @@ async function openPost(id) {
       ${postVideoHtml(p)}
       ${ed && !/^mandi/.test(p.template || '') ? mediaPanel(p) : ''}
       ${promo().panel(p)}
-      <div class="row center">${p.reel_frame_url ? `<a class="btn sm" href="${esc(p.reel_frame_url)}" target="_blank" rel="noopener">${ic('reels')} 9:16</a>` : ''}${p.story?.public_url ? `<a class="btn sm" href="${esc(p.story.public_url)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('publicPage'))}</a>` : ''}${p.story?.link ? `<a class="btn sm" href="${esc(p.story.link)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('source'))}</a>` : ''}</div></div>
+      <div class="row center">${p.reel_frame_url ? `<a class="btn sm" href="${esc(p.reel_frame_url)}" target="_blank" rel="noopener">${ic('reels')} 9:16</a>` : ''}${p.story?.link ? `<a class="btn sm" href="${esc(p.story.link)}" target="_blank" rel="noopener">${ic('ext')} ${esc(t('source'))}</a>` : ''}</div></div>
     <form class="sheet-r" id="pf">
       <div class="row">${statusChip(p.status)}<span class="chip mono">#${p.id} · rev ${esc(p.rev)}</span>${p.keyword ? `<span class="chip">${esc(p.keyword)}</span>` : ''}<span class="chip ${pending ? 'st-draft' : 'st-approved'}">${esc(pending ? t('pendingSync') : t('synced'))}</span></div>
       ${val().note(p)}${val().box(p, 'in-sheet', ed)}
@@ -1474,7 +1554,7 @@ async function openPalette() {
   root.innerHTML = `<div class="pal" id="palbg"><div class="pal-box"><div class="pal-in">${ic('search')}<input id="pq" placeholder="${esc(t('cmdPlace'))}" autocomplete="off" spellcheck="false"><span class="kbd">Esc</span></div><div class="pal-list" id="pl"></div><div class="pal-f"><span><span class="kbd">↑↓</span> ${esc(lang === 'gu' ? 'પસંદ' : 'move')}</span><span><span class="kbd">⏎</span> ${esc(t('open'))}</span><span><span class="kbd">Esc</span></span></div></div></div>`;
   const nav = NAV.filter(allowed).map((n) => ({ g: 'cmdNav', label: t(n.k), kw: n.k, ic: n.k, run: () => { location.hash = `#/${n.k}`; } }));
   const acts = [{ g: 'cmdAct', label: t('toggleLang'), ic: 'swap', run: () => { lang = lang === 'gu' ? 'en' : 'gu'; localStorage.setItem('att-lang', lang); document.documentElement.lang = lang; S.cache = {}; mountShell(); } },
-    { g: 'cmdAct', label: t('openPortal'), ic: 'ext', run: () => window.open(`${SITE}/kalavad/`, '_blank', 'noopener') }, { g: 'cmdAct', label: t('refresh'), ic: 'refresh', run: () => { loadTicker(); renderView(); } },
+    { g: 'cmdAct', label: t('refresh'), ic: 'refresh', run: () => { loadTicker(); renderView(); } },
     { g: 'cmdAct', label: t('signOut'), ic: 'logout', run: async () => { await sb.auth.signOut(); } }];
   let drafts = S.cache.pd || []; let sel = 0, shown = [];
   const draw = () => { const q = $('#pq').value.trim().toLowerCase(); const base = [...nav, ...acts].filter((i) => !q || i.label.toLowerCase().includes(q) || (i.kw || '').includes(q));

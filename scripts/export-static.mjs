@@ -32,7 +32,6 @@ const enqueue = (p) => { if (!pages.has(p) && pages.size < MAX_PAGES) { pages.ad
 ['/', '/section/agri/', '/section/industry/', '/section/rajkot/', '/section/general/'].forEach(enqueue);
 // Watched keywords (config/keywords.json + WATCH_KEYWORDS_EXTRA) each get a /tag/<key>/ page
 const slug = (x) => x.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'kw';
-enqueue('/kalavad/');
 try { for (const k of JSON.parse(fs.readFileSync('config/keywords.json', 'utf8')).keywords || []) enqueue(`/tag/${k.key}/`); } catch {}
 try { for (const w of JSON.parse(fs.readFileSync(path.join(DATA, 'remote-config.json'), 'utf8')).watch || []) enqueue(`/tag/${encodeURIComponent(slug(w.en))}/`); } catch {}
 for (const raw of (process.env.WATCH_KEYWORDS_EXTRA || '').split(',').map((x) => x.trim()).filter(Boolean)) enqueue(`/tag/${encodeURIComponent(slug(raw))}/`);
@@ -45,7 +44,7 @@ for (const u of (process.env.APP_POOL || APP).split(',').map((x) => x.trim()).fi
 }
 if (!CRAWL_POOL.length) CRAWL_POOL.push(APP);
 const CRAWL_WORKERS = Math.max(1, Number(process.env.EXPORT_CRAWL_WORKERS || CRAWL_POOL.length));
-const CRITICAL = new Set(['/', '/kalavad/']);
+const CRITICAL = new Set(['/']);
 let crawlRr = 0, n404 = 0, nFail = 0, crawled = 0;
 const crawlStarted = Date.now();
 function collectLinks(html) {
@@ -54,7 +53,7 @@ function collectLinks(html) {
     if (u.startsWith('/_next/') || u.startsWith('/api/')) continue;
     if (/^\/(media|frames)\/|^\/epaper\.jpg$/.test(u)) { assets.add(u); continue; }
     if (/\.[a-z0-9]{2,5}$/i.test(u)) continue; // other files (copied from public/)
-    if (/^\/(story\/\d+|kalavad(\/story\/\d+)?|section\/[a-z]+|city\/[a-z]+|tag\/[^/]+)?\/?$/.test(u)) enqueue(u.endsWith('/') ? u : u + '/');
+    if (/^\/(story\/\d+|section\/[a-z]+|city\/[a-z]+|tag\/[^/]+)?\/?$/.test(u)) enqueue(u.endsWith('/') ? u : u + '/');
   }
 }
 async function crawlOne(p) {
@@ -97,8 +96,8 @@ await new Promise((resolve, reject) => {
   pump();
 });
 if (nFail) console.warn(`crawl skipped ${nFail} non-critical pages after retries`);
-if (!fs.existsSync(path.join(OUT, 'index.html')) || !fs.existsSync(path.join(OUT, 'kalavad', 'index.html'))) {
-  console.error('critical pages missing from export: / and /kalavad/ are required');
+if (!fs.existsSync(path.join(OUT, 'index.html'))) {
+  console.error('critical page missing from export: / is required');
   process.exit(1);
 }
 console.log(`pages: ${pages.size} (${n404} failed, ${nFail} skipped)`);
@@ -194,6 +193,8 @@ const nf = await get(`${BASE}/__not_found__/`);
 write('404.html', await nf.text());
 fs.cpSync('.next/static', path.join(OUT, '_next/static'), { recursive: true });
 for (const f of fs.readdirSync('public')) if (f !== 'fonts') fs.cpSync(path.join('public', f), path.join(OUT, f), { recursive: true });
+// Public /kalavad/ portal removed: redirect /kalavad/ cleanly to /kalavad/admin/ while keeping public/kalavad/admin/ intact.
+write('kalavad/index.html', `<!doctype html><html lang="gu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0; url=${BASE}/kalavad/admin/"><link rel="canonical" href="${BASE}/kalavad/admin/"><title>AT THIS TIME KALAVAD · Admin</title><script>location.replace('${BASE}/kalavad/admin/' + location.hash);</script></head><body style="background:#06070b;color:#e2e8f0;font-family:system-ui;display:grid;place-items:center;min-height:100vh;margin:0"><a href="${BASE}/kalavad/admin/" style="color:#7dd3fc">Redirecting to Kalavad Admin…</a></body></html>`);
 write('.nojekyll', '');
 const stories = [...pages].filter((p) => p.startsWith('/story/')).length;
 // stateAt = changed.at of the pipeline state this build was made from; deferred = frames still to render. The workflow's export job reads both from the LIVE build.json to decide whether a new deploy is needed.
