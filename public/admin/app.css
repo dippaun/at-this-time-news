@@ -1017,3 +1017,32 @@ input:focus, textarea:focus, select:focus, .search:focus {
     transition: none !important;
   }
 }
+
+/* Compact official AT THIS TIME MEDIA logo in signed-in mobile header */
+.k-mob-brand { display: none; }
+@media (max-width: 959px) {
+  .top .ttl { min-width: 0; }
+  .top .crumb {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .k-mob-brand {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    padding: 2px 5px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  }
+  .k-mob-brand img {
+    display: block;
+    height: 15px;
+    width: auto;
+    object-fit: contain;
+  }
+  .k-crumb-txt { display: none; }
+}

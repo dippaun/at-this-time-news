@@ -212,7 +212,7 @@ function mountShell() {
         <div class="me"><div class="avatar">${esc((S.me.display_name || S.me.email)[0].toUpperCase())}</div><div><b>${esc(S.me.display_name || S.me.email)}</b><small>${esc(S.me.email)}</small></div><span class="role r-${esc(S.me.role)}">${esc(S.me.role)}</span></div>
         <button class="btn" id="out">${ic('logout')} ${esc(t('signOut'))}</button></div></aside>
     <main><header class="top"><button class="iconbtn" id="burger" aria-label="menu">${ic('menu')}</button>
-        <div class="ttl"><div class="crumb">KALAVAD · કાલાવડ</div><h1 id="title"></h1></div>
+        <div class="ttl"><div class="crumb"><span class="k-mob-brand"><img src="/at-this-time-news/brand/atm-logo.png" alt="AT THIS TIME MEDIA"></span><span class="k-crumb-txt">KALAVAD · કાલાવડ</span></div><h1 id="title"></h1></div>
         <div class="top-r">${radarHudHTML()}<div class="tc"><small>IST</small><span id="clock">${tick()}</span></div>
           ${scrapePillHTML(lang)}
           <button class="cmdk" id="cmdk" aria-label="command palette">${ic('search')}<span>${esc(t('cmdHint'))}</span><span class="kbd">Ctrl K</span></button>

@@ -224,7 +224,7 @@ ${r?"\u0AA6\u0AB0 5 \u0AAE\u0ABF\u0AA8\u0ABF\u0A9F\u0AC7 \xB7 IST":"Every 5 min 
         <div class="me"><div class="avatar">${m((T.me.display_name||T.me.email)[0].toUpperCase())}</div><div><b>${m(T.me.display_name||T.me.email)}</b><small>${m(T.me.email)}</small></div><span class="role r-${m(T.me.role)}">${m(T.me.role)}</span></div>
         <button class="btn" id="out">${ie("logout")} ${m(v("signOut"))}</button></div></aside>
     <main><header class="top"><button class="iconbtn" id="burger" aria-label="menu">${ie("menu")}</button>
-        <div class="ttl"><div class="crumb">KALAVAD \xB7 \u0A95\u0ABE\u0AB2\u0ABE\u0AB5\u0AA1</div><h1 id="title"></h1></div>
+        <div class="ttl"><div class="crumb"><span class="k-mob-brand"><img src="/at-this-time-news/brand/atm-logo.png" alt="AT THIS TIME MEDIA"></span><span class="k-crumb-txt">KALAVAD \xB7 \u0A95\u0ABE\u0AB2\u0ABE\u0AB5\u0AA1</span></div><h1 id="title"></h1></div>
         <div class="top-r">${xo()}<div class="tc"><small>IST</small><span id="clock">${Do()}</span></div>
           ${To(ce)}
           <button class="cmdk" id="cmdk" aria-label="command palette">${ie("search")}<span>${m(v("cmdHint"))}</span><span class="kbd">Ctrl K</span></button>

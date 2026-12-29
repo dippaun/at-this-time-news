@@ -25,6 +25,10 @@ on:
         description: 'Light 5-minute pass (set by the keep-alive chain); blank = full sweep'
         required: false
         default: ''
+      skip_discover:
+        description: 'Skip news discovery and deploy current UI/code immediately (1 = skip discover)'
+        required: false
+        default: ''
   push:
     branches: [main]
     paths: ['app/**', 'components/**', 'lib/**', 'config/**', 'public/**', 'scripts/export-static.mjs', '.github/workflows/pages.yml']
@@ -36,6 +40,7 @@ permissions:
 # No workflow-level concurrency: discover and export each have their own queue (job-level groups below), so a long export never blocks discovery.
 jobs:
   discover:
+    if: ${{ github.event.inputs.skip_discover != '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency: { group: pages-discover, cancel-in-progress: false }   # never two discovery runs at once (the state on the data branch has one writer)
@@ -184,7 +189,7 @@ jobs:
 
   export:
     needs: discover
-    if: ${{ always() && (needs.discover.result == 'success' || needs.discover.result == 'failure') }}
+    if: ${{ always() && (needs.discover.result == 'success' || needs.discover.result == 'failure' || needs.discover.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency: { group: pages-export, cancel-in-progress: false }   # one export/deploy at a time; a newer waiting export replaces an older waiting one (it reads the latest state anyway)
