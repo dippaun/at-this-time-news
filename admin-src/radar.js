@@ -60,7 +60,7 @@ export function radarModule({ sb, $, $$, esc, toast, ic, can, L }) {
     ]);
     const villages = [...new Set((vills || []).map((r) => r.village))].sort();
     const c = run?.calls || {};
-    v.innerHTML = '<div class="panel radar-head"><div class="ph"><h3><small>GL</small>' + esc(x.title) + '</h3>' +
+    v.innerHTML = '<div class="panel radar-head"><div class="ph"><h3>' + esc(x.title) + '</h3>' +
       '<span class="muted">' + esc(x.lastRun) + ': <b>' + esc(hm(run?.started_at)) + '</b>' + (run ? ' · ' + esc(x.calls) + ': <b>' + (Number(c.nearby || 0) + Number(c.details || 0)) + '</b>' + (run.google_enabled ? '' : ' (Google off)') : '') + '</span></div>' +
       '<p class="muted">' + esc(x.sub) + '. ' + esc(x.noPublish) + '</p></div>' +
       '<div class="toolbar radar-f">' +

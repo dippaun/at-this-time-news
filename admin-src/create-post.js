@@ -147,7 +147,7 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
   function editorHtml() {
     return `<div class="cp-grid">
       <div class="stack">
-        <div class="panel"><div class="ph"><h3><small>02</small>${esc(t('title'))}</h3></div>
+        <div class="panel"><div class="ph"><h3>${esc(t('title'))}</h3></div>
           <p class="muted">${esc(t('asIs'))}</p>
           <div class="cp-slots" id="cp-slots"></div>
           <label><span class="lt">${esc(t('headline'))}</span><textarea id="cp-hl" rows="2" class="gu big">${esc(st.headline)}</textarea></label>
@@ -156,7 +156,7 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
           <label><span class="lt">${esc(t('caption'))}</span><textarea id="cp-cap" rows="6" class="gu">${esc(st.caption)}</textarea></label>
           <label><span class="lt">${esc(t('hashtags'))}</span><input id="cp-tags" value="${esc(st.hashtags)}" placeholder="#કાલાવડ #AtThisTime"></label>
         </div>
-        <div class="panel promo-box"><div class="ph"><h3><small>03</small>${esc(t('promo'))}</h3></div><div id="cp-promo">${promoHtml()}</div></div>
+        <div class="panel promo-box"><div class="ph"><h3>${esc(t('promo'))}</h3></div><div id="cp-promo">${promoHtml()}</div></div>
         <div class="actions cp-actions">
           <button type="button" class="btn" id="cp-draft">${esc(t('draft'))}</button>
           <button type="button" class="btn primary" id="cp-pub">${esc(t('publish'))}</button>
@@ -166,7 +166,7 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
         </div>
         <p class="muted small" id="cp-msg"></p>
       </div>
-      <div class="panel cp-preview"><div class="ph"><h3><small>04</small>${esc(t('preview'))}</h3></div>
+      <div class="panel cp-preview"><div class="ph"><h3>${esc(t('preview'))}</h3></div>
         <div class="slides-legend">${esc(t('slide1'))} · ${esc(t('slide2'))}</div>
         <div class="cp-slides"><figure><img id="cp-s1" alt="slide 1"><figcaption>${esc(t('slide1'))}</figcaption></figure>
           <figure><img id="cp-s2" alt="slide 2"><figcaption>${esc(t('slide2'))}</figcaption></figure></div>
@@ -176,7 +176,7 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
 
   function pickerHtml() {
     const card = (n, title, hint) => `<button type="button" class="cp-pick" data-n="${n}"><b>${esc(title)}</b><small>${esc(hint)}</small><span class="cp-pick-n">${n}</span></button>`;
-    return `<div class="panel brk"><div class="ph"><h3><small>01</small>${esc(t('pick'))}</h3></div>
+    return `<div class="panel brk"><div class="ph"><h3>${esc(t('pick'))}</h3></div>
       <p class="muted">${esc(t('lead'))}</p>
       <div class="cp-picks">${card(1, t('one'), t('oneH'))}${card(2, t('two'), t('twoH'))}${card(3, t('three'), t('threeH'))}</div></div>`;
   }

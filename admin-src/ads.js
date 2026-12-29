@@ -275,9 +275,9 @@ export function adsModule(ctx) {
         + (s !== 'complete' ? '<button class="btn" data-toggle="' + c.id + '">' + esc(c.status === 'paused' ? t('resume') : t('pause')) + '</button>' : '') + (s === 'active' && !c.is_default ? '<button class="btn" data-default="' + c.id + '">' + esc(t('makeDefault')) + '</button>' : '') + (c.is_builtin ? '' : '<button class="btn danger" id="ad-del">' + ic('x') + ' ' + esc(t('del')) + '</button>') + '</div>'
         : '<p class="muted small">' + ic('lock') + ' ' + esc(t('viewOnly')) + '</p>')
       + '<p class="muted small">' + esc(t('futureOnly')) + '</p></div></section>'
-      + '<div class="grid2 adrec"><section class="panel"><div class="ph"><h3><small>01</small>' + esc(t('placements')) + ' <em class="mono muted">' + (pl || []).length + '</em></h3></div>'
+      + '<div class="grid2 adrec"><section class="panel"><div class="ph"><h3>' + esc(t('placements')) + ' <em class="mono muted">' + (pl || []).length + '</em></h3></div>'
       + ((pl || []).length ? '<div class="tblwrap"><table class="tbl adtbl"><thead><tr><th></th><th></th><th>' + esc(t('item')) + '</th><th>' + esc(t('status')) + '</th><th>' + esc(t('creative')) + '</th><th>' + esc(t('when')) + '</th></tr></thead><tbody>' + pl.map(row).join('') + '</tbody></table></div>' : '<div class="empty">' + esc(t('noPlacements')) + '</div>')
-      + '</section><section class="panel"><div class="ph"><h3><small>02</small>' + esc(L() === 'gu' ? 'આ રીતે દેખાશે' : 'How it looks') + '</h3></div>' + previewHtml(c.band_post_url, c.band_reel_url, slides?.s1 || '', slides?.s2 || '', pvReel) + '</section></div></div>';
+      + '</section><section class="panel"><div class="ph"><h3>' + esc(L() === 'gu' ? 'આ રીતે દેખાશે' : 'How it looks') + '</h3></div>' + previewHtml(c.band_post_url, c.band_reel_url, slides?.s1 || '', slides?.s2 || '', pvReel) + '</section></div></div>';
     // thumbnails: current frame -> remembered copy -> story photo (posts) / stored reel poster (reels)
     (pl || []).forEach(async (p) => {
       const box = $('[data-thumb="' + p.id + '"]', v); if (!box) return;
@@ -308,7 +308,7 @@ export function adsModule(ctx) {
     const m = $('#modal'); document.body.classList.add('noscroll');
     const v0 = (k, d = '') => esc(c?.[k] ?? d);
     m.innerHTML = '<div class="ov" data-close></div><div class="sheet adsheet" role="dialog" aria-modal="true"><button class="x" data-close aria-label="close">' + ic('x') + '</button>'
-      + '<form class="sheet-l form adform" id="adf" novalidate><div class="ph"><h3><small>' + (c ? '#' + c.id : 'NEW') + '</small>' + esc(c ? t('editAd') : t('newAd')) + '</h3></div>'
+      + '<form class="sheet-l form adform" id="adf" novalidate><div class="ph"><h3>' + esc(c ? t('editAd') : t('newAd')) + (c ? ' <span class="adform-id">#' + esc(c.id) + '</span>' : '') + '</h3></div>'
       + '<label><span class="lt">' + esc(t('advertiser')) + ' *</span><input name="advertiser" required maxlength="120" value="' + v0('advertiser') + '" placeholder="' + (L() === 'gu' ? 'દા.ત. શ્રી ગણેશ ટ્રેક્ટર્સ' : 'e.g. Shree Ganesh Tractors') + '"></label>'
       + '<label><span class="lt">' + esc(t('line')) + '</span><input name="line" maxlength="160" value="' + v0('line') + '" placeholder="' + (L() === 'gu' ? 'દા.ત. 📞 98250 00000 · કાલાવડ' : 'e.g. 98250 00000 · Kalavad') + '"></label>'
       + '<p class="ad-spec"><b>' + esc(t('spec')) + ' · 1080 × 270 px · 4:1</b>' + esc(t('specTxt')) + '</p>'

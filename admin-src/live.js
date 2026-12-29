@@ -102,7 +102,7 @@ export function liveModule({ sb, $, $$, esc, ic, L, onRefetch, timers }) {
     const avg = gaps.length ? Math.round((gaps.reduce((a, b) => a + b, 0) / gaps.length) * 10) / 10 : null;
     const rows = R.map((r, i) => '<tr><td>' + esc(hms(r.started_at)) + '</td><td><span class="chip ' + (r.status === 'ok' ? 'st-approved' : 'st-rejected') + '">' + esc(r.status) + '</span></td><td>' + esc(r.fetched) + '</td><td>' + esc(r.new_stories) + '</td><td>' + esc(r.new_kalavad) + '</td><td>' + esc(r.new_posts) + '</td><td>' + (gaps[i] != null ? Math.round(gaps[i]) + ' ' + esc(x.min) : '') + '</td><td>' + (r.gh_run ? '<a class="link" target="_blank" rel="noopener" href="https://github.com/dippaun/at-this-time-news/actions/runs/' + esc(r.gh_run) + '">#' + esc(r.gh_run) + '</a>' : '') + '</td></tr>').join('');
     const el = document.createElement('div'); el.id = 'disc'; el.className = 'panel brk';
-    el.innerHTML = '<div class="ph"><h3><small>00</small>' + esc(x.runs) + '</h3><span class="muted small">' + (avg !== null ? esc(x.cad) + ': ' + avg + ' ' + esc(x.min) : '') + '</span></div>' +
+    el.innerHTML = '<div class="ph"><h3>' + esc(x.runs) + '</h3><span class="muted small">' + (avg !== null ? esc(x.cad) + ': ' + avg + ' ' + esc(x.min) : '') + '</span></div>' +
       (R.length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>' + esc(x.time) + '</th><th>' + esc(x.status) + '</th><th>' + esc(x.fetched) + '</th><th>' + esc(x.newS) + '</th><th>' + esc(x.newK) + '</th><th>' + esc(x.posts) + '</th><th>' + esc(x.gap) + '</th><th>GitHub</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">' + esc(x.noRuns) + '</div>');
     v.prepend(el);
   }

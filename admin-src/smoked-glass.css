@@ -156,10 +156,6 @@ body .app .side:after, body .ms:after, body .rcard:after {
   filter: none !important;
   width: auto; height: auto;
 }
-body .panel.brk:before, body .panel.brk:after {
-  inset: auto; padding: 0; background: none !important; -webkit-mask: none; mask: none; animation: none !important;
-  width: 14px; height: 14px;
-}
 @keyframes sgRim { to { --sg-a: 360deg; } }
 body .kpi:nth-child(2):before, body .ms:nth-child(2):after, body .pcard:nth-child(2):before { animation-delay: -2.2s !important; }
 body .kpi:nth-child(3):before, body .ms:nth-child(3):after, body .pcard:nth-child(3):before { animation-delay: -4.5s !important; }
@@ -394,9 +390,6 @@ body .app .side:after, body .ms:after, body .rcard:after {
     transparent 340deg, transparent 360deg) !important;
   animation-duration: 7s !important;
 }
-body .panel.brk:before, body .panel.brk:after { padding: 0; inset: auto; }
-body .panel.brk:before { left: -1px; top: -1px; }
-body .panel.brk:after { right: -1px; bottom: -1px; }
 
 /* drifting light more visible through the smoked glass */
 .k-orb-v { background: radial-gradient(ellipse, rgba(206,222,234,.30) 0%, rgba(150,176,196,.13) 36%, transparent 68%) !important; }
@@ -497,7 +490,6 @@ body .app .side:after, body .ms:after, body .rcard:after {
   filter: drop-shadow(0 0 6px rgba(214,236,250,.85)) !important;
   animation-duration: 6s !important;
 }
-body .panel.brk:before, body .panel.brk:after { padding: 0 !important; inset: auto !important; filter: none !important; }
 body .app .side:after { inset: 0 !important; }
 
 /* brighter diagonal sweep */

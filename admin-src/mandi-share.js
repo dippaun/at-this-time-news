@@ -73,7 +73,7 @@ export function mountMandiShare(el, ctx) {
   const setYard = (y) => { st.yard = y; st.date = datesOf()[0] || ''; st.picks = defaults(); st.capDirty = false; };
   setYard(st.yard);
 
-  el.innerHTML = '<section class="panel brk mshr"><div class="ph"><h3><small>★</small><span data-k="title"></span></h3><span class="chip st-approved">NEW</span></div><p class="muted" data-k="sub" style="margin:-6px 0 8px"></p><div class="ms-grid"><div class="ms-ctl"></div><div class="ms-prev"></div></div><div class="ms-reel"></div></section>';
+  el.innerHTML = '<section class="panel brk mshr"><div class="ph"><h3><span data-k="title"></span></h3><span class="chip st-approved">NEW</span></div><p class="muted" data-k="sub" style="margin:-6px 0 8px"></p><div class="ms-grid"><div class="ms-ctl"></div><div class="ms-prev"></div></div><div class="ms-reel"></div></section>';
   const ctl = el.querySelector('.ms-ctl'), prev = el.querySelector('.ms-prev'), reel = el.querySelector('.ms-reel');
   const q = (s) => el.querySelector(s);
 

@@ -48,7 +48,7 @@ export function socialModule({ sb, $, $$, esc, toast, ic, can, L }) {
     ]);
     const cnt = { new: 0, drafted: 0, dismissed: 0 }; (counts || []).forEach((r) => { cnt[r.status] = (cnt[r.status] || 0) + 1; });
     const ed = can.edit();
-    v.innerHTML = '<div class="panel sm-head"><div class="ph"><h3><small>SM</small>' + esc(x.title) + '</h3>'
+    v.innerHTML = '<div class="panel sm-head"><div class="ph"><h3>' + esc(x.title) + '</h3>'
       + '<span class="muted">' + esc(x.lastScan) + ': <b>' + esc(hm(run?.started_at)) + '</b>' + (run ? ' · ' + run.found + ' / +' + run.new_items + ' ' + esc(x.new) : '') + '</span>'
       + (ed ? '<button class="btn primary" id="sm-scan">' + ic('refresh') + ' ' + esc(x.scan) + '</button>' : '') + '</div>'
       + '<p class="muted">' + esc(x.sub) + '</p>'
