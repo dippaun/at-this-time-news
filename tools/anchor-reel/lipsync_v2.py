@@ -70,19 +70,56 @@ def wav2lip_pass(audio, frames, boxes, out_path, fps=25):
     p.stdin.close(); p.wait()
     return len(chunks)
 
+def smooth_landmarks(LM):
+    """Circular 5-frame Gaussian smoothing over base-loop landmarks to eliminate mask-edge jitter."""
+    arr = np.asarray(LM, np.float32)
+    if len(arr) < 5: return arr
+    k = np.array([0.1, 0.2, 0.4, 0.2, 0.1], np.float32)
+    out = np.zeros_like(arr)
+    n = len(arr)
+    for off, w in zip((-2, -1, 0, 1, 2), k):
+        out += w * np.roll(arr, -off, axis=0)
+    return out
+
+def speech_gate(audio_path, n_frames, fps=25):
+    """Per-frame speech activity gate in [0, 1] so lips rest cleanly closed during silences/pauses."""
+    if not audio_path or not os.path.exists(audio_path):
+        return np.ones(n_frames, np.float32)
+    import wave
+    with wave.open(audio_path, 'rb') as wf:
+        sr = wf.getframerate()
+        raw = np.frombuffer(wf.readframes(wf.getnframes()), np.int16).astype(np.float32) / 32768.0
+    hop = max(1, int(round(sr / fps)))
+    rms = np.zeros(n_frames, np.float32)
+    for i in range(n_frames):
+        seg = raw[i * hop:(i + 1) * hop]
+        rms[i] = float(np.sqrt(np.mean(seg * seg) + 1e-12)) if len(seg) else 0.0
+    peak = float(np.percentile(rms, 95)) + 1e-6
+    db = 20.0 * np.log10(rms / peak + 1e-9)
+    # Soft ramp: silent below -36 dB -> 0, full speech above -24 dB -> 1
+    g = np.clip((db + 36.0) / 12.0, 0.0, 1.0).astype(np.float32)
+    # Fast attack (2 frames), smooth release (3 frames) to avoid abrupt mouth snaps
+    out = np.zeros_like(g)
+    acc = 0.0
+    for i in range(n_frames):
+        acc = acc + (0.65 if g[i] > acc else 0.35) * (g[i] - acc)
+        out[i] = acc
+    return out
+
 def mouth_mask(shape, lm, box):
-    """Feathered lower-face mask: ellipse around the mouth reaching from just under the nose to the chin."""
+    """Tight, stable feathered mouth mask (lips + chin only; keeps cheeks/nose locked to pristine studio frame)."""
     pts = five(lm); fw = box[3] - box[2]
     mc = (pts[3] + pts[4]) / 2; nose = pts[2]
-    cy = (nose[1] + mc[1]) / 2 + 0.16 * fw
-    ax, ay = 0.33 * fw, 0.25 * fw
+    cy = (nose[1] + mc[1]) / 2 + 0.17 * fw
+    ax, ay = 0.28 * fw, 0.21 * fw
     m = np.zeros(shape, np.float32); cv2.ellipse(m, (int(mc[0]), int(cy)), (int(ax), int(ay)), 0, 0, 360, 1, -1)
-    m[: int(nose[1] + 0.03 * fw)] = 0
-    return cv2.GaussianBlur(m, (0, 0), 0.06 * fw)
+    m[: int(nose[1] + 0.06 * fw)] = 0
+    return cv2.GaussianBlur(m, (0, 0), 0.07 * fw)
 
-def restore_worker(w2l_path, base_frames_path, meta_path, dst, a, b, threads):
+def restore_worker(w2l_path, base_frames_path, meta_path, dst, a, b, threads, gate_arr=None):
     import onnxruntime as ort
-    meta = json.load(open(meta_path)); LM = meta['landmarks']; BX = meta['w2l_boxes']
+    meta = json.load(open(meta_path)); LM = smooth_landmarks(meta['landmarks']); BX = meta['w2l_boxes']
+    prev_back = None
     base = read_frames(base_frames_path); N = len(base)
     so = ort.SessionOptions(); so.intra_op_num_threads = threads; so.inter_op_num_threads = 1
     sess = ort.InferenceSession(GFP, so, providers=['CPUExecutionProvider']); iname = sess.get_inputs()[0].name
@@ -108,7 +145,13 @@ def restore_worker(w2l_path, base_frames_path, meta_path, dst, a, b, threads):
         ring = (m > 0.15) & (m < 0.6)
         if ring.sum() > 50:
             back += (src[ring].astype(np.float32).mean(0) - back[ring].mean(0)) * 0.9
-        out = src.astype(np.float32) * (1 - m[..., None]) + np.clip(back, 0, 255) * m[..., None]
+        g_i = float(gate_arr[i]) if (gate_arr is not None and i < len(gate_arr)) else 1.0
+        # Temporal EMA on restored mouth patch kills GFPGAN frame-to-frame shimmer/flooding
+        if prev_back is not None and g_i > 0.05:
+            back = 0.72 * back + 0.28 * prev_back
+        prev_back = back.copy() if g_i > 0.05 else None
+        m_eff = m * g_i
+        out = src.astype(np.float32) * (1 - m_eff[..., None]) + np.clip(back, 0, 255) * m_eff[..., None]
         p.stdin.write(out.astype(np.uint8).tobytes())
     p.stdin.close(); p.wait()
 
@@ -124,12 +167,13 @@ def _meta(pdir):
         print(f'[lipsync] face boxes detected for {len(frames)} base frames in {time.time() - t:.0f}s', flush=True)
     return meta_path, meta
 
-def _restore_range(w2l, base_path, meta_path, dst, a, b, workers=None):
+def _restore_range(w2l, base_path, meta_path, dst, a, b, workers=None, audio_path=None):
     """GFPGAN mouth restore for frames [a, b) split across local worker processes."""
     K = max(1, min(int(workers or os.environ.get('RESTORE_WORKERS', 4)), max(1, b - a)))
     threads = max(1, (os.cpu_count() or 4) // K)
     bounds = [a + (b - a) * i // K for i in range(K + 1)]; parts = [f'{dst}.part{i}.mp4' for i in range(K)]
-    ps = [Process(target=restore_worker, args=(w2l, base_path, meta_path, parts[i], bounds[i], bounds[i + 1], threads)) for i in range(K)]
+    gate_arr = speech_gate(audio_path, max(b, _frame_count(w2l))) if audio_path else None
+    ps = [Process(target=restore_worker, args=(w2l, base_path, meta_path, parts[i], bounds[i], bounds[i + 1], threads, gate_arr)) for i in range(K)]
     [p.start() for p in ps]; [p.join() for p in ps]
     bad = [p.exitcode for p in ps if p.exitcode != 0]
     if bad: raise RuntimeError(f'GFPGAN restore worker failed (exit codes {bad}) for frames {a}-{b}')
@@ -149,7 +193,7 @@ def prepare(audio, pdir, out_talk):
     frames = read_frames(os.path.join(pdir, 'base.mp4'))
     w2l = out_talk + '.w2l.mp4'
     n = wav2lip_pass(audio, frames, np.array(meta['w2l_boxes'], int), w2l)
-    json.dump({'frames': n, 'w2l_boxes': meta['w2l_boxes'], 'pdir': os.path.abspath(pdir)}, open(out_talk + '.prep.json', 'w'))
+    json.dump({'frames': n, 'w2l_boxes': meta['w2l_boxes'], 'pdir': os.path.abspath(pdir), 'audio': os.path.abspath(audio)}, open(out_talk + '.prep.json', 'w'))
     print(f'[lipsync] Wav2Lip done: {n} frames in {time.time() - t0:.0f}s', flush=True)
     return n
 
@@ -164,7 +208,7 @@ def shard(pdir, out_talk, index, count, dst, workers=None):
     a, b = n * index // count, n * (index + 1) // count
     print(f'[shard {index + 1}/{count}] restoring frames {a}-{b} of {n}', flush=True)
     os.environ['RESTORE_LABEL'] = f'shard {index + 1}/{count} '
-    _restore_range(out_talk + '.w2l.mp4', os.path.join(pdir, 'base.mp4'), shard_meta, dst, a, b, workers)
+    _restore_range(out_talk + '.w2l.mp4', os.path.join(pdir, 'base.mp4'), shard_meta, dst, a, b, workers, audio_path=prep.get('audio'))
     got = _frame_count(dst)
     if got != b - a: raise RuntimeError(f'shard {index}: wrote {got} frames, expected {b - a}')
     print(f'[shard {index + 1}/{count}] done: {got} frames in {time.time() - t0:.0f}s', flush=True)
@@ -192,7 +236,7 @@ def run(audio, pdir, out_talk, workers=None):
     print(f'[lipsync] Wav2Lip done: {n} frames in {t1 - t0:.0f}s; GFPGAN mouth restore starting', flush=True)
     if 'w2l_boxes' not in json.load(open(meta_path)):
         meta_path = out_talk + '.meta.json'; json.dump(meta, open(meta_path, 'w'))
-    _restore_range(w2l, os.path.join(pdir, 'base.mp4'), meta_path, out_talk, 0, n, workers)
+    _restore_range(w2l, os.path.join(pdir, 'base.mp4'), meta_path, out_talk, 0, n, workers, audio_path=audio)
     # person alpha for exactly the same frames (base frame i mod N)
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-stream_loop', '-1', '-i', os.path.join(pdir, 'matte.mp4'), '-frames:v', str(n),
                     '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', os.path.splitext(out_talk)[0] + '-matte.mp4'], check=True)

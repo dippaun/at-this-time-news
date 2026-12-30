@@ -194,12 +194,12 @@ def _anchor_read(upto):
         _FC[_last[1]] = (fr, m_)
     for k_ in [k_ for k_ in _FC if k_ < upto - 2]: del _FC[k_]
 def anchor_src(i_voice):
-    pos = max(0.0, i_voice / FPS * AF); want = int(pos); fr_ = pos - want
+    pos = max(0.0, i_voice / FPS * AF); want = int(round(pos)) if os.environ.get('ANCHOR_BLEND', '0') != '1' else int(pos); fr_ = pos - int(pos)
     _anchor_read(want + (1 if SMOOTH else 0))
     f0, m0 = _FC.get(min(want, _last[1]), (_last[0], None)); _AMIX[0] = None
     cur = cv2.cvtColor(f0, cv2.COLOR_BGR2RGB).astype(np.float32)
     nxt = _FC.get(want + 1)
-    if SMOOTH and nxt is not None and 0.001 < fr_ < 0.999:
+    if SMOOTH and os.environ.get('ANCHOR_BLEND', '0') == '1' and nxt is not None and 0.001 < fr_ < 0.999:
         # 25 fps presenter shown at 30 fps: output frames between two source frames are their blend (no repeated-frame judder)
         cur = cv2.addWeighted(cur, 1 - fr_, cv2.cvtColor(nxt[0], cv2.COLOR_BGR2RGB).astype(np.float32), fr_, 0)
         if LIVE and m0 is not None and nxt[1] is not None: _AMIX[0] = (1 - fr_) * m0 + fr_ * nxt[1]
@@ -677,7 +677,7 @@ if V3:
         # Reference-style hard-cut framing jumps on beat boundaries (medium -> closer jump cut -> wider -> slow zoom-in)
         _mode = 0
         _fz = 1.00
-        if os.environ.get('REF_FRAMING', '1') != '0':
+        if os.environ.get('REF_FRAMING', '0') == '1':
             _beat_idx = 0
             for _bi, (_ca, _cb, _) in enumerate(CH):
                 if tsec >= _ca: _beat_idx = _bi // 2
@@ -698,7 +698,7 @@ if V3:
                 _cy = max(0, min(_ih - _ch, int(max(0, A['head_top'] - 25))))
                 img = cv2.resize(img[_cy:_cy + _ch, _cx:_cx + _cw], (_iw, _ih), interpolation=cv2.INTER_LINEAR)
                 mat = cv2.resize(mat[_cy:_cy + _ch, _cx:_cx + _cw], (_iw, _ih), interpolation=cv2.INTER_LINEAR)
-        br = (1 if BOXED else (_fz if (os.environ.get('REF_FRAMING', '1') != '0' and _mode in (1, 2, 3)) else 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2)))
+        br = (1.0 if (BOXED or os.environ.get('REF_FRAMING', '0') != '1') else _fz)
         aw2, ah2 = int(aw * br), int(ah * br)
         img = cv2.resize(img, (aw2, ah2), interpolation=cv2.INTER_AREA); mat = cv2.resize(mat, (aw2, ah2))[..., None]
         fr[PY:PY + PH, PX:PX + PW] = fr[PY:PY + PH, PX:PX + PW] * (1 - RMASK) + wl * RMASK
@@ -709,7 +709,7 @@ if V3:
             paste_mat(fr[:FB], cv2.resize(rim, (aw2 + 8, ah2 + 8)), rm, AX - 4, AY - 4)
             paste_mat(fr[:FB], img, mat, AX, AY)
         else:
-            ax_paste = max(PX, AX - (aw2 - aw) // 2)
+            ax_paste = max(PX, AX) if aw2 == aw else max(PX, AX - (aw2 - aw) // 2)
             sh_ = cv2.GaussianBlur(mat[..., 0], (0, 0), 9)[..., None] * 0.45   # soft shadow so the cut-out sits on the photo
             paste_mat(fr[:FB], np.zeros_like(img), sh_, ax_paste + 10, FB - ah2 + 6)
             paste_mat(fr[:FB], img, mat, ax_paste, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
@@ -798,4 +798,3 @@ for i in range(N):
         out = fr
         # bumper exit wipe continues over first frames
         if tsec < BUMP:
-            b = bumper(i); w_ = (tsec - (BUMP - 0.45)) / 0.45

@@ -134,7 +134,9 @@ const igAutoJs = fs.readFileSync(path.join(ROOT, 'scripts/ig-autopublish.mjs'), 
 
 check(bulPy.includes("TITLE_K = 'કાલાવડના મુખ્ય સમાચાર'") && !bulPy.includes('કાલાવડ ના') && !bulPy.includes('આજના મુખ્ય સમાચાર'), '8. bulletin.py uses કાલાવડના મુખ્ય સમાચાર with no કાલાવડ ના or આજના');
 check(!compPy.includes('કાલાવડ ના') && !compPy.includes('આજના મુખ્ય સમાચાર'), '8. bulletin_compose.py has no કાલાવડ ના or આજના મુખ્ય સમાચાર');
-check(compPy.includes('if BOXED and abs(_fz - 1.0) > 0.002 and _fz > 1.0:'), '8. bulletin_compose.py scales free cut-out cleanly without cropping the laptop edge');
+check(compPy.includes("os.environ.get('REF_FRAMING', '0') == '1'") && compPy.includes('br = (1.0 if (BOXED or'), '8. bulletin_compose.py keeps anchor size and position constant by default (no zooms or breathing scale)');
+const lipPy = fs.readFileSync(path.join(ROOT, 'tools/anchor-reel/lipsync_v2.py'), 'utf8');
+check(lipPy.includes('def speech_gate') && lipPy.includes('def smooth_landmarks') && lipPy.includes('0.72 * back + 0.28 * prev_back'), '8. lipsync_v2.py smooths landmarks, gates silences, and applies temporal EMA to prevent lip flooding');
 check(musicPy.includes('NO_MUSIC') && wfYml.includes("NO_MUSIC: '1'") && wfYml.includes("ELEVENLABS_SPEED: '1.20'"), '8. music bed disabled and tuned ElevenLabs voice settings set in anchor-reel.yml');
 check(coverTs.includes('ONLY ONE HORIZON LINE') && coverTs.includes('ONLY ONE SKY'), '8. reel-cover prompt enforces single-horizon continuous scene');
 check(bridgeTs.includes('reels_published_today') && igAutoJs.includes('daily_reel_limit_reached'), '8. 1-reel-per-IST-day cap wired in atur-bridge and ig-autopublish');

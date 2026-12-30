@@ -763,7 +763,18 @@ def seg_audio(name, lines, work, provider):
         return out, 'gemini:' + tts.gemini(text, out, role=role)
     if provider == 'elevenlabs':
         mp3 = os.path.join(work, f'{name}.mp3'); tts.elevenlabs(' '.join(x.replace('‖', ' ... ') for x in spoken), mp3)
-        sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-ar', '24000', '-ac', '1', out]); return out, 'elevenlabs'
+        tempo = float(os.environ.get('VOICE_TEMPO', '1.25'))
+        pitch_st = float(os.environ.get('VOICE_PITCH_ST', '-2.0'))
+        pitch_ratio = 2.0 ** (pitch_st / 12.0)
+        af_parts = []
+        if abs(tempo - 1.0) > 0.005 or abs(pitch_st) > 0.05:
+            af_parts.append(f'rubberband=tempo={tempo:.4f}:pitch={pitch_ratio:.5f}:formant=preserved')
+        if os.environ.get('VOICE_EQ', '1') != '0':
+            af_parts.append('highpass=f=85,equalizer=f=220:t=q:w=1.2:g=2.5,equalizer=f=4800:t=q:w=1.5:g=-3.5,highshelf=f=7000:g=-3.0,alimiter=limit=0.95')
+        cmd = ['ffmpeg', '-v', 'error', '-y', '-i', mp3]
+        if af_parts: cmd += ['-af', ','.join(af_parts)]
+        cmd += ['-ar', '24000', '-ac', '1', out]
+        sh(cmd); return out, 'elevenlabs'
     # edge-tts, the way the very first anchor reel (Dec 4) was voiced: ONE call for the whole bulletin part, gu-IN-DhwaniNeural at +12%, so the
     # sentences flow with the engine's own natural punctuation pauses (no chopped per-sentence takes). A small pitch lift + a light treble shelf
     # makes the voice a little thinner / brighter (EDGE_PITCH, default +8Hz; 0 = original timbre).

@@ -115,7 +115,7 @@ def elevenlabs(text, out, voice=EL_VOICE, model=EL_MODEL):
     text = decode_news_text(text)
     if str(model).startswith('eleven_v3'):
         # eleven_v3 tuned to reference anchor (130-140 wpm, upbeat, authoritative, clean Gujarati)
-        settings = {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.50')),
+        settings = {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.60')),
                     'similarity_boost': float(os.environ.get('ELEVENLABS_SIMILARITY', '0.85')),
                     'speed': float(os.environ.get('ELEVENLABS_SPEED', '1.20'))}
     else:
