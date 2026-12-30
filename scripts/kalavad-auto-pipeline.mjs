@@ -338,6 +338,7 @@ async function resolveArticlePage(item) {
       link: finalUrl,
       publisher: cleanPublisherName(publisher),
       body,
+      articleDescription: ogDesc,
       imageCandidates: [...new Set(images)],
     };
   } catch {
@@ -727,6 +728,7 @@ async function main() {
       title: item.title,
       summary: item.excerpt,
       body: item.body,
+      articleDescription: [item.articleDescription || '', raw.excerpt || ''].filter(Boolean).join(String.fromCharCode(10)),
       publisher: item.publisher,
       link: item.link,
       publishedAt: item.publishedMs,

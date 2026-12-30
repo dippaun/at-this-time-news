@@ -11,7 +11,7 @@ function imageResponse() {
 function geminiResponse(obj, status = 200) {
   return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: typeof obj === 'string' ? obj : JSON.stringify(obj) }] } }] }), { status });
 }
-const GOOD = { headline_body_same_event: true, is_roundup: false, in_kalavad_taluka: true, event_place: 'શિશાંગ', category_fits: true, photo_depicts_story: true, photo_has_other_watermark: false, reasons: [] };
+const GOOD = { headline_body_same_event: true, is_roundup: false, in_kalavad_taluka: true, event_place: 'શિશાંગ', category_fits: true, photo_depicts_story: true, photo_has_other_watermark: false, photo_is_generic_stock: false, reasons: [] };
 
 function mockFetch(answer, { geminiStatus = 200 } = {}) {
   const calls = [];
