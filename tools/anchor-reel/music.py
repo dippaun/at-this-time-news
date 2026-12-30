@@ -162,6 +162,17 @@ def mix(job):
     """voice (mono wav) at job.offset + rotating bed + stings -> job.out (48 kHz stereo, -14 LUFS integrated, TP <= -1 dBTP)."""
     v = load(job['voice'])[:, 0]; off = int(job['offset'] * SR); total = int(job['total'] * SR)
     voice = np.zeros(total); n_ = min(len(v), total - off); voice[off:off + n_] = v[:n_]
+    no_music = os.environ.get('NO_MUSIC', '').strip().lower() in ('1', 'true', 'yes') or os.environ.get('REEL_MUSIC_BED', '').strip().lower() in ('none', 'off', '0')
+    if no_music:
+        w = job.get('work') or os.path.dirname(job['out'])
+        raw = os.path.join(w, 'mix-raw.wav')
+        v2 = np.repeat(voice[:, None], 2, 1)
+        z2 = np.zeros_like(v2)
+        for path, x in ((raw, v2), (os.path.join(w, 'stem-voice.wav'), v2), (os.path.join(w, 'stem-music.wav'), z2)):
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-', '-c:a', 'pcm_f32le', path], input=x.astype(np.float32).tobytes(), check=True)
+        loudnorm(raw, job['out'])
+        print(json.dumps({'bed': 'none', 'stings': 0, 'no_music': True}))
+        return
     beds = sorted(f for f in os.listdir(ASSETS) if f.startswith('bed-'))
     pick = os.environ.get('REEL_MUSIC_BED') or beds[int(hashlib.sha1(job.get('seed', '').encode()).hexdigest(), 16) % len(beds)]
     if not pick.endswith('.ogg'): pick = f'bed-{pick}.ogg'

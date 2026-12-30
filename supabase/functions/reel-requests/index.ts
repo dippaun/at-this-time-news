@@ -121,7 +121,7 @@ Deno.serve(async (req) => {
 
     if (body.action === 'live_kalavad') {
       const rows = await sql`
-        select p.id as post_id, p.story_id, p.headline, p.summary, p.caption, p.location, p.status, p.media_override,
+        select p.id as post_id, p.story_id, p.headline, p.summary, p.caption, p.location, p.status, p.validation, p.media_override,
                p.frame_url, p.reel_frame_url, p.slides, p.edited_at, p.admin_version, p.active, p.keywords, p.category, p.focus,
                s.id, s.title, s.excerpt, s.body, s.link, s.publisher, s.image_url, s.published_at, s.place, s.kalavad, s.tag, s.kscore, s.via, s.public_url
           from public.posts p
@@ -129,6 +129,13 @@ Deno.serve(async (req) => {
          where coalesce(s.kalavad, false) = true
            and coalesce(p.active, true) = true
            and coalesce(p.status, '') <> 'rejected'
+           and coalesce(p.validation->>'duplicate_of', '') = ''
+           and coalesce(p.validation->>'duplicate_reason', '') = ''
+           and not exists (
+             select 1 from public.reels r
+              where p.id = any(coalesce(r.post_ids, '{}'))
+                 or coalesce(r.story_ids, '[]'::jsonb) @> to_jsonb(s.id)
+           )
            and s.published_at >= now() - interval '24 hours'
          order by coalesce(p.edited_at, p.pipeline_updated_at, s.published_at) desc, s.published_at desc`;
       const live = selectLiveReelItems(rows as any);

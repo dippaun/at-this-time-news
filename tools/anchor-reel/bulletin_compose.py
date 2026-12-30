@@ -111,7 +111,7 @@ def card(title, sub, sub2=''):
     f2 = GU('SemiBold', 38); tw = d.textlength(sub, font=f2); d.text(((PW - tw) / 2, 430 - CY), sub, font=f2, fill=(255, 255, 255, 220))
     if sub2: f3 = LAT(40, 'Bold'); tw = d.textlength(sub2, font=f3); d.text(((PW - tw) / 2, 500 - CY), sub2, font=f3, fill=(255, 200, 200))
     return np.asarray(im, np.float32)
-CARD_G = card('આજના મુખ્ય સમાચાર', J['date_gu'], f'{NS} TOP STORIES')
+CARD_G = card('કાલાવડના મુખ્ય સમાચાર', J['date_gu'], f'{NS} TOP STORIES')
 CARD_O = card('AT THIS TIME KALAVAD', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_kalavad'))
 
 # ---------------- anchor ----------------
@@ -306,7 +306,7 @@ def bumper(i):
     f2 = LAT(34, 'Bold'); t2 = 'K  A  L  A  V  A  D'; tw2 = d.textlength(t2, font=f2)
     if a > 0: d.text(((W - tw2) / 2, 722), t2, font=f2, fill=(255, 210, 210))
     # title on red slab
-    b = ease(e(1.05, 1.6)); f3 = GU('Bold', 92); t3 = 'આજના મુખ્ય સમાચાર'; tw3 = d.textlength(t3, font=f3)
+    b = ease(e(1.05, 1.6)); f3 = GU('Bold', 92); t3 = 'કાલાવડના મુખ્ય સમાચાર'; tw3 = d.textlength(t3, font=f3)
     if b > 0: d.text(((W - tw3) / 2, 860 + (1 - b) * 60), t3, font=f3, fill=WHITE)
     c = ease(e(1.4, 1.9)); f4 = GU('SemiBold', 44); t4 = J['date_gu']; tw4 = d.textlength(t4, font=f4)
     if c > 0: d.text(((W - tw4) / 2, 1110), t4, font=f4, fill=(255, 255, 255))
@@ -450,18 +450,29 @@ def tile(d, cx, cy, T, bw):
     f = LAT(max(12, int(T * .15)), 'Black'); d.text((cx, cy + 24 * k + f.size * 1.35), 'KALAVAD', font=f, fill=(255, 216, 77), anchor='mm')
 if V3:
     BG3C, BG3 = shards_bg()
-    TITLE = J.get('title') or 'આજના મુખ્ય સમાચાર'
+    TITLE = J.get('title') or 'કાલાવડના મુખ્ય સમાચાર'
     HDR = {'g': header_layer(J['date_gu'], TITLE), 'o': header_layer('વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_kalavad'))}
     for k_, s_ in enumerate(stories):
         kk, hh = (s_.get('kicker') or '', s_.get('hook') or '') if s_.get('hook') else split_headline(s_['headline'])
         HDR[k_] = header_layer(kk, hh, s_.get('location') if s_.get('tag') == 'કાલાવડ' or s_.get('pill') else '', f'{k_ + 1}/{NS}')
     def card3(title, sub, sub2=''):
         im = Image.new('RGB', (PW, PH), (244, 244, 244)); d = ImageDraw.Draw(im)
-        cx = PW // 2   # everything above y~500 (window-local): the reporter PiP stands in the bottom-left
-        paste_logo(im, cx, 285, 96, 'mm'); d = ImageDraw.Draw(im); tf = BAL(84)   # below the 2-line spoken captions at the top
-        while d.textlength(title, font=tf) > PW - 80 and tf.size > 50: tf = BAL(tf.size - 4)
-        d.text((cx, 395), title, font=tf, fill=ATM_INK, anchor='ma'); d.text((cx, 500), sub, font=GU('SemiBold', 38), fill=(70, 70, 70), anchor='ma')
-        if sub2: d.text((cx, 556), sub2, font=LAT(38, 'Bold'), fill=ATM_ACCENT, anchor='ma')
+        # Place end-screen branding cleanly in the open right column beside the bottom-left anchor so nothing overlaps her
+        col_x = 435
+        col_w = PW - col_x - 24
+        cx = col_x + col_w // 2
+        paste_logo(im, cx, 320, 68, 'mm'); d = ImageDraw.Draw(im)
+        tf = LAT(48, 'Black') if title.isascii() else BAL(64)
+        while d.textlength(title, font=tf) > col_w - 16 and tf.size > 30:
+            tf = LAT(tf.size - 2, 'Black') if title.isascii() else BAL(tf.size - 2)
+        d.text((cx, 405), title, font=tf, fill=ATM_INK, anchor='ma')
+        sf = GU('SemiBold', 34)
+        while d.textlength(sub, font=sf) > col_w - 16 and sf.size > 24: sf = GU('SemiBold', sf.size - 2)
+        d.text((cx, 480), sub, font=sf, fill=(70, 70, 70), anchor='ma')
+        if sub2:
+            sf2 = LAT(34, 'Bold')
+            while d.textlength(sub2, font=sf2) > col_w - 16 and sf2.size > 22: sf2 = LAT(sf2.size - 2, 'Bold')
+            d.text((cx, 536), sub2, font=sf2, fill=ATM_ACCENT, anchor='ma')
         return np.asarray(im, np.float32)
     CARD3_G = card3(TITLE, J['date_gu'], f'{NS} TOP STORIES'); CARD3_O = card3('AT THIS TIME KALAVAD', 'વધુ સમાચાર માટે ફોલો કરો', J.get('handle', '@at_this_time_kalavad'))
     fx = Image.new('RGBA', (PW, PH), (0, 0, 0, 0)); d = ImageDraw.Draw(fx)
@@ -622,13 +633,13 @@ if V3:
         kk, hh = (s_.get('kicker') or '', s_.get('hook') or '') if s_.get('hook') else split_headline(s_['headline'])
         RUNDOWN.append(_row(k_ + 1, (kk + ' ' + hh).strip(), PW - AR_W - 30))
     RBASE = np.full((PH, PW, 3), (244, 244, 244), np.float32)   # light ATM card inside the photo window
-    _cb = Image.new('RGBA', (AR_W, 260), (0, 0, 0, 0)); _d = ImageDraw.Draw(_cb)
-    _d.ellipse((AR_W // 2 - 80, 0, AR_W // 2 + 80, 160), fill=ATM_ACCENT); _d.text((AR_W // 2, 80), str(NS), font=LAT(104, 'Black'), fill=WHITE, anchor='mm')
-    _d.text((AR_W // 2, 178), 'મુખ્ય', font=BAL(44), fill=ATM_INK, anchor='ma'); _d.text((AR_W // 2, 224), 'સમાચાર', font=BAL(40), fill=ATM_ACCENT, anchor='ma')
+    _cb = Image.new('RGBA', (AR_W, 300), (0, 0, 0, 0)); _d = ImageDraw.Draw(_cb)
+    _d.ellipse((AR_W // 2 - 70, 0, AR_W // 2 + 70, 140), fill=ATM_ACCENT); _d.text((AR_W // 2, 70), str(NS), font=LAT(92, 'Black'), fill=WHITE, anchor='mm')
+    _d.text((AR_W // 2, 158), 'મુખ્ય', font=BAL(42), fill=ATM_INK, anchor='ma'); _d.text((AR_W // 2, 214), 'સમાચાર', font=BAL(38), fill=ATM_ACCENT, anchor='ma')
     COUNT = np.asarray(_cb, np.float32)
     def rundown(tl):   # greeting: headline rundown, rows slide in one by one
         wl = RBASE.copy(); ease = lambda x: 1 - (1 - min(1, max(0, x))) ** 3
-        a = ease((tl - 0.1) / 0.4); over(wl, COUNT, 0, 200 + int((1 - a) * 80), a)
+        a = ease((tl - 0.1) / 0.4); over(wl, COUNT, 0, 170 + int((1 - a) * 60), a)
         rh = min(118, (PH - TKH - 40 - 200) // max(1, NS))
         for j, r_ in enumerate(RUNDOWN):
             p = ease((tl - 0.4 - 0.45 * j) / 0.4)
@@ -665,29 +676,29 @@ if V3:
         iv = int((tsec - OFF) * FPS); src = blink(anchor_src(max(0, iv)).copy(), blink_amt(tsec)); img, mat = head_motion(src, _AMIX[0] if (SMOOTH and LIVE and _AMIX[0] is not None) else MATTE, tsec, iv)
         # Reference-style hard-cut framing jumps on beat boundaries (medium -> closer jump cut -> wider -> slow zoom-in)
         _mode = 0
+        _fz = 1.00
         if os.environ.get('REF_FRAMING', '1') != '0':
             _beat_idx = 0
             for _bi, (_ca, _cb, _) in enumerate(CH):
                 if tsec >= _ca: _beat_idx = _bi // 2
             _mode = _beat_idx % 4
             if _mode == 1:
-                _fz = 1.11   # closer jump-cut framing (hard cut)
+                _fz = 1.07   # closer jump-cut framing (hard cut, keeps full laptop unclipped)
             elif _mode == 2:
                 _fz = 0.96   # slightly wider framing (hard cut)
             elif _mode == 3:
-                _fz = 1.00 + 0.07 * min(1.0, max(0.0, tl / max(L, 0.1)))   # slow digital zoom-in
+                _fz = 1.00 + 0.05 * min(1.0, max(0.0, tl / max(L, 0.1)))   # slow digital zoom-in
             else:
                 _fz = 1.00   # medium chest-up framing
-            if abs(_fz - 1.0) > 0.002 and _fz > 1.0:
+            # Only internally crop inside a boxed studio frame; for a free cut-out, scale via br so the laptop edge is never sliced off
+            if BOXED and abs(_fz - 1.0) > 0.002 and _fz > 1.0:
                 _ih, _iw = img.shape[:2]
                 _cw, _ch = int(_iw / _fz), int(_ih / _fz)
                 _cx = max(0, min(_iw - _cw, int(A['face_x'] - _cw / 2)))
                 _cy = max(0, min(_ih - _ch, int(max(0, A['head_top'] - 25))))
                 img = cv2.resize(img[_cy:_cy + _ch, _cx:_cx + _cw], (_iw, _ih), interpolation=cv2.INTER_LINEAR)
                 mat = cv2.resize(mat[_cy:_cy + _ch, _cx:_cx + _cw], (_iw, _ih), interpolation=cv2.INTER_LINEAR)
-            elif _fz < 1.0 and not BOXED:
-                pass
-        br = (1 if BOXED else (0.96 if (os.environ.get('REF_FRAMING', '1') != '0' and _mode == 2) else 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2)))
+        br = (1 if BOXED else (_fz if (os.environ.get('REF_FRAMING', '1') != '0' and _mode in (1, 2, 3)) else 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2)))
         aw2, ah2 = int(aw * br), int(ah * br)
         img = cv2.resize(img, (aw2, ah2), interpolation=cv2.INTER_AREA); mat = cv2.resize(mat, (aw2, ah2))[..., None]
         fr[PY:PY + PH, PX:PX + PW] = fr[PY:PY + PH, PX:PX + PW] * (1 - RMASK) + wl * RMASK
@@ -698,9 +709,10 @@ if V3:
             paste_mat(fr[:FB], cv2.resize(rim, (aw2 + 8, ah2 + 8)), rm, AX - 4, AY - 4)
             paste_mat(fr[:FB], img, mat, AX, AY)
         else:
+            ax_paste = max(PX, AX - (aw2 - aw) // 2)
             sh_ = cv2.GaussianBlur(mat[..., 0], (0, 0), 9)[..., None] * 0.45   # soft shadow so the cut-out sits on the photo
-            paste_mat(fr[:FB], np.zeros_like(img), sh_, AX - (aw2 - aw) // 2 + 10, FB - ah2 + 6)
-            paste_mat(fr[:FB], img, mat, AX - (aw2 - aw) // 2, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
+            paste_mat(fr[:FB], np.zeros_like(img), sh_, ax_paste + 10, FB - ah2 + 6)
+            paste_mat(fr[:FB], img, mat, ax_paste, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
         pass   # no 'AI reporter' name strip on any reporter (ATM branding only)
         if SMOOTH:
             hs = _HS
@@ -787,12 +799,3 @@ for i in range(N):
         # bumper exit wipe continues over first frames
         if tsec < BUMP:
             b = bumper(i); w_ = (tsec - (BUMP - 0.45)) / 0.45
-            x = int(-W * 1.4 + w_ * W * 2.8)
-            m = np.zeros((H, W), np.float32); cv2.fillPoly(m, [np.array([[x + 700, 0], [W * 3, 0], [W * 3, H], [x + 300, H]], np.int32)], 1)
-            out = b * m[..., None] + fr * (1 - m[..., None])
-    if FOOT is not None and tsec >= FOOT_FROM: over(out, FOOT, 0, FOOT_Y)
-    o8 = np.clip(out, 0, 255).astype(np.uint8)
-    if i in stills: Image.fromarray(o8).save(J['stills_prefix'] + f'{tsec:05.1f}s.jpg', quality=92)
-    proc.stdin.write(o8.tobytes())
-    if i % 300 == 0: print(i, N, round(time.time() - t0, 1), flush=True)
-proc.stdin.close(); proc.wait(); print('done', N, 'frames', round(time.time() - t0, 1), 's')

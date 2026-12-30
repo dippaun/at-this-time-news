@@ -416,7 +416,18 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
       where id <> 7
         and ig_published_at is not null
         and (ig_published_at at time zone 'Asia/Kolkata')::date = (now() at time zone 'Asia/Kolkata')::date`;
-    return json({ ok: true, published_today: Number(row?.n || 0), limit: 7 });
+    const [reelRow] = await sql`
+      select count(*)::int as n
+      from public.reels
+      where ig_published_at is not null
+        and (ig_published_at at time zone 'Asia/Kolkata')::date = (now() at time zone 'Asia/Kolkata')::date`;
+    return json({
+      ok: true,
+      published_today: Number(row?.n || 0),
+      limit: 7,
+      reels_published_today: Number(reelRow?.n || 0),
+      reel_limit: 1,
+    });
   }
 
   if (op === 'mark_ig_published') {
@@ -648,109 +659,3 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
 Deno.serve(async (req) => {
   const origin = req.headers.get('origin');
   const ch = cors(origin);
-  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...ch, 'content-type': 'application/json' } });
-
-  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: ch });
-  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
-
-  const rawBody = await req.text();
-  let body: any;
-  try { body = JSON.parse(rawBody || '{}'); } catch { return json({ error: 'bad json' }, 400); }
-
-  // Path 2: Signed Atur worker call
-  const sigHeader = req.headers.get('x-atur-signature') || '';
-  if (sigHeader) {
-    try {
-      const m = sigHeader.match(/t=(\d+),v1=([0-9a-f]{64})/i);
-      if (!m) return json({ error: 'bad signature format' }, 401);
-      const t = Number(m[1]);
-      const v1 = m[2].toLowerCase();
-      if (Math.abs(Math.floor(Date.now() / 1000) - t) > 300) return json({ error: 'signature expired' }, 401);
-      let okSig = false;
-      for (const secret of await getWorkerSecrets()) {
-        const expected = await hmacSha256Hex(secret, `${t}.${rawBody}`);
-        if (safeEq(v1, expected)) okSig = true;
-      }
-      if (!okSig) return json({ error: 'invalid signature' }, 401);
-      return await handleWorker(body, json);
-    } catch (e: any) {
-      return json({ error: String(e?.message || e) }, 500);
-    }
-  }
-
-  // Path 1: Kalavad Admin UI call (JWT + editor/admin profile)
-  const auth = req.headers.get('authorization') || '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  if (!token) return json({ error: 'not signed in' }, 401);
-
-  const admin = createClient(SUPA_URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: u, error: ue } = await admin.auth.getUser(token);
-  if (ue || !u?.user) return json({ error: 'not signed in' }, 401);
-
-  const [me] = await sql`select role, email from public.profiles where id = ${u.user.id}`;
-  if (!me || !['editor', 'admin'].includes(me.role)) return json({ error: 'editors and admins only' }, 403);
-
-  const action = String(body.action || '').trim();
-  if (!ALLOWED_ACTIONS.has(action)) return json({ error: 'invalid action' }, 400);
-
-  const postId = body.post_id != null && body.post_id !== '' ? String(body.post_id).slice(0, 64) : null;
-  const storyId = body.story_id != null && body.story_id !== '' ? String(body.story_id).slice(0, 64) : null;
-  const reelTag = body.reel_tag != null && String(body.reel_tag).trim() ? String(body.reel_tag).trim().slice(0, 80) : null;
-  const reelRequestId = Number(body.reel_request_id);
-  const reelReq = Number.isInteger(reelRequestId) && reelRequestId > 0 ? reelRequestId : null;
-  const note = body.note != null && String(body.note).trim() ? String(body.note).trim().slice(0, 1000) : null;
-  const voice = body.voice ? String(body.voice).slice(0, 64) : 'kanika';
-  const format = body.format ? String(body.format).slice(0, 64) : '9:16';
-  const caption = body.caption != null ? String(body.caption).slice(0, 4000) : null;
-  const script = body.script != null ? String(body.script).slice(0, 8000) : null;
-  const adCampaignId = Number(body.ad_campaign_id);
-  const adId = Number.isInteger(adCampaignId) && adCampaignId > 0 ? adCampaignId : null;
-
-  const [inserted] = await sql`
-    insert into public.atur_requests (action, post_id, story_id, note, status, requested_by, reel_tag, reel_request_id)
-    values (${action}, ${postId}, ${storyId}, ${note}, 'queued', ${u.user.id}, ${reelTag}, ${reelReq})
-    returning id, created_at`;
-
-  const requestId = String(inserted.id);
-  const webhookPayload = {
-    request_id: requestId,
-    action,
-    post_id: postId,
-    story_id: storyId,
-    reel_tag: reelTag,
-    reel_request_id: reelReq,
-    caption,
-    script,
-    ad_campaign_id: adId,
-    note,
-    voice,
-    format,
-    requested_at: inserted.created_at instanceof Date ? inserted.created_at.toISOString() : String(inserted.created_at),
-  };
-
-  let webhookStatus = 0;
-  try {
-    const secret = await getSigningSecret();
-    const payloadRaw = JSON.stringify(webhookPayload);
-    const t = Math.floor(Date.now() / 1000);
-    const sig = await hmacSha256Hex(secret, `${t}.${payloadRaw}`);
-    const wr = await fetch(WEBHOOK_URL, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-atur-signature': `t=${t},v1=${sig}`,
-      },
-      body: payloadRaw,
-      signal: AbortSignal.timeout(15000),
-    });
-    webhookStatus = wr.status;
-    await wr.text().catch(() => '');
-    if (!wr.ok) {
-      await sql`update public.atur_requests set result_note = ${'webhook HTTP ' + wr.status}, updated_at = now() where id = ${requestId}::uuid`;
-    }
-  } catch (e: any) {
-    await sql`update public.atur_requests set result_note = ${'webhook error: ' + String(e?.message || e).slice(0, 200)}, updated_at = now() where id = ${requestId}::uuid`;
-  }
-
-  return json({ ok: true, request_id: requestId, webhook_status: webhookStatus });
-});

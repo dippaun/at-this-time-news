@@ -55,6 +55,8 @@ jobs:
       ELEVENLABS_STABILITY: '0.50'
       ELEVENLABS_SIMILARITY: '0.85'
       ELEVENLABS_SPEED: '1.20'
+      NO_MUSIC: '1'
+      REEL_MUSIC_BED: 'none'
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
       REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
@@ -206,6 +208,8 @@ jobs:
       ELEVENLABS_STABILITY: '0.50'
       ELEVENLABS_SIMILARITY: '0.85'
       ELEVENLABS_SPEED: '1.20'
+      NO_MUSIC: '1'
+      REEL_MUSIC_BED: 'none'
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
       REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
@@ -384,7 +388,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp out/reel.mp4 out/bulletin.mp4
-          gh release view anchor-bulletin-latest >/dev/null 2>&1 || gh release create anchor-bulletin-latest --title "AT THIS TIME – આજના મુખ્ય સમાચાર (latest)" --notes "Latest AI-anchor bulletin. Replaced on every run." --latest=false --target "${RELEASE_TARGET:-${{ github.sha }}}"
+          gh release view anchor-bulletin-latest >/dev/null 2>&1 || gh release create anchor-bulletin-latest --title "AT THIS TIME – કાલાવડના મુખ્ય સમાચાર (latest)" --notes "Latest AI-anchor bulletin. Replaced on every run." --latest=false --target "${RELEASE_TARGET:-${{ github.sha }}}"
           gh release upload anchor-bulletin-latest out/bulletin.mp4 out/poster.jpg --clobber
 
 
@@ -402,6 +406,8 @@ jobs:
       ELEVENLABS_STABILITY: '0.50'
       ELEVENLABS_SIMILARITY: '0.85'
       ELEVENLABS_SPEED: '1.20'
+      NO_MUSIC: '1'
+      REEL_MUSIC_BED: 'none'
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
       REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
@@ -606,4 +612,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp out/reel.mp4 out/bulletin.mp4
-          gh release view anchor-bulletin-latest >/dev/null 2>&1 || gh release create anchor-bulletin-latest --title "AT THIS TIME – આજના મુખ્ય સમાચાર (latest)" --notes "Latest AI-anchor bulletin. Replaced on every run." --latest=false --target "${RELEASE_TARGET:-${{ github.sha }}}"
+          gh release view anchor-bulletin-latest >/dev/null 2>&1 || gh release create anchor-bulletin-latest --title "AT THIS TIME – કાલાવડના મુખ્ય સમાચાર (latest)" --notes "Latest AI-anchor bulletin. Replaced on every run." --latest=false --target "${RELEASE_TARGET:-${{ github.sha }}}"
+          gh release upload anchor-bulletin-latest out/bulletin.mp4 out/poster.jpg --clobber

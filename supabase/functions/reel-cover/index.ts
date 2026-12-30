@@ -286,7 +286,8 @@ async function geminiContentImage(subjects: string[], key: string) {
   if (!key || !subjects.length) return null;
   const positions = positionsFor(subjects.length);
   const prompt = [
-    'Create ONE cohesive, realistic vertical 9:16 photojournalistic photograph for a Gujarati TV news bulletin, set in a connected rural village landscape in Gujarat/Saurashtra, India.',
+    'Create ONE SINGLE, UNBROKEN, CONTINUOUS wide-angle vertical 9:16 photograph taken from an elevated rooftop overlooking a rural Saurashtra (Gujarat, India) village crossroads in warm afternoon sunlight.',
+    'STRICT GEOMETRY RULE: There is ONLY ONE SKY at the very top (top 18% of the frame) and ONLY ONE HORIZON LINE across the entire image. NEVER create a second horizon, NEVER repeat the sky lower down, NEVER use foggy white blurs, misty gradients, feathered edges, dividing lines, inset panels, or double-exposure transitions between areas. Every building, road, tree, and person shares the SAME perspective vanishing point, the SAME afternoon sunlight angle, and the SAME continuous physical ground from foreground to horizon.',
     'The photograph must clearly show all ' + subjects.length + ' of the following news subjects. Each subject is mandatory and must be distinct, large and immediately recognizable:',
     ...subjects.map((s, i) => (i + 1) + '. ' + positions[i] + ': ' + s),
     'Use a slightly elevated wide documentary view so all subjects fit naturally into the same continuous village scene, connected by dusty paths, fields, low stone walls and village houses. Every subject should be in focus and equally readable visually.',
@@ -598,21 +599,3 @@ async function generateCover(tag: string, onlyIfMissing: boolean, archive: Story
       loaded = await loadPhotos(stored.map((u) => [u]));
       sourceKind = 'stored-photos';
     }
-    if (!loaded.length) {
-      loaded = await loadPhotos(photos.rendered);
-      sourceKind = 'rendered-frames';
-    }
-    if (!loaded.length) return done({ error: 'no news content or source images available for this reel', code: 'no_source_images', tag }, 422);
-    const decoded = loaded.filter((x) => x.img).map((x) => x.img!);
-    if (!decoded.length) return done({ error: 'no decodable source images available for this reel', code: 'no_source_images', tag }, 422);
-    bg = await collage(decoded);
-  }
-  const cover = await compose(bg);
-  const jpg = await cover.encodeJPEG(88);
-  const path = tag + '/cover.jpg';
-  await upload(path, jpg, 'image/jpeg');
-  const coverUrl = PUBLIC + '/reels/' + path + '?v=' + Date.now();
-  const saved = await sql`update public.reels set cover_url = ${coverUrl} where tag = ${tag} returning tag`;
-  if (!saved.length) return done({ error: 'reel not found', code: 'reel_not_found', tag }, 404);
-  return done({ ok: true, tag, cover_url: coverUrl, mode, sources: subjects.length || loaded.length, source_kind: sourceKind, subjects, row: true });
-}

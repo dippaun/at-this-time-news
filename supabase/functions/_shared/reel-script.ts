@@ -24,6 +24,13 @@ select p.id as post_id, p.story_id, p.headline, p.summary, p.caption, p.location
  where coalesce(s.kalavad, false) = true
    and coalesce(p.active, true) = true
    and coalesce(p.status, '') <> 'rejected'
+   and coalesce(p.validation->>'duplicate_of', '') = ''
+   and coalesce(p.validation->>'duplicate_reason', '') = ''
+   and not exists (
+     select 1 from public.reels r
+      where p.id = any(coalesce(r.post_ids, '{}'))
+         or coalesce(r.story_ids, '[]'::jsonb) @> to_jsonb(s.id)
+   )
    and s.published_at >= now() - interval '24 hours'
  order by coalesce(p.edited_at, p.pipeline_updated_at, s.published_at) desc, s.published_at desc
 `.trim();
@@ -146,14 +153,56 @@ export function isKalavadRow(row: Record<string, unknown> = {}) {
   return tag === 'kalavad' || tag === 'કાલાવડ';
 }
 
-export function selectLiveReelItems(rows: Record<string, unknown>[], now = Date.now()) {
+
+const SEASONAL_FESTIVALS = [
+  { re: /અષાઢી\s*બીજ|ashadhi\s*bij|રથયાત્રા|rathyatra/i, months: [6, 7] },
+  { re: /હોળી|ધૂળેટી|\bholi\b|\bdhuleti\b/i, months: [2, 3] },
+  { re: /દિવાળી|દીપાવલી|બેસતું\s*વર્ષ|\bdiwali\b/i, months: [10, 11] },
+  { re: /નવરાત્રી|નવરાત્રિ|\bnavratri\b/i, months: [9, 10, 11] },
+  { re: /ઉત્તરાયણ|મકર\s*સંક્રાંતિ|\buttarayan\b/i, months: [1] },
+  { re: /જન્માષ્ટમી|\bjanmashtami\b/i, months: [8, 9] },
+];
+
+export function isOutOfSeasonFestival(text: unknown, now = Date.now()) {
+  const s = decodeNewsText(text || '');
+  if (!s) return false;
+  const ist = new Date(Number(now) + 5.5 * 3600 * 1000);
+  const month = ist.getUTCMonth() + 1;
+  for (const f of SEASONAL_FESTIVALS) {
+    if (f.re.test(s) && !f.months.includes(month)) return true;
+  }
+  return false;
+}
+
+export function isDuplicatePost(row: any = {}) {
+  if (!row || typeof row !== 'object') return false;
+  if (row.duplicate_of) return true;
+  let val = row.validation;
+  if (typeof val === 'string') {
+    try { val = JSON.parse(val); } catch { val = null; }
+  }
+  if (val && typeof val === 'object') {
+    if (val.duplicate_of || val.duplicate_reason) return true;
+  }
+  return false;
+}
+
+export function selectLiveReelItems(rows: any[], now = Date.now(), opts: { usedStoryIds?: Iterable<number | string>; usedPostIds?: Iterable<number | string> } = {}) {
   const out: Record<string, unknown>[] = [];
   const seen = new Set<string>();
   for (const row of rows || []) {
     const published = row.published_at || row.story_published_at;
     if (!isKalavadRow(row) || !isFreshNews(published, now)) continue;
     if (String(row.status || '') === 'rejected') continue;
+    if (isDuplicatePost(row)) continue;
+    const copyPreview = [row.headline, row.title, row.summary, row.excerpt].filter(Boolean).join(' ');
+    if (isOutOfSeasonFestival(copyPreview, now)) continue;
+    const usedStories = opts?.usedStoryIds ? new Set([...opts.usedStoryIds].map(String)) : null;
+    const usedPosts = opts?.usedPostIds ? new Set([...opts.usedPostIds].map(String)) : null;
     const key = String(row.story_id || row.id || row.post_id);
+    const postKey = row.post_id != null ? String(row.post_id) : (row.id != null ? String(row.id) : '');
+    if (usedStories && usedStories.has(key)) continue;
+    if (usedPosts && postKey && usedPosts.has(postKey)) continue;
     if (seen.has(key)) continue;
     seen.add(key);
     const photo = preferReelPhoto(row, row);

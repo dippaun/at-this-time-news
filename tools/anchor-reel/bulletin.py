@@ -18,12 +18,12 @@ import tts
 import reel_script
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-GREET = ['નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ આજના મુખ્ય સમાચાર.']
-OUTRO = ['આ હતા આજના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ કાલાવડ.']
+GREET = ['નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ કાલાવડના મુખ્ય સમાચાર.']
+OUTRO = ['આ હતા કાલાવડના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ કાલાવડ.']
 # Kalavad daily bulletin (all stories Kalavad-primary): its own intro / outro and on-screen title
 GREET_K = ['નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ કાલાવડના મુખ્ય સમાચાર.']
 OUTRO_K = ['આ હતા કાલાવડના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ કાલાવડ.']
-TITLE_K = 'કાલાવડ ના આજના સમાચાર'
+TITLE_K = 'કાલાવડના મુખ્ય સમાચાર'
 SOURCES = (r'(divya ?bhaskar|sandesh|gujarat ?samachar|gujarati ?jagran|jagran|etv|akila|abp|asmita|tv9|news18|zee|times of india|\btoi\b|'
            r'dd news|gstv|vtv|bhaskar|morbi ?update|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|અકિલા|જાગરણ|ઈટીવી|ભાસ્કર)')
 SENSITIVE = (r'(દુષ્કર્મ|બળાત્કાર|છેડતી|અડપલાં|પોક્સો|pocso|rape|molest|sexual|આપઘાત|આત્મહત્યા|suicide|હત્યા|murder|ખૂન|લાશ|મૃતદેહ|'
@@ -515,7 +515,7 @@ def story_segment(r, kal, work):
     if not ok or len(got) < 0.75 * len(hw): kicker, hook = '', ''   # compose splits the headline itself
     return {'id': r['id'], 'headline': head, 'tag': tag, 'location': place, 'locality': locality, 'accent': 'agri' if r['category'] == 'Agriculture' else 'news',
             'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': align_lines_to_headline(reel_script.clean_story_lines(reel_script.dedupe_story_lines([[strip_platform(reel_script.strip_filler(l['say'])), l['quote']] for l in good if len(strip_platform(l['say'])) >= 12])), head, hay), 'checked': lines, 'kalavad_primary': kal,
-            'date_gu': date_gu(datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST)).split(' · ')[0] if r['published_at'] else '',
+            'date_gu': ('' if os.environ.get('OMIT_STORY_DATE', '1') == '1' else (date_gu(datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST)).split(' · ')[0] if r['published_at'] else '')),
             'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
 
 PRIVATE = r'(\(\d{1,3}\)|રહે\.|ઉ\.વ\.|\S+ભાઈ\s+\S+ભાઈ|\S+બેન\s+\S+ભાઈ)'   # extractive lines must not name private persons (age / address / full names)
@@ -730,7 +730,7 @@ def write_reel_meta(stories, out, segs=None):
         if l and l not in locs and l not in ('ગુજરાત',): locs.append(l)
     loc_line = ' · '.join(locs[:3]) or 'કાલાવડ, જામનગર'
     caption_txt = reel_script.strip_filler(reel_script.strip_publishers(
-        f"🎥 આજના મુખ્ય સમાચાર બુલેટિન | AT THIS TIME KALAVAD\n\n"
+        f"🎥 કાલાવડના મુખ્ય સમાચાર બુલેટિન | AT THIS TIME KALAVAD\n\n"
         f"{bullets}\n\n"
         f"📍 {loc_line}\n"
         f"🔔 રોજ તાજા સ્થાનિક સમાચાર અને બુલેટિન માટે એટ ધીસ ટાઈમ કાલાવડને ફોલો કરો\n"
@@ -904,7 +904,7 @@ def finish_prepared(work, shards):
     auto = [1.6, seg_starts[0] + 2.5] + [s + 4.0 for s in seg_starts[1:-1]] + [seg_starts[-1] + 2.5]
     job = {'style': os.environ.get('BULLETIN_STYLE', 'v3'),   # v3 = crimson poster (default), v2 = navy studio
            'date_gu': date_gu(), 'handle': '@at_this_time_kalavad', 'bumper_sec': bumper, 'timeline': timeline,
-           'title': TITLE_K if kal else 'આજના મુખ્ય સમાચાર',
+           'title': TITLE_K if kal else 'કાલાવડના મુખ્ય સમાચાર',
            'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent', 'date_gu')} for s in job_stories],
            'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
            'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **({'matte_video': os.path.splitext(talk)[0] + '-matte.mp4'} if live else {}),
@@ -989,7 +989,7 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, 
     auto = [1.6, seg_starts[0] + 2.5] + [s + 4.0 for s in seg_starts[1:-1]] + [seg_starts[-1] + 2.5]
     job = {'style': os.environ.get('BULLETIN_STYLE', 'v3'),   # v3 = crimson poster (default), v2 = navy studio
            'date_gu': date_gu(), 'handle': '@at_this_time_kalavad', 'bumper_sec': bumper, 'timeline': timeline,
-           'title': TITLE_K if kal else 'આજના મુખ્ય સમાચાર',
+           'title': TITLE_K if kal else 'કાલાવડના મુખ્ય સમાચાર',
            'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent', 'date_gu')} for s in job_stories],
            'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
            'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **({'matte_video': os.path.splitext(talk)[0] + '-matte.mp4'} if live else {}),

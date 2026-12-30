@@ -109,5 +109,35 @@ print('python helpers ok')
 `], { cwd: ROOT, encoding: 'utf8' });
 check(py.status === 0, 'python reel_script helpers match the Node checks' + (py.status ? ': ' + (py.stderr || py.stdout) : ''));
 
+
+// 7. Selection exclusions: rejected, duplicate_of, out-of-season festival, and already-in-another-reel
+const dec30 = Date.parse('2026-12-30T06:00:00Z');
+const candRows = [
+  { post_id: 101, story_id: 201, kalavad: true, status: 'approved', published_at: '2026-12-30T04:00:00Z', headline: 'કાલાવડમાં પાણીની પાઈપલાઈનનું સમારકામ', summary: 'કાલાવડમાં સમારકામ પૂર્ણ' },
+  { post_id: 102, story_id: 202, kalavad: true, status: 'rejected', published_at: '2026-12-30T04:00:00Z', headline: 'કાલાવડમાં રદ કરાયેલ પોસ્ટ', summary: 'રદ' },
+  { post_id: 103, story_id: 203, kalavad: true, status: 'approved', validation: { duplicate_of: 99, duplicate_reason: 'same_incident_already_published_to_instagram' }, published_at: '2026-12-30T04:00:00Z', headline: 'કાલાવડના સતીયા ગામમાં જમીન વિવાદ', summary: 'ડુપ્લિકેટ' },
+  { post_id: 104, story_id: 204, kalavad: true, status: 'approved', published_at: '2026-12-30T04:00:00Z', headline: 'અષાઢી બીજે કાલાવડના જુના રણુંજા ધામમાં જય બાબારી', summary: 'અષાઢી બીજ ઉત્સવ' },
+  { post_id: 105, story_id: 205, kalavad: true, status: 'approved', published_at: '2026-12-30T04:00:00Z', headline: 'કાલાવડમાં પહેલેથી રીલમાં આવેલા સમાચાર', summary: 'પહેલેથી રીલમાં' },
+];
+const picked = selectLiveReelItems(candRows, dec30, { usedStoryIds: [205], usedPostIds: [105] });
+check(picked.length === 1 && picked[0].post_id === 101, '7. selectLiveReelItems excludes rejected, duplicate_of, out-of-season festival, and already-used reel stories');
+check(/duplicate_of/.test(LIVE_KALAVAD_SQL) && /public\.reels/.test(LIVE_KALAVAD_SQL), '7. LIVE_KALAVAD_SQL excludes duplicate_of and stories already in public.reels');
+
+// 8. Branding, framing, music-off, cover single-horizon, and 1-reel/day cap checks
+const bulPy = fs.readFileSync(path.join(ROOT, 'tools/anchor-reel/bulletin.py'), 'utf8');
+const compPy = fs.readFileSync(path.join(ROOT, 'tools/anchor-reel/bulletin_compose.py'), 'utf8');
+const musicPy = fs.readFileSync(path.join(ROOT, 'tools/anchor-reel/music.py'), 'utf8');
+const wfYml = fs.readFileSync(path.join(ROOT, '.github/workflows/anchor-reel.yml'), 'utf8');
+const coverTs = fs.readFileSync(path.join(ROOT, 'supabase/functions/reel-cover/index.ts'), 'utf8');
+const bridgeTs = fs.readFileSync(path.join(ROOT, 'supabase/functions/atur-bridge/index.ts'), 'utf8');
+const igAutoJs = fs.readFileSync(path.join(ROOT, 'scripts/ig-autopublish.mjs'), 'utf8');
+
+check(bulPy.includes("TITLE_K = 'કાલાવડના મુખ્ય સમાચાર'") && !bulPy.includes('કાલાવડ ના') && !bulPy.includes('આજના મુખ્ય સમાચાર'), '8. bulletin.py uses કાલાવડના મુખ્ય સમાચાર with no કાલાવડ ના or આજના');
+check(!compPy.includes('કાલાવડ ના') && !compPy.includes('આજના મુખ્ય સમાચાર'), '8. bulletin_compose.py has no કાલાવડ ના or આજના મુખ્ય સમાચાર');
+check(compPy.includes('if BOXED and abs(_fz - 1.0) > 0.002 and _fz > 1.0:'), '8. bulletin_compose.py scales free cut-out cleanly without cropping the laptop edge');
+check(musicPy.includes('NO_MUSIC') && wfYml.includes("NO_MUSIC: '1'") && wfYml.includes("ELEVENLABS_SPEED: '1.20'"), '8. music bed disabled and tuned ElevenLabs voice settings set in anchor-reel.yml');
+check(coverTs.includes('ONLY ONE HORIZON LINE') && coverTs.includes('ONLY ONE SKY'), '8. reel-cover prompt enforces single-horizon continuous scene');
+check(bridgeTs.includes('reels_published_today') && igAutoJs.includes('daily_reel_limit_reached'), '8. 1-reel-per-IST-day cap wired in atur-bridge and ig-autopublish');
+
 if (fail) { console.error(fail + ' check(s) failed'); process.exit(1); }
 console.log('all reel-script checks passed');

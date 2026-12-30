@@ -56,6 +56,17 @@ async function publishReelFromDispatch() {
     console.log(JSON.stringify({ mode: 'reel', skipped: true, reason: 'already_published', tag: existing.tag || tag, ig_media_id: existing.ig_media_id, ig_published_at: existing.ig_published_at }));
     return;
   }
+  if (!process.argv.includes('--allow-extra-reel')) {
+    try {
+      const todayStats = await callAturBridge({ op: 'ig_published_today' });
+      const reelsToday = Number(todayStats?.reels_published_today || 0);
+      const reelLimit = Number(todayStats?.reel_limit || 1);
+      if (reelsToday >= reelLimit) {
+        console.log(JSON.stringify({ mode: 'reel', skipped: true, reason: 'daily_reel_limit_reached', reels_published_today: reelsToday, reel_limit: reelLimit, tag: existing?.tag || tag }));
+        return;
+      }
+    } catch { /* ignore if bridge unavailable in dry-run */ }
+  }
   let resolvedCover = {};
   if (existing) {
     resolvedCover = await resolveReelCover(existing, { live });
