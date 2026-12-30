@@ -663,7 +663,32 @@ if V3:
                 else: over(wl, ci, 20, 22)
                 break
         iv = int((tsec - OFF) * FPS); src = blink(anchor_src(max(0, iv)).copy(), blink_amt(tsec)); img, mat = head_motion(src, _AMIX[0] if (SMOOTH and LIVE and _AMIX[0] is not None) else MATTE, tsec, iv)
-        br = 1 if BOXED else 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2); aw2, ah2 = int(aw * br), int(ah * br)
+        # Reference-style hard-cut framing jumps on beat boundaries (medium -> closer jump cut -> wider -> slow zoom-in)
+        _mode = 0
+        if os.environ.get('REF_FRAMING', '1') != '0':
+            _beat_idx = 0
+            for _bi, (_ca, _cb, _) in enumerate(CH):
+                if tsec >= _ca: _beat_idx = _bi // 2
+            _mode = _beat_idx % 4
+            if _mode == 1:
+                _fz = 1.11   # closer jump-cut framing (hard cut)
+            elif _mode == 2:
+                _fz = 0.96   # slightly wider framing (hard cut)
+            elif _mode == 3:
+                _fz = 1.00 + 0.07 * min(1.0, max(0.0, tl / max(L, 0.1)))   # slow digital zoom-in
+            else:
+                _fz = 1.00   # medium chest-up framing
+            if abs(_fz - 1.0) > 0.002 and _fz > 1.0:
+                _ih, _iw = img.shape[:2]
+                _cw, _ch = int(_iw / _fz), int(_ih / _fz)
+                _cx = max(0, min(_iw - _cw, int(A['face_x'] - _cw / 2)))
+                _cy = max(0, min(_ih - _ch, int(max(0, A['head_top'] - 25))))
+                img = cv2.resize(img[_cy:_cy + _ch, _cx:_cx + _cw], (_iw, _ih), interpolation=cv2.INTER_LINEAR)
+                mat = cv2.resize(mat[_cy:_cy + _ch, _cx:_cx + _cw], (_iw, _ih), interpolation=cv2.INTER_LINEAR)
+            elif _fz < 1.0 and not BOXED:
+                pass
+        br = (1 if BOXED else (0.96 if (os.environ.get('REF_FRAMING', '1') != '0' and _mode == 2) else 1 + 0.004 * math.sin(tsec * 2 * math.pi / 4.2)))
+        aw2, ah2 = int(aw * br), int(ah * br)
         img = cv2.resize(img, (aw2, ah2), interpolation=cv2.INTER_AREA); mat = cv2.resize(mat, (aw2, ah2))[..., None]
         fr[PY:PY + PH, PX:PX + PW] = fr[PY:PY + PH, PX:PX + PW] * (1 - RMASK) + wl * RMASK
         if BOXED:   # studio window: drop shadow, white rim, the desk shot itself

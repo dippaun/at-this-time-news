@@ -51,7 +51,10 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.5-flash-lite   # valid GA id; bulletin.py also tries gemini-3.5-flash / flash-lite-latest
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-      ELEVENLABS_VOICE_ID: ${{ inputs.voice || '6oIHlOjYXVFXVKDotkyD' }}
+      ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'B496r4Ryt2z9FnHbUGsQ' }}
+      ELEVENLABS_STABILITY: '0.50'
+      ELEVENLABS_SIMILARITY: '0.85'
+      ELEVENLABS_SPEED: '1.20'
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
       REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
@@ -199,7 +202,10 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.5-flash-lite   # valid GA id; bulletin.py also tries gemini-3.5-flash / flash-lite-latest
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-      ELEVENLABS_VOICE_ID: ${{ inputs.voice || '6oIHlOjYXVFXVKDotkyD' }}
+      ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'B496r4Ryt2z9FnHbUGsQ' }}
+      ELEVENLABS_STABILITY: '0.50'
+      ELEVENLABS_SIMILARITY: '0.85'
+      ELEVENLABS_SPEED: '1.20'
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
       REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
@@ -392,7 +398,10 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.5-flash-lite   # valid GA id; bulletin.py also tries gemini-3.5-flash / flash-lite-latest
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-      ELEVENLABS_VOICE_ID: ${{ inputs.voice || '6oIHlOjYXVFXVKDotkyD' }}
+      ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'B496r4Ryt2z9FnHbUGsQ' }}
+      ELEVENLABS_STABILITY: '0.50'
+      ELEVENLABS_SIMILARITY: '0.85'
+      ELEVENLABS_SPEED: '1.20'
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
       REPORTER: ${{ vars.REEL_REPORTER || 'v3' }}   # default v3 = our seated desk anchor with the AT THIS TIME KALAVAD laptop (presenter-v3, small cut-out, no name strip); v2 = old cut-out presenter
@@ -598,4 +607,3 @@ jobs:
         run: |
           cp out/reel.mp4 out/bulletin.mp4
           gh release view anchor-bulletin-latest >/dev/null 2>&1 || gh release create anchor-bulletin-latest --title "AT THIS TIME – આજના મુખ્ય સમાચાર (latest)" --notes "Latest AI-anchor bulletin. Replaced on every run." --latest=false --target "${RELEASE_TARGET:-${{ github.sha }}}"
-          gh release upload anchor-bulletin-latest out/bulletin.mp4 out/poster.jpg --clobber

@@ -10,7 +10,7 @@ The API key is read from the environment only and is never printed or written an
 import os, re, json, base64, asyncio, urllib.request, urllib.error, subprocess
 
 EDGE_VOICE = os.environ.get('EDGE_VOICE', 'gu-IN-DhwaniNeural')          # or gu-IN-NiranjanNeural
-EL_VOICE = os.environ.get('ELEVENLABS_VOICE_ID', '6oIHlOjYXVFXVKDotkyD')  # AT THIS TIME Kalavad Anchor (Deep's cloned anchor voice, 28 Dec 2026)
+EL_VOICE = os.environ.get('ELEVENLABS_VOICE_ID', 'B496r4Ryt2z9FnHbUGsQ')  # AT THIS TIME Kalavad Anchor Clean (Deep's cloned voice, tuned to ref ~131 wpm)
 EL_MODEL = os.environ.get('ELEVENLABS_MODEL', 'eleven_v3')   # eleven_v3 supports Gujarati (gu); eleven_multilingual_v2 does not and garbles it
 EL_LANGUAGE = os.environ.get('ELEVENLABS_LANGUAGE', 'gu')   # force Gujarati pronunciation
 EL_CANDIDATES = {  # shortlist from the public voice library (see samples/voices)
@@ -114,13 +114,15 @@ def elevenlabs(text, out, voice=EL_VOICE, model=EL_MODEL):
     from gujarati_text import decode_news_text
     text = decode_news_text(text)
     if str(model).startswith('eleven_v3'):
-        # eleven_v3: stability 0.5 + similarity 0.8 tested clean for Gujarati; no style / speaker-boost fields.
+        # eleven_v3 tuned to reference anchor (130-140 wpm, upbeat, authoritative, clean Gujarati)
         settings = {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.50')),
-                    'similarity_boost': float(os.environ.get('ELEVENLABS_SIMILARITY', '0.80'))}
+                    'similarity_boost': float(os.environ.get('ELEVENLABS_SIMILARITY', '0.85')),
+                    'speed': float(os.environ.get('ELEVENLABS_SPEED', '1.20'))}
     else:
         settings = {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.40')),      # lower = more expressive, human delivery
-                    'similarity_boost': float(os.environ.get('ELEVENLABS_SIMILARITY', '0.80')),
+                    'similarity_boost': float(os.environ.get('ELEVENLABS_SIMILARITY', '0.85')),
                     'style': float(os.environ.get('ELEVENLABS_STYLE', '0.45')),               # personality / vocal nuance
+                    'speed': float(os.environ.get('ELEVENLABS_SPEED', '1.15')),
                     'use_speaker_boost': True}
     body = {'text': text, 'model_id': model, 'voice_settings': settings}
     if EL_LANGUAGE:
