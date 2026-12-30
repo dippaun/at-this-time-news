@@ -1,3 +1,4 @@
+import { captionHtml } from './caption-html.js';
 import { decodeHtmlEntities, decodeNewsText } from '../lib/html-entities.mjs';
 // AT THIS TIME · Kalavad Control Room — permanent client-side admin on GitHub Pages.
 // Auth + data: Supabase (publishable key only; every permission is enforced by Postgres RLS on the server).
@@ -1263,7 +1264,7 @@ async function tickAturBody() {
 }
 
 // ---------- editor sheet with 4:5 Instagram mockup ----------
-const hashHtml = (s) => esc(s).replace(/#[\p{L}\p{N}_]+/gu, (m) => `<span class="ht">${m}</span>`);
+const hashHtml = (s) => captionHtml(s, esc);
 async function openPost(id) {
   const { data: p, error } = await sb.from('posts').select('*, story:stories(*)').eq('id', id).single(); if (error) return toast(error.message, 'err');
   delete p._s2;
