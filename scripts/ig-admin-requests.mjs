@@ -113,7 +113,7 @@ async function main() {
     try {
       if (req.kind === 'post') {
         const post = { ...req.post, caption: req.caption };
-        result = await publishCarouselPost(post, { live: true });
+        result = await publishCarouselPost(post, { live: true, gatePath: 'admin_upload' });
       } else {
         const cover = await resolveReelCover(req.reel, { live: true });
         result = await publishReelVideo({ videoUrl: req.reel?.url, caption: req.caption, coverUrl: cover.coverUrl }, { live: true });
@@ -129,6 +129,11 @@ async function main() {
       });
       console.log(JSON.stringify({ request: req.id, kind: req.kind, status: 'published', ig_media_id: result.ig_media_id }));
       done++;
+    } else if (result?.retry && String(result?.reason || '').startsWith('ai_check_')) {
+      // AI check could not finish (or photo repair still failing): do not publish, put the request back so it is checked again later.
+      await callAturBridge({ op: 'ig_finish_publish_request', id: req.id, status: 'queued' });
+      console.log(JSON.stringify({ request: req.id, status: 'queued', reason: result.reason, message: scrub(result.error) }));
+      break;
     } else if (result?.dryRun) {
       await callAturBridge({ op: 'ig_finish_publish_request', id: req.id, status: 'queued' });
       console.log(JSON.stringify({ request: req.id, status: 'queued', reason: 'dry_run' }));

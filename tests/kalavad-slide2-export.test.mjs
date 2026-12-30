@@ -142,7 +142,7 @@ test('publishing renders missing Slide 2 and refuses incomplete carousels', asyn
   };
   t.after(() => { globalThis.fetch = originalFetch; });
   const { publishCarouselPost } = await import('../lib/ig-autopublish.mjs');
-  const send = () => publishCarouselPost({ ...scenario.post }, { live: true, igUserId: 'test', accessToken: 'test', sleep: async () => {}, maxPolls: 1 });
+  const send = () => publishCarouselPost({ ...scenario.post }, { live: true, prePostGate: false, igUserId: 'test', accessToken: 'test', sleep: async () => {}, maxPolls: 1 });
 
   reset();
   let res = await send();
@@ -179,11 +179,11 @@ test('publishing renders missing Slide 2 and refuses incomplete carousels', asyn
   }
 
   reset();
-  res = await publishCarouselPost({ ...scenario.post, slides: [scenario.post.frame_url] }, { live: true, rerenderBand: false, igUserId: 'test', accessToken: 'test', fetchFn: globalThis.fetch, sleep: async () => {} });
+  res = await publishCarouselPost({ ...scenario.post, slides: [scenario.post.frame_url] }, { live: true, prePostGate: false, rerenderBand: false, igUserId: 'test', accessToken: 'test', fetchFn: globalThis.fetch, sleep: async () => {} });
   assert.equal(res.reason, 'duplicate_slide2_url');
-  res = await publishCarouselPost({ ...scenario.post, slides: [] }, { live: true, rerenderBand: false, igUserId: 'test', accessToken: 'test', fetchFn: globalThis.fetch, sleep: async () => {} });
+  res = await publishCarouselPost({ ...scenario.post, slides: [] }, { live: true, prePostGate: false, rerenderBand: false, igUserId: 'test', accessToken: 'test', fetchFn: globalThis.fetch, sleep: async () => {} });
   assert.equal(res.reason, 'missing_public_slide2_url');
-  res = await publishCarouselPost({ ...scenario.post }, { live: true, rerenderBand: false, igUserId: 'test', accessToken: 'test', fetchFn: globalThis.fetch, sleep: async () => {} });
+  res = await publishCarouselPost({ ...scenario.post }, { live: true, prePostGate: false, rerenderBand: false, igUserId: 'test', accessToken: 'test', fetchFn: globalThis.fetch, sleep: async () => {} });
   assert.equal(res.reason, 'slide1_unavailable');
   assert.equal(graphCalls.length, 0);
 

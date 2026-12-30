@@ -951,11 +951,18 @@ const VIEWS = {
 
 // ---------- queue cards ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Pre-post AI check result (posts.validation.ai_prepost), written right before any Instagram publish attempt.
+function aiGateNote(p) {
+  const g = p && p.validation && p.validation.ai_prepost;
+  if (!g || g.allow === true || !g.plain_reason) return '';
+  const label = g.verdict === 'retry' ? (lang === 'gu' ? 'AI ચકાસણી બાકી' : 'AI check pending') : (lang === 'gu' ? 'AI ચકાસણીમાં રોકાયું' : 'Blocked by AI check');
+  return `<p class="ai-gate-note" data-ai-gate="${esc(g.verdict || '')}" style="margin:6px 0 0;font-size:12px;color:#f0b35a"><b>${esc(label)}:</b> ${esc(g.plain_reason)}</p>`;
+}
 function postCard(p) {
   const fr = frameList(p), pending = p.admin_version > p.admin_synced_version, igPub = isIgPublished(p), ed = can.edit() && !igPub;
   return `<article class="pcard" data-id="${p.id}" data-story-id="${p.story_id || ''}" data-status="${esc(p.status)}" tabindex="0">
     <div class="pimg">${trk(p)}${statusChip(igPub ? 'published' : p.status)}${promo().badge(p)}${fr.length > 1 ? `<span class="cnt">1/${fr.length}</span><div class="dots">${fr.map(() => '<i></i>').join('')}</div>${cnav()}` : ''}${pending ? `<span class="sync-dot" title="${esc(t('pendingSync'))}"></span>` : ''}</div>
-    <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>${val().box(p, '', can.edit())}
+    <div class="pbody"><h4 data-edit class="gu">${esc(p.headline)}</h4>${val().box(p, '', can.edit())}${aiGateNote(p)}
       <div class="meta">${rm().box(p)}${ic('pin')}<span>${esc(p.location || p.story?.place || 'કાલાવડ')}</span><span>·</span><span>${ago(p.story?.published_at || p.created_at)}</span>${igPub && p.ig_published_at ? `<span class="pub-at" title="Instagram">${ic('check')} ${esc(lang === 'gu' ? 'પ્રકાશિત' : 'Published')} ${esc(fmt(p.ig_published_at))}</span>` : ''}${can.edit() ? `<button class="btn sm sp" data-edit>${ic('wand')} ${esc(t('edit'))}</button>` : `<button class="btn sm sp" data-edit>${esc(t('open'))}</button>`}</div>
       ${can.edit() ? `<div class="atur-studio" data-atur-box>
         <div class="atur-hdr"><span>⚡ Deep Live Studio</span><em class="atur-st" data-atur-st></em></div>

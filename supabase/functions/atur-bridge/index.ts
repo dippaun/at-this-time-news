@@ -653,6 +653,39 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
     return json({ ok: true });
   }
 
+  // Pre-post AI gate (worker only): merge the verdict into posts.validation.ai_prepost without touching other fields or rev.
+  if (op === 'save_ai_gate') {
+    const postId = Number(body.post_id);
+    if (!Number.isInteger(postId) || postId <= 0) return json({ error: 'invalid post_id' }, 400);
+    const verdict = body.verdict;
+    if (!verdict || typeof verdict !== 'object' || Array.isArray(verdict)) return json({ error: 'invalid verdict' }, 400);
+    const [row] = await sql`update public.posts
+      set validation = coalesce(validation, '{}'::jsonb) || jsonb_build_object('ai_prepost', ${sql.json(verdict)}::jsonb)
+      where id = ${postId}
+      returning id, validation`;
+    if (!row) return json({ error: 'post not found' }, 404);
+    return json({ ok: true, post_id: postId, ai_prepost: row.validation?.ai_prepost ?? null });
+  }
+
+  // Pre-post AI gate photo repair (worker only): point the post at a replacement photo before re-rendering its slides.
+  if (op === 'set_gate_photo') {
+    const postId = Number(body.post_id);
+    const url = String(body.photo_url || '').trim();
+    if (!Number.isInteger(postId) || postId <= 0) return json({ error: 'invalid post_id' }, 400);
+    if (!/^https:\/\//i.test(url) || url.length > 1000) return json({ error: 'invalid photo_url' }, 400);
+    const [p] = await sql`select id, story_id, media_override, poster_layout from public.posts where id = ${postId} limit 1`;
+    if (!p) return json({ error: 'post not found' }, 404);
+    if (p.story_id) await sql`update public.stories set image_url = ${url}, synced_at = now() where id = ${p.story_id}`;
+    const mo = p.media_override && typeof p.media_override === 'object' && p.media_override.url && p.media_override.kind !== 'video'
+      ? { ...p.media_override, url } : p.media_override;
+    let lay = p.poster_layout;
+    if (lay && typeof lay === 'object' && Array.isArray(lay.slots) && lay.slots.length) {
+      lay = { ...lay, slots: lay.slots.map((slot: any, i: number) => i !== 0 ? slot : (typeof slot === 'string' ? url : { ...(slot || {}), url })) };
+    }
+    await sql`update public.posts set media_override = ${mo ? sql.json(mo) : null}, poster_layout = ${lay ? sql.json(lay) : null} where id = ${postId}`;
+    return json({ ok: true, post_id: postId, photo_url: url });
+  }
+
   return json({ error: `unknown op: ${op}` }, 400);
 }
 

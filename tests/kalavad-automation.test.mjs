@@ -250,7 +250,7 @@ test('IG Auto-Publisher: defaults strictly to DRY-RUN with zero network calls', 
       slides: ['https://ieuvqiuzqyqfiiayafqo.supabase.co/storage/v1/object/public/posters/s2.jpg'],
     },
     {
-      env: { IG_AUTOPUBLISH_ENABLED: 'false' },
+      env: { IG_AUTOPUBLISH_ENABLED: 'false' }, prePostGate: false,
       fetchFn: async () => {
         fetchCalled = true;
         throw new Error('must not call network in dry-run');
@@ -297,7 +297,7 @@ test('IG Auto-Publisher: live mode executes full 4-step Meta Carousel API and en
   ];
 
   const batch = await publishBatch(posts, {
-    live: true,
+    live: true, prePostGate: false,
     maxPerRun: 1,
     delayMs: 0,
     igUserId: '17841400000',
