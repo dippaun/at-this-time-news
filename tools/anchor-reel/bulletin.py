@@ -288,15 +288,18 @@ def branded_frame(r, work):
 def by_ids(c, ids):
     rows = []
     sel = _sel(c)
+    from reel_selection_gate import VerifiedConnection
+    gated = isinstance(c, VerifiedConnection)
+    src = c.conn if gated else c
     for i in ids:
         # An item can carry several posts (older duplicates / stale re-generations). Prefer the approved,
         # most recently updated post so a stale duplicate never puts another story's headline on screen.
-        r = c.execute(sel + "where i.id=? order by case when p.status='approved' then 0 else 1 end, p.updated_at desc, p.id desc limit 1", (i,)).fetchone()
+        r = src.execute(sel + "where i.id=? order by case when p.status='approved' then 0 else 1 end, p.updated_at desc, p.id desc limit 1", (i,)).fetchone()
         if not r:  # item without a draft post yet
-            r = c.execute(sel.replace('join posts', 'left join posts') + 'where i.id=? limit 1', (i,)).fetchone()
+            r = src.execute(sel.replace('join posts', 'left join posts') + 'where i.id=? limit 1', (i,)).fetchone()
         if not r: raise SystemExit(f'story {i} not found')
         rows.append(r)
-    return rows
+    return c.filter(rows) if gated else rows
 
 # ---------------- facts + script ----------------
 def article(url):
@@ -1049,6 +1052,17 @@ def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=
     target = max(4, min(5, count or 5))
     exact = bool(ids) and os.environ.get('BULLETIN_EXACT') == '1'   # admin selection: these stories, this order, no filters/backfill
     if exact: return run_exact(c, ids, out, anchor, stills, work)
+    # Automatic bulletins: verify against Supabase before initial selection, explicit ids, backfill or ticker.
+    from reel_selection_gate import VerifiedConnection
+    def reel_eligible(r):
+        if ids: return True  # fully checked below
+        text = ' '.join([r['title'] or '', r['headline'] or '', r['summary'] or ''])
+        if usable_text(r) < 40: return False
+        # Save AI calls: existing bulletin rules already exclude these stories.
+        if (r['category'] or '') == 'Crime' or re.search(SENSITIVE, text, re.I): return False
+        if os.environ.get('BULLETIN_MODE', 'kalavad') == 'kalavad' and not kalavad_primary(r): return False
+        return True
+    c = VerifiedConnection(c, eligible=reel_eligible)
     if ids: rows, ticker = by_ids(c, ids), []
     elif os.environ.get('BULLETIN_MODE', 'kalavad') == 'kalavad': rows, ticker = pick_kalavad(c, max(4, min(6, count or 5)))
     else: rows, ticker = pick(c, count)

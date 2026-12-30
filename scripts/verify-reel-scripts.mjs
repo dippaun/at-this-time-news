@@ -64,7 +64,7 @@ const now = Date.parse('2026-12-22T12:00:00.000Z');
 const liveRows = [
   {
     post_id: 1, story_id: 11, kalavad: true, status: 'draft',
-    headline: 'તાજી હેડલાઇન', summary: 'તાજી વિગત',
+    headline: 'કાલાવડમાં તાજી હેડલાઇન', summary: 'કાલાવડમાં તાજી વિગત',
     published_at: '2026-12-22T08:00:00.000Z',
     media_override: { url: 'https://ieuvqiuzqyqfiiayafqo.supabase.co/storage/v1/object/public/post-media/ai/ref-11.jpg', source: 'ai-ref' },
     image_url: 'https://example-publisher.test/watermarked.jpg',
@@ -81,6 +81,7 @@ const liveRows = [
     published_at: '2026-12-22T09:00:00.000Z',
   },
 ];
+for (const row of liveRows) { if (!row.validation) row.validation = { ai_prepost: { verdict: 'pass', allow: true, gate_version: 2 } }; }
 const live = selectLiveReelItems(liveRows, now);
 check(live.length === 1 && live[0].story_id === 11, '4. live query keeps only fresh last-24h Kalavad items');
 check(live[0].photo_via === 'ai-ref' && /ai\/ref-11/.test(live[0].photo_url), '4. live selection prefers media_override ai-ref photos');
@@ -119,6 +120,7 @@ const candRows = [
   { post_id: 104, story_id: 204, kalavad: true, status: 'approved', published_at: '2026-12-30T04:00:00Z', headline: 'અષાઢી બીજે કાલાવડના જુના રણુંજા ધામમાં જય બાબારી', summary: 'અષાઢી બીજ ઉત્સવ' },
   { post_id: 105, story_id: 205, kalavad: true, status: 'approved', published_at: '2026-12-30T04:00:00Z', headline: 'કાલાવડમાં પહેલેથી રીલમાં આવેલા સમાચાર', summary: 'પહેલેથી રીલમાં' },
 ];
+for (const row of candRows) { if (!row.validation) row.validation = { ai_prepost: { verdict: 'pass', allow: true, gate_version: 2 } }; }
 const picked = selectLiveReelItems(candRows, dec30, { usedStoryIds: [205], usedPostIds: [105] });
 check(picked.length === 1 && picked[0].post_id === 101, '7. selectLiveReelItems excludes rejected, duplicate_of, out-of-season festival, and already-used reel stories');
 check(/duplicate_of/.test(LIVE_KALAVAD_SQL) && /public\.reels/.test(LIVE_KALAVAD_SQL), '7. LIVE_KALAVAD_SQL excludes duplicate_of and stories already in public.reels');

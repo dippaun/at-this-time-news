@@ -124,7 +124,7 @@ def fetch_live_kalavad(req_url=None, secret=None):
     secret = secret or os.environ.get('KALAVAD_SYNC_SECRET') or ''
     if not secret:
         raise SystemExit('hydrate: KALAVAD_SYNC_SECRET is missing')
-    body = json.dumps({'action': 'live_kalavad'}).encode()
+    body = json.dumps({'action': 'live_kalavad', 'include_unchecked': True}).encode()
     req = urllib.request.Request(req_url, data=body, method='POST', headers={
         'content-type': 'application/json', 'x-sync-secret': secret,
     })

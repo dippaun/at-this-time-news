@@ -1,4 +1,5 @@
 import { decodeNewsText } from './html-entities.ts';
+import { reelStoryTextProblem, storedReelVerdict, reelVerdictPasses, reelVerdictStale, prepareVerifiedReelRows } from './reel-story-gate.ts';
 // Deno copy of lib/reel-script.mjs for Edge Functions. Keep behaviour identical.
 import NEWSROOM_REF from './gujarati-newsroom-script.json' with { type: 'json' };
 import { isFreshNews, MAX_NEWS_AGE_HOURS } from './news-age.ts';
@@ -187,7 +188,7 @@ export function isDuplicatePost(row: any = {}) {
   return false;
 }
 
-export function selectLiveReelItems(rows: any[], now = Date.now(), opts: { usedStoryIds?: Iterable<number | string>; usedPostIds?: Iterable<number | string> } = {}) {
+export function selectLiveReelItems(rows: any[], now = Date.now(), opts: { usedStoryIds?: Iterable<number | string>; usedPostIds?: Iterable<number | string>; deferUnchecked?: boolean } = {}) {
   const out: Record<string, unknown>[] = [];
   const seen = new Set<string>();
   for (const row of rows || []) {
@@ -195,6 +196,17 @@ export function selectLiveReelItems(rows: any[], now = Date.now(), opts: { usedS
     if (!isKalavadRow(row) || !isFreshNews(published, now)) continue;
     if (String(row.status || '') === 'rejected') continue;
     if (isDuplicatePost(row)) continue;
+    if (reelStoryTextProblem(row)) continue;
+    const reelVerdict = storedReelVerdict(row);
+    let reelAi = reelVerdict.value;
+    if ((!reelVerdict.present || reelVerdictStale(row)) && opts.deferUnchecked) {
+      // Hydration only: the renderer runs the existing AI check before choosing this story.
+      reelAi = null;
+    } else if (!reelVerdict.present || reelVerdictStale(row)) {
+      continue; // Unchecked stories must go through selectVerifiedLiveReelItems first.
+    } else if (!reelVerdictPasses(reelAi)) {
+      continue;
+    }
     const copyPreview = [row.headline, row.title, row.summary, row.excerpt].filter(Boolean).join(' ');
     if (isOutOfSeasonFestival(copyPreview, now)) continue;
     const usedStories = opts?.usedStoryIds ? new Set([...opts.usedStoryIds].map(String)) : null;
@@ -216,4 +228,18 @@ export function selectLiveReelItems(rows: any[], now = Date.now(), opts: { usedS
     });
   }
   return out;
+}
+
+/** Select reel stories, running the existing AI check for stories without a current verdict. */
+export async function selectVerifiedLiveReelItems(rows: any[] = [], now = Date.now(), opts: any = {}) {
+  const candidates = selectLiveReelItems(rows, now, { ...opts, deferUnchecked: true });
+  const original = new Map<string, any>();
+  for (const row of rows || []) original.set(String(row.story_id || row.id || row.post_id), row);
+  // Preserve original rows so the AI check sees the same content as the feed publisher.
+  const toCheck = candidates.map((r: any) => {
+    const o = original.get(String(r.story_id || r.id || r.post_id));
+    return o && String(o.post_id ?? '') === String(r.post_id ?? '') ? o : r;
+  });
+  const verified = await prepareVerifiedReelRows(toCheck as any, opts as any);
+  return selectLiveReelItems(verified, now, { ...opts, deferUnchecked: false });
 }

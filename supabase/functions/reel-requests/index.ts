@@ -11,7 +11,7 @@ import { decodeNewsRecord } from '../_shared/html-entities.ts';
 //                             'ready' also upserts public.reels so the reel shows in the admin + portal lists.
 // Nothing secret is logged or returned.
 import postgres from 'npm:postgres@3.4.5';
-import { preferReelPhoto, selectLiveReelItems } from '../_shared/reel-script.ts';
+import { preferReelPhoto, selectLiveReelItems, selectVerifiedLiveReelItems } from '../_shared/reel-script.ts';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 2, prepare: false, idle_timeout: 20 });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(decodeNewsRecord(b)), { status, headers: { 'content-type': 'application/json' } });
@@ -121,7 +121,7 @@ Deno.serve(async (req) => {
 
     if (body.action === 'live_kalavad') {
       const rows = await sql`
-        select p.id as post_id, p.story_id, p.headline, p.summary, p.caption, p.location, p.status, p.validation, p.media_override,
+        select p.id as post_id, p.story_id, p.headline, p.summary, p.caption, p.location, p.status, p.validation, p.media_override, p.rev, p.slide2, p.caption_parts, p.keyword, s.title as story_title, s.body as story_body, s.link as story_link, s.image_url as story_image_url,
                p.frame_url, p.reel_frame_url, p.slides, p.edited_at, p.admin_version, p.active, p.keywords, p.category, p.focus,
                s.id, s.title, s.excerpt, s.body, s.link, s.publisher, s.image_url, s.published_at, s.place, s.kalavad, s.tag, s.kscore, s.via, s.public_url
           from public.posts p
@@ -138,7 +138,10 @@ Deno.serve(async (req) => {
            )
            and s.published_at >= now() - interval '24 hours'
          order by coalesce(p.edited_at, p.pipeline_updated_at, s.published_at) desc, s.published_at desc`;
-      const live = selectLiveReelItems(rows as any);
+      // The renderer also receives unchecked candidates and runs the AI check before choosing any story.
+      const live = body.include_unchecked === true
+        ? selectLiveReelItems(rows as any, Date.now(), { deferUnchecked: true })
+        : await selectVerifiedLiveReelItems(rows as any);
       const stories = live.map((r: any) => ({
         id: r.story_id || r.id, title: r.headline || r.title, excerpt: r.summary || r.excerpt, body: r.body || r.summary,
         link: r.link, publisher: r.publisher, image_url: r.photo_url || '', published_at: r.published_at,
@@ -247,6 +250,26 @@ Deno.serve(async (req) => {
       }
       return json({ ok: true });
     }
+    if (body.action === 'reel_gate_rows') {
+      // Authoritative Supabase rows for the automatic bulletin renderer. Read-only.
+      const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter((n: number) => Number.isSafeInteger(n) && n > 0).slice(0, 300);
+      const links = (Array.isArray(body.links) ? body.links : []).filter((l: unknown) => typeof l === 'string' && l.length > 0).slice(0, 300) as string[];
+      if (!ids.length && !links.length) return json({ ok: true, rows: [] });
+      const rows = await sql`
+        select p.*, p.id as post_id,
+               s.title as story_title, s.excerpt as story_excerpt, s.body as story_body,
+               s.link as story_link, s.publisher as story_publisher, s.image_url as story_image_url,
+               s.published_at as story_published_at, s.place as story_place, s.tag as story_tag, s.kalavad as story_kalavad
+          from public.stories s
+          join public.posts p on p.story_id = s.id
+         where s.id = any(${ids}::bigint[]) or s.link = any(${links}::text[])
+         order by case when p.status = 'approved' or p.status = 'published' then 0 else 1 end, p.id desc
+        `;
+      return new Response(JSON.stringify({ ok: true, rows: rows.map((r: any) => ({ ...r, full_gate_post: true })) }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
+
     return json({ error: 'unknown action' }, 400);
   } catch (e) {
     console.error('reel-requests error', (e as Error).message?.slice(0, 300));
