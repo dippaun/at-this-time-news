@@ -798,3 +798,4 @@ for i in range(N):
         out = fr
         # bumper exit wipe continues over first frames
         if tsec < BUMP:
+            b = bumper(i); w_ = (tsec - (BUMP - 0.45)) / 0.45
