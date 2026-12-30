@@ -599,3 +599,21 @@ async function generateCover(tag: string, onlyIfMissing: boolean, archive: Story
       loaded = await loadPhotos(stored.map((u) => [u]));
       sourceKind = 'stored-photos';
     }
+    if (!loaded.length) {
+      loaded = await loadPhotos(photos.rendered);
+      sourceKind = 'rendered-frames';
+    }
+    if (!loaded.length) return done({ error: 'no news content or source images available for this reel', code: 'no_source_images', tag }, 422);
+    const decoded = loaded.filter((x) => x.img).map((x) => x.img!);
+    if (!decoded.length) return done({ error: 'no decodable source images available for this reel', code: 'no_source_images', tag }, 422);
+    bg = await collage(decoded);
+  }
+  const cover = await compose(bg);
+  const jpg = await cover.encodeJPEG(88);
+  const path = tag + '/cover.jpg';
+  await upload(path, jpg, 'image/jpeg');
+  const coverUrl = PUBLIC + '/reels/' + path + '?v=' + Date.now();
+  const saved = await sql`update public.reels set cover_url = ${coverUrl} where tag = ${tag} returning tag`;
+  if (!saved.length) return done({ error: 'reel not found', code: 'reel_not_found', tag }, 404);
+  return done({ ok: true, tag, cover_url: coverUrl, mode, sources: subjects.length || loaded.length, source_kind: sourceKind, subjects, row: true });
+}
