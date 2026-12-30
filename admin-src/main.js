@@ -9,7 +9,7 @@ import { promoModule } from './promo.js';
 import { liveModule } from './live.js';
 import { radarModule } from './radar.js';
 import { socialModule } from './social.js';
-import { validationModule, isNC, tabFilter } from './validation.js';
+import { validationModule, isNC, tabFilter, freshSinceIso } from './validation.js';
 import { createPostModule } from './create-post.js';
 import { instagramPublish } from './instagram-publish.js';
 import { packSlide2, resolveSlide2, SLIDE2_FOOTER, SLIDE2_KICKER } from '../lib/slide2.mjs';
@@ -766,21 +766,56 @@ const VIEWS = {
     $$('[data-tab]', v).forEach((b) => b.addEventListener('click', () => { f.status = b.dataset.tab; VIEWS.drafts(v, live); }));
     $('#konly', v).addEventListener('change', (e) => { f.kalavad = e.target.checked; VIEWS.drafts(v, live); });
     let tm; $('#q', v).addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(() => { f.q = e.target.value; loadList(); }, 300); });
-    const loadCounts = () => tabs.forEach((s) => {
-      let q = sb.from('posts').select('id, story:stories!inner(kalavad, published_at)', { count: 'exact', head: true }).eq('active', true);
-      if (f.kalavad) q = q.eq('story.kalavad', true); q = tabFilter(q, s);
-      q.then(({ count }) => { const el = $(`[data-n="${s}"]`, v); if (el) el.textContent = count ?? ''; });
+    const loadCounts = () => tabs.forEach(async (s) => {
+      const buildCount = () => {
+        let q = sb.from('posts').select('id, story:stories!inner(kalavad, published_at)', { count: 'exact', head: s !== 'all' }).eq('active', true);
+        if (f.kalavad) q = q.eq('story.kalavad', true);
+        return q;
+      };
+      let count = null;
+      if (s === 'all') {
+        // PostgREST cannot combine embedded-story and post columns in one OR filter.
+        const since = freshSinceIso(), ids = new Set();
+        try {
+          const pages = await Promise.all(['all-recent', 'published'].map(async (part) => {
+            const found = [];
+            for (let from = 0; ; from += 1000) {
+              const { data, error } = await tabFilter(buildCount(), part, since).order('id').range(from, from + 999);
+              if (error) throw error;
+              found.push(...(data || []).map((row) => row.id));
+              if (!data || data.length < 1000) break;
+            }
+            return found;
+          }));
+          pages.flat().forEach((id) => ids.add(id));
+          count = ids.size;
+        } catch (e) { toast(e.message || String(e), 'err'); }
+      } else {
+        ({ count } = await tabFilter(buildCount(), s));
+      }
+      const el = $(`[data-n="${s}"]` , v);
+      if (el) el.textContent = count ?? '';
     });
     async function loadList() {
       if (!S.silentList || !$('#plist .pcard', v)) $('#plist', v).innerHTML = '<div class="sk tall"></div>'.repeat(3);
-      const build = () => {
+      const since = freshSinceIso();
+      const build = (status = f.status) => {
         let q = sb.from('posts').select('*, story:stories!inner(*)').eq('active', true); if (f.kalavad) q = q.eq('story.kalavad', true);
-        q = tabFilter(q, f.status);
-        if (f.q) { const k = f.q.replace(/[,()%]/g, ' '); q = q.or(`headline.ilike.%${k}%,caption.ilike.%${k}%`); }
+        q = tabFilter(q, status, since);
+        if (f.q) { const k = f.q.replace(/[,()%]/g, ' '); q = q.or('headline.ilike.%' + k + '%,caption.ilike.%' + k + '%'); }
         return q;
       };
       // Up to 120 newest-dated posts: pool of 500 by story published_at + 500 by created_at, merged and sorted by postTs.
-      const { data, error } = await fetchNewestPosts(build, 500, 120);
+      let data, error;
+      if (f.status === 'all') {
+        const parts = await Promise.all(['all-recent', 'published'].map((part) => fetchNewestPosts(() => build(part), 500, 120)));
+        error = parts.find((part) => part.error)?.error || null;
+        const merged = new Map();
+        parts.forEach((part) => (part.data || []).forEach((row) => merged.set(row.id, row)));
+        data = [...merged.values()].sort(byNewestPost).slice(0, 120);
+      } else {
+        ({ data, error } = await fetchNewestPosts(() => build(), 500, 120));
+      }
       if (error) throw error; if (!live()) return;
       S.list = data.map((p) => p.id); await Promise.all([promo().loadBadges(S.list).catch(() => {}), promo().loadBands(S.list).catch(() => {})]); if (!S.list.includes(S.sel)) S.sel = S.list[0] ?? null;
       $('#plist', v).innerHTML = data.length ? data.map(postCard).join('') : `<div class="empty big">${esc(t('noData'))}</div>`;

@@ -15,6 +15,7 @@ export const freshSinceIso = () => new Date(Date.now() - 24 * 3600 * 1000).toISO
 export function tabFilter(q, s, since = freshSinceIso()) {
   if (s === 'nocontent') return q.eq('status', 'rejected').eq('validation->>ok', 'false').is('validation->>override', null).is('ig_media_id', null).is('ig_published_at', null).gte('story.published_at', since);
   if (s === 'rejected') return q.eq('status', 'rejected').or('validation.is.null,validation->>ok.neq.false,validation->>override.eq.true').is('ig_media_id', null).is('ig_published_at', null).gte('story.published_at', since);
+  if (s === 'all-recent') return q.gte('story.published_at', since);
   if (s === 'all') return q.or(`story.published_at.gte.${since},status.eq.published,ig_media_id.not.is.null,ig_published_at.not.is.null`);
   // Instagram publish state lives in the DB: a post with ig_media_id / ig_published_at is published even if an older
   // writer left status='approved'. Published tab includes those; Draft / Ready never show them.

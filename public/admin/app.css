@@ -2475,3 +2475,20 @@ html body .reel-portrait-grid .reel-portrait.reel-fold.is-open[popover] {
   box-shadow: 0 24px 80px rgba(0,0,0,.7) !important;
 }
 .reel-portrait.is-open .reel-play { background: #17191d !important; color: #fff !important; }
+
+/* ---------- Restore layout positioning overridden by the shared glass surface ---------- */
+body .sheet,
+body .rsheet {
+  position: fixed !important;
+  z-index: 61 !important;
+}
+body .igm {
+  position: fixed !important;
+  z-index: 71 !important;
+}
+body #rbar { position: fixed !important; }
+body .k-backtop { position: fixed !important; }
+body .app .top { position: sticky !important; }
+@media (max-width: 900px) {
+  body .tabbar { position: fixed !important; }
+}
