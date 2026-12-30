@@ -799,3 +799,12 @@ for i in range(N):
         # bumper exit wipe continues over first frames
         if tsec < BUMP:
             b = bumper(i); w_ = (tsec - (BUMP - 0.45)) / 0.45
+            x = int(-W * 1.4 + w_ * W * 2.8)
+            m = np.zeros((H, W), np.float32); cv2.fillPoly(m, [np.array([[x + 700, 0], [W * 3, 0], [W * 3, H], [x + 300, H]], np.int32)], 1)
+            out = b * m[..., None] + fr * (1 - m[..., None])
+    if FOOT is not None and tsec >= FOOT_FROM: over(out, FOOT, 0, FOOT_Y)
+    o8 = np.clip(out, 0, 255).astype(np.uint8)
+    if i in stills: Image.fromarray(o8).save(J['stills_prefix'] + f'{tsec:05.1f}s.jpg', quality=92)
+    proc.stdin.write(o8.tobytes())
+    if i % 300 == 0: print(i, N, round(time.time() - t0, 1), flush=True)
+proc.stdin.close(); proc.wait(); print('done', N, 'frames', round(time.time() - t0, 1), 's')
