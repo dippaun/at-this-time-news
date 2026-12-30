@@ -1,3 +1,4 @@
+// @ts-nocheck -- plain JavaScript shared with Node and the Admin bundle.
 // Shared news-text decoder for Node, the Kalavad Admin bundle and Supabase Edge Functions.
 // Returns plain text: callers inserting it into HTML must still escape it.
 // Named references are the standard HTML5 semicolon-terminated character references.
