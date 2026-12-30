@@ -86,6 +86,7 @@ jobs:
           ATUR_BRIDGE_URL: ${{ vars.ATUR_BRIDGE_URL }}
           ATUR_BRIDGE_WORKER_SECRET: ${{ secrets.ATUR_BRIDGE_WORKER_SECRET }}
           KALAVAD_SYNC_SECRET: ${{ secrets.KALAVAD_SYNC_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IG_AUTOPUBLISH_ENABLED: ${{ vars.IG_AUTOPUBLISH_ENABLED || 'false' }}
           AUTO_APPROVE_VERIFIED_NEWS: ${{ vars.AUTO_APPROVE_VERIFIED_NEWS || '' }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}

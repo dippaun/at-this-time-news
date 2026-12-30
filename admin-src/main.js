@@ -50,7 +50,7 @@ const T = {
     deepSent: 'વિનંતી Deep ને મોકલી દેવામાં આવી છે — Deep પોસ્ટ તૈયાર કરી રહ્યા છે, થોડી જ વારમાં અપડેટ થઈ જશે...',
     deepDone: 'Deep એ પોસ્ટ અપડેટ કરી દીધી.', deepFail: 'Deep વિનંતી પૂરી ન થઈ.', deepNews: 'Deep તાજા સમાચાર લાવી રહ્યા છે...',
     kalavadOnly: 'ફક્ત કાલાવડ', search: 'શોધો…', viewOnly: 'ફક્ત જોવાની પરવાનગી', pendingSync: 'આગામી સાયકલમાં પોર્ટલ પર (≤ 10 મિનિટ)', synced: 'પોર્ટલ સાથે સિંક',
-    draftsWaiting: 'મંજૂરીની રાહમાં', approvedToday: 'આજે મંજૂર', reelsKpi: 'રીલ્સ', lastSync: 'છેલ્લો સિંક', latestRates: 'મંડી ભાવ', recent: 'તાજેતરની પ્રવૃત્તિ', onDeck: 'હવે પછી', published2: 'પ્રકાશિત', rejected2: 'નામંજૂર', stories: 'સમાચાર', srcOk: 'સ્રોત ઠીક',
+    draftsWaiting: 'AI ચકાસણી', approvedToday: 'આજે મંજૂર', reelsKpi: 'રીલ્સ', lastSync: 'છેલ્લો સિંક', latestRates: 'મંડી ભાવ', recent: 'તાજેતરની પ્રવૃત્તિ', onDeck: 'હવે પછી', published2: 'પ્રકાશિત', rejected2: 'નામંજૂર', stories: 'સમાચાર', srcOk: 'સ્રોત ઠીક',
     openPortal: 'પોર્ટલ', villages: 'કાલાવડ તાલુકાનાં ગામ', addVillage: 'ગામ ઉમેરો', watchKw: 'વધારાના કીવર્ડ', addKw: 'કીવર્ડ ઉમેરો', en: 'અંગ્રેજી નામ', gu: 'ગુજરાતી નામ',
     role: 'રોલ', addUser: 'યુઝર ઉમેરો', resetPw: 'પાસવર્ડ બદલો', del: 'કાઢી નાખો', name: 'નામ', brand: 'બ્રાન્ડ', pipeline: 'પાઇપલાઇન', sources: 'સ્રોત', sync: 'સિંક ઇતિહાસ',
     commodity: 'જણસ', min: 'નીચો', max: 'ઊંચો', unit: 'એકમ', arrival: 'આવક', noData: 'હજુ કંઈ નથી', hide: 'છુપાવો', show: 'બતાવો',
@@ -690,7 +690,7 @@ const VIEWS = {
       i === 0 ? (lang === 'gu' ? 'આગળનું (Next)' : 'Next') : (lang === 'gu' ? 'કતારમાં' : 'Queued')
     )).join('');
     const waitRows = igWaiting.slice(0, 6).map((p) => igRow(
-      p, '•', 'wait', lang === 'gu' ? 'મંજૂરીની રાહમાં' : 'Waiting for approval'
+      p, '•', 'wait', lang === 'gu' ? 'AI ચકાસણી' : 'AI check'
     )).join('');
     const heldRows = igHeld.slice(0, 4).map(({ p, reason }) => igRow(
       p, '!', 'held', (lang === 'gu' ? 'રોકાયેલ · ' : 'Held · ') + reason
@@ -708,8 +708,8 @@ const VIEWS = {
     const igQueueCols = `        <div class="igq-cols">
           <div class="igq-col">
             <div class="igq-sub">${esc(lang === 'gu' ? 'આગળ Instagram પર જનાર (ક્રમ પ્રમાણે)' : 'Going to Instagram Next (Publish Order)')}</div>
-            <div class="igq-list">${readyRows || `<div class="igq-empty">${esc(lang === 'gu' ? 'હાલમાં 24h મંજૂર કતારમાં કોઈ પોસ્ટ નથી — નીચેથી ડ્રાફ્ટ મંજૂર કરો' : 'No approved posts in the 24h publish queue — approve drafts below')}</div>`}</div>
-            ${waitRows ? `<div class="igq-sub" style="margin-top:14px">${esc(lang === 'gu' ? 'મંજૂરીની રાહમાં (ડ્રાફ્ટ)' : 'Waiting for Approval (Drafts)')}</div><div class="igq-list">${waitRows}</div>` : ''}
+            <div class="igq-list">${readyRows || `<div class="igq-empty">${esc(lang === 'gu' ? 'હાલમાં 24h મંજૂર કતારમાં કોઈ પોસ્ટ નથી — AI ચકાસણી પછી સાચા સમાચાર આપમેળે પોસ્ટ થશે' : 'No approved posts in the 24h publish queue — genuine news is posted automatically after the AI check')}</div>`}</div>
+            ${waitRows ? `<div class="igq-sub" style="margin-top:14px">${esc(lang === 'gu' ? 'AI ચકાસણી ચાલુ — સાચા સમાચાર હશે તો આપમેળે પોસ્ટ થશે' : 'AI check in progress — genuine news will be posted automatically')}</div><div class="igq-list">${waitRows}</div>` : ''}
             ${heldRows ? `<div class="igq-sub" style="margin-top:14px">${esc(lang === 'gu' ? 'રોકાયેલ / હોલ્ડ' : 'Stopped / Held')}</div><div class="igq-list">${heldRows}</div>` : ''}
           </div>
           <div class="igq-col igq-col-posted">

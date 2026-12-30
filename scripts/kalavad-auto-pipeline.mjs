@@ -21,6 +21,50 @@ import { sanitizeHeadline, sanitizePosterText, stripNewsBoilerplate } from '../l
 import { MAX_NEWS_AGE_HOURS, isFreshNews, skipReason } from '../lib/news-age.mjs';
 import { evaluateNewsCandidate, cleanPublisherName } from '../lib/news-engine.mjs';
 import { resolveArticlePhoto, defaultFetchPhoto } from '../lib/real-photo.mjs';
+
+import { checkSourcePhotoBranding } from '../lib/photo-branding.mjs';
+import { generateSubjectPhoto } from '../lib/ai-photo-subject.mjs';
+import { summarizeSlide2Bullets, extractMainArticle } from '../lib/slide2-summary.mjs';
+import { Resvg as SubjectResvg } from '@resvg/resvg-js';
+
+function isNoContentItem(post) {
+  const q = String(post?.queue || post?.validation?.queue || post?.flags?.queue || '').toLowerCase();
+  return /no[_ -]?content/.test(q) || /ન્યૂઝ કન્ટેન્ટ નથી/.test(String(post?.queue_label || post?.admin_queue || ''));
+}
+
+async function sourcePhotoCheck(bytes, url) {
+  const v = await checkSourcePhotoBranding({ url, bytes });
+  return { flagged: !!v.reject, reasons: [v.reason].filter(Boolean) };
+}
+
+async function subjectFallback({ headline, summary, body }) {
+  const gen = await generateSubjectPhoto({ headline, body: body || summary || '' });
+  if (gen.mode === 'ai-fallback' && gen.bytes) return { bytes: gen.bytes, beat: gen.beat };
+  if (gen.svg) {
+    const png = new SubjectResvg(gen.svg, { fitTo: { mode: 'width', value: 1200 } }).render().asPng();
+    return { bytes: Buffer.from(png), beat: gen.beat, topicGraphic: true };
+  }
+  return null;
+}
+
+async function refetchMainArticle(link) {
+  if (!link || !/^https?:/i.test(link)) return '';
+  try {
+    const res = await fetchArticleHtml(link, { timeoutMs: 15000 });
+    const html = typeof res === 'string' ? res : (res?.html || '');
+    if (!html) return '';
+    const paras = extractArticleParagraphs(html, (t) => sanitizePosterText(stripNewsBoilerplate(t)));
+    return extractMainArticle(paras.join('\n'));
+  } catch {
+    return '';
+  }
+}
+
+async function slide2PointsFor(headline, article) {
+  const sum = await summarizeSlide2Bullets({ headline, article });
+  return sum;
+}
+
 import { formatSourceLine } from '../lib/slide2.mjs';
 import { isAutoPublishEnabled, publishBatch } from '../lib/ig-autopublish.mjs';
 import { isAutoApproveEnabled, decideAutoApproveStatus } from '../lib/auto-approve.mjs';
@@ -465,7 +509,10 @@ async function reevaluateFreshDrafts(summary) {
       continue;
     }
     const title = post.headline || post.story_title || '';
-    const body = sanitizePosterText(stripNewsBoilerplate(post.story_body || post.summary || ''), { collapse: false });
+    if (isNoContentItem(post)) { out.push({ id: post.id, action: 'skipped_no_content' }); continue; }
+    let body = sanitizePosterText(stripNewsBoilerplate(post.story_body || post.summary || ''), { collapse: false });
+    const refetchedBody = await refetchMainArticle(post.story_link);
+    if (refetchedBody && refetchedBody.length > body.length + 40) body = refetchedBody;
     const summaryText = sanitizePosterText(stripNewsBoilerplate(post.summary || body.slice(0, 500)));
     const caption = sanitizePosterText(stripNewsBoilerplate(post.caption || ''));
     const decision = evaluateNewsCandidate({
@@ -481,14 +528,24 @@ async function reevaluateFreshDrafts(summary) {
     let s1 = await slideLooksComplete(frameUrl);
     let s2 = await slideLooksComplete(slide2Url);
     let rerendered = false;
-    if (decision.isNews === true && (!s1.ok || !s2.ok)) {
+    const draftSlide2 = decision.isNews === true ? await slide2PointsFor(title, body) : { ok: false, points: [] };
+    if (decision.isNews === true) {
       try {
-        const photoBytes = await fetchPhotoBytes(post.story_image_url) || await fetchPhotoBytes(frameUrl);
+        let photoBytes = await fetchPhotoBytes(post.story_image_url);
+        if (photoBytes) {
+          const brand = await checkSourcePhotoBranding({ url: post.story_image_url, bytes: photoBytes, skip: isNoContentItem(post) });
+          if (brand.reject) photoBytes = null;
+        }
+        if (!photoBytes) {
+          const fb = await subjectFallback({ headline: title, summary: summaryText, body });
+          photoBytes = fb?.bytes || null;
+        }
         const posters = await renderAndUploadPosters({
           slug: `auto-reeval-${post.id}-${Date.now()}`,
           headline: title,
           summary: summaryText,
           body,
+          slide2: draftSlide2.ok ? { points: draftSlide2.points } : undefined,
           source: decision.sourceName || post.story_publisher,
           location: decision.place || post.location || 'કાલાવડ',
           publishedAt: post.story_published_at,
@@ -522,6 +579,7 @@ async function reevaluateFreshDrafts(summary) {
       slide1Bytes: s1.bytes || null,
       slide2Bytes: s2.bytes || null,
       renderFailed: !(s1.ok && s2.ok),
+      slide2Points: draftSlide2.ok ? draftSlide2.points : undefined,
       status: post.status,
     });
     const outside = decision.hardFailReason === 'outside_kalavad_taluka' || (approval.reasons || []).some((x) => String(x).includes('outside_kalavad') || String(x).includes('recheck_failed:outside_kalavad'));
@@ -687,12 +745,20 @@ async function main() {
       body: cleanBody,
       publishedAt: item.publishedMs,
       fetchPhoto: defaultFetchPhoto,
-      generateAiFallback: DRY_RUN
-        ? null
-        : ({ headline, summary: sum, body, publishedAt }) =>
-            generateKalavadRefPhoto({ headline, summary: sum, body, publishedAt, kalavad: true }),
+      checkWatermark: sourcePhotoCheck,
+      generateAiFallback: DRY_RUN ? null : subjectFallback,
       dryRun: DRY_RUN,
     });
+
+    const slide2Sum = await slide2PointsFor(item.title, cleanBody);
+    let slide2Points = slide2Sum.ok ? slide2Sum.points : null;
+    if (!slide2Points) {
+      const refetched = await refetchMainArticle(item.link);
+      if (refetched) {
+        const again = await slide2PointsFor(item.title, refetched);
+        if (again.ok) slide2Points = again.points;
+      }
+    }
 
     const slug = `auto-${Date.now()}-${i + 1}`;
     const posters = await renderAndUploadPosters({
@@ -700,6 +766,7 @@ async function main() {
       headline: item.title,
       summary: cleanBody.slice(0, 500),
       body: cleanBody,
+      slide2: slide2Points ? { points: slide2Points } : undefined,
       source: decision.sourceName,
       location: decision.place || 'કાલાવડ',
       publishedAt: item.publishedMs,

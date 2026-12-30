@@ -287,7 +287,10 @@ export function compareIncidents(candidate, published) {
     && full.count >= (loc.broad ? 6 : 4)
     && full.min >= (loc.broad ? 0.65 : 0.55);
 
-  if (!headlineMatch && !bodyMatch) return { duplicate: false, reason: 'insufficient_overlap', shared: full.common };
+  // Same topic from different outlets: headlines can be worded differently, but the lead text
+  // shares many distinctive facts (people, event, series). Require several shared lead features.
+  const topicMatch = full.count >= 8 && full.min >= 0.28;
+  if (!headlineMatch && !bodyMatch && !topicMatch) return { duplicate: false, reason: 'insufficient_overlap', shared: full.common };
   return {
     duplicate: true,
     reason: 'same_published_incident',
