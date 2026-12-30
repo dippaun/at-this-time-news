@@ -264,6 +264,8 @@ def chunks_for(sent):
 CH = [c for seg in TL for s in seg['sentences'] for c in chunks_for(s)]
 _cc = {}
 def caption(text):
+    from gujarati_text import decode_news_text
+    text = decode_news_text(text)
     if text in _cc: return _cc[text]
     im = Image.new('RGBA', (PW - 40, 170), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
     words = text.split(); lines = []; cur = ''
@@ -386,6 +388,8 @@ def _wrap(text, n):
     for j in range(k, 0, -1): m = cut[j][i]; lines.insert(0, ' '.join(words[m:i])); i = m
     return lines, dp[k][N]
 def _plan(text, maxsize, min1, min2, maxlines, maxw):
+    from gujarati_text import decode_news_text
+    text = decode_news_text(text)
     if not text: return [], 0
     for n in range(1, maxlines + 1):
         lines, w = _wrap(text, n); size = min(maxsize, int(maxw * 100 / (w * 1.015)))

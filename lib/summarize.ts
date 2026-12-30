@@ -1,3 +1,4 @@
+import { decodeHtmlEntities } from './html-entities.mjs';
 import { createHash } from 'crypto';
 import { kvGet, kvSet, log } from './db';
 import { acceptKickerHook, splitHeadline } from './headline';
@@ -248,11 +249,7 @@ const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function scrubSource(sm: Summary, publisher: string): Summary {
   const names = [...new Set([(publisher || '').replace(/[\s\-–|]+$/, ''), ...KNOWN_SOURCES].filter((n) => n && n.trim().length > 1))].sort((a, b) => b.length - a.length);
   const alt = names.map(esc).join('|');
-  const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…' };
-  const decode = (t: string) => t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
-    if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m; }
-    return ENT[e.toLowerCase()] ?? m;
-  });
+  const decode = (t: string) => decodeHtmlEntities(t);
   const clean = (t: string) => decode(t || '')
     .replace(/(તમને ગમતા વીડિયો અને મ્યુઝિકનો આનંદ માણો[^.।]*[.।]?|Enjoy the videos and music you love[^.]*\.?)/gi, '') // YouTube page boilerplate
     .replace(/https?:\/\/\S+|www\.\S+/gi, '')
@@ -266,7 +263,7 @@ export function scrubSource(sm: Summary, publisher: string): Summary {
     headline: sanitizeHeadline(clean(sm.headline)), summary: sanitizePosterText(clean(sm.summary)), caption: sanitizePosterText(clean(sm.caption)),
     ...(sm.kicker !== undefined || sm.hook !== undefined ? { kicker: sanitizeHeadline(clean(sm.kicker || '')), hook: sanitizeHeadline(clean(sm.hook || '')) } : {}),
     keywords: sm.keywords.filter((k) => !isSource(k)).map(clean).map(sanitizePosterText).filter(Boolean),
-    hashtags: sm.hashtags.filter((h) => !isSource(h)),
+    hashtags: sm.hashtags.map((h) => decodeHtmlEntities(h)).filter((h) => !isSource(h)),
   };
 }
 

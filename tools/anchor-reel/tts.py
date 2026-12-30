@@ -20,6 +20,8 @@ EL_CANDIDATES = {  # shortlist from the public voice library (see samples/voices
 }
 
 def sentences(text):
+    from gujarati_text import decode_news_text
+    text = decode_news_text(text)
     return [s.strip() for s in re.split(r'(?<=[.!?।])\s+|\n+', text) if s.strip()]
 
 def _dur(path):
@@ -33,6 +35,8 @@ def _proportional(text, total):
 
 # ---------------- Edge (free) ----------------
 def edge(text, out, voice=EDGE_VOICE, rate='+12%', pitch='+0Hz'):
+    from gujarati_text import decode_news_text
+    text = decode_news_text(text)
     import edge_tts
     async def go():
         c = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, boundary='SentenceBoundary'); subs = []
@@ -68,6 +72,8 @@ EDGE_PROSODY = {   # (rate, pitch) per role / line kind; tuned on gu-IN-DhwaniNe
 }
 
 def gemini(text, out_wav, voice=GEMINI_VOICE, tries=2, role=None):
+    from gujarati_text import decode_news_text
+    text = decode_news_text(text)
     """Writes 24 kHz mono 16-bit WAV. Tries GEMINI_TTS_MODEL, then newer free TTS models (a 429 daily quota is per
     model). Raises on failure (the caller falls back to edge)."""
     import wave, time
@@ -105,6 +111,8 @@ def el_list_voices():
     return json.load(_el('/v1/voices')).get('voices', [])
 
 def elevenlabs(text, out, voice=EL_VOICE, model=EL_MODEL):
+    from gujarati_text import decode_news_text
+    text = decode_news_text(text)
     if str(model).startswith('eleven_v3'):
         # eleven_v3: stability 0.5 + similarity 0.8 tested clean for Gujarati; no style / speaker-boost fields.
         settings = {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.50')),
@@ -164,6 +172,8 @@ def edge_fallback(text, out):
     return edge(text, out, rate=os.environ.get('EDGE_RATE') or '+22%', pitch=os.environ.get('EDGE_PITCH') or '+8Hz')
 
 def synth(text, out):
+    from gujarati_text import decode_news_text
+    text = decode_news_text(text)
     if el_ok(len(text)):
         try: return elevenlabs(text, out), 'elevenlabs'
         except Exception as e: print('ElevenLabs failed, falling back to edge-tts:', str(e)[:200])

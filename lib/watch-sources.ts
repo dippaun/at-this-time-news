@@ -1,3 +1,4 @@
+import { htmlToNewsText, decodeNewsText, decodeHtmlEntities } from './html-entities.mjs';
 /**
  * Free public sources scanned for a keyword (no API keys). Pure fetchers, no DB access.
  * Working: Google News RSS (gu/en/hi), Bing News RSS, GDELT (global), YouTube search, Bluesky search, Mastodon hashtag, Reddit (when not blocked).
@@ -19,7 +20,7 @@ const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Geck
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', textNodeName: '#text', processEntities: true, htmlEntities: true });
 const txt = (v: any): string => (v == null ? '' : typeof v === 'object' ? String(Array.isArray(v) ? txt(v[0]) : v['#text'] ?? '') : String(v));
-const strip = (s: string) => sanitizePosterText((s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim());
+const strip = (s: string) => sanitizePosterText(htmlToNewsText(s || ''));
 
 async function get(url: string, ms = 20000, headers: Record<string, string> = {}) {
   const ac = new AbortController();

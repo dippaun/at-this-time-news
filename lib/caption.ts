@@ -1,3 +1,4 @@
+import { decodeNewsRecord } from './html-entities.mjs';
 /**
  * Rich Instagram captions for Kalavad posts (Gujarati): hook, story paragraphs, 📌 key points, mandi rates, CTA, location, 15-25 hashtags.
  * Uses the SAME free-tier Gemini key and the same global throttle as the summariser. Facts only, no source credit (see caption-core.ts).
@@ -28,11 +29,13 @@ function locationFor(it: any) {
 
 /** Build a rich caption for a story. Never throws; returns the thin (no-AI) caption when the source is thin or Gemini is unavailable. */
 export async function richCaption(wsId: number, it: any, s: { headline: string; summary: string }, postId?: number): Promise<RichResult> {
+  it = decodeNewsRecord(it);
+  s = decodeNewsRecord(s);
   const ws = getWorkspace(wsId);
   const text = sourceText(it);
   const { rates, date } = kalavadRates(wsId);
   const inp: C.CapInput = { title: it.title, text, focus: it.focus, place: it.place || it.kplace || 'કાલાવડ', handle: ws?.settings.handle || '@at_this_time_kalavad', location: locationFor(it), rates, ratesDate: date, yard: 'કાલાવડ યાર્ડ', seed: postId || it.id, publisher: it.publisher };
-  const thin = () => { const b = C.thinCaption(inp, s.headline, s.summary); const caption = stripNewsBoilerplate(b.caption); return { caption, parts: b.parts, flag: { ...b.parts, mode: 'thin' as const, srcLen: text.length, at: Date.now() } }; };
+  const thin = () => { const b = C.thinCaption(inp, s.headline, s.summary); const caption = stripNewsBoilerplate(b.caption); return decodeNewsRecord({ caption, parts: b.parts, flag: { ...b.parts, mode: 'thin' as const, srcLen: text.length, at: Date.now() } }); };
   const key = process.env.GEMINI_API_KEY, claudeKey = claudeUnderCap() ? process.env.ANTHROPIC_API_KEY : undefined; // Claude within the daily cap, else Gemini
   if ((!key && !claudeKey) || text.length < MIN_AI_TEXT || Date.now() < Number(kvGet('caption_down_until') || 0)) return thin();
   try {
@@ -43,7 +46,7 @@ export async function richCaption(wsId: number, it: any, s: { headline: string; 
     if (!sp || (!sp.parts.body.length)) return thin();
     const b = C.finish(sp.parts, inp);
     const caption = stripNewsBoilerplate(b.caption);
-    return { caption, parts: b.parts, flag: { ...b.parts, mode: 'ai', model, srcLen: text.length, at: Date.now() } };
+    return decodeNewsRecord({ caption, parts: b.parts, flag: { ...b.parts, mode: 'ai', model, srcLen: text.length, at: Date.now() } });
   } catch (e: any) {
     if (e?.status === 429) kvSet('caption_down_until', String(Date.now() + 10 * 60e3)); // every model is out of quota: pause caption AI (the summariser keeps its own back-off)
     log(wsId, 'warn', `Rich caption failed (${String(e?.message || e).slice(0, 80)}); using short caption`);

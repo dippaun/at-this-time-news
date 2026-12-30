@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { decodeNewsText } from '../lib/html-entities.mjs';
 /**
  * scripts/atur-live-news.mjs
  * Live genuine Gujarati news scout for AT THIS TIME KALAVAD.
@@ -184,7 +185,7 @@ async function fetchFeed(feed) {
         publishedMs: pubMs,
         publishedIso: new Date(pubMs).toISOString(),
         excerpt: desc && desc !== title ? desc.slice(0, 600) : '',
-        publisher: sourceName.slice(0, 120),
+        publisher: decodeNewsText(sourceName).slice(0, 120),
         feedFocus: feed.focus,
         feedPlace: feed.place,
         priority: feed.priority,
@@ -198,6 +199,9 @@ async function fetchFeed(feed) {
 }
 
 function buildCaption(headline, summary, place) {
+  headline = decodeNewsText(headline);
+  summary = decodeNewsText(summary);
+  place = decodeNewsText(place);
   const parts = [headline];
   if (summary && summary.length > 20 && summary !== headline) {
     parts.push('', summary.slice(0, 420));
@@ -207,7 +211,7 @@ function buildCaption(headline, summary, place) {
     `📍 ${place} | તાજા અને વિશ્વસનીય સમાચાર માટે ફોલો કરો @at_this_time_kalavad`,
     '#AtThisTimeKalavad #Kalavad #Jamnagar #Saurashtra #GujaratNews'
   );
-  return parts.join('\n');
+  return decodeNewsText(parts.join('\n'));
 }
 
 async function main() {

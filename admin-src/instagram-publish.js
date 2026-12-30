@@ -1,3 +1,4 @@
+import { decodeNewsText } from '../lib/html-entities.mjs';
 // Manual Instagram upload for Kalavad Admin, published by the GitHub Actions Instagram uploader.
 // Opens a confirmation modal. Only after the editor ticks the consent box and clicks Publish does Admin record a
 // confirmed request (RPC public.ig_request_publish -> public.ig_publish_requests). The GitHub worker publishes it with
@@ -233,7 +234,7 @@ export function instagramPublish({ sb, $, esc, toast, ic, can, L, supabaseUrl, p
           go.disabled = !box.checked; go.textContent = prev;
           return;
         }
-        const confirmedCaption = ($('#igm-caption', root)?.value || caption).trim();
+        const confirmedCaption = decodeNewsText($('#igm-caption', root)?.value || caption);
         const { data: j, error } = await sb.rpc('ig_request_publish', {
           p_kind: opts.kind === 'reel' ? 'reel' : 'post',
           p_post_id: opts.kind === 'reel' ? null : Number(opts.postId),

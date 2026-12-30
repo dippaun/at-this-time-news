@@ -53,8 +53,53 @@ _PURE_BOILER = re.compile(
 )
 
 
+import html as _html
+from html.entities import html5 as _html5
+
+_ENTITY = re.compile(r'&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);')
+_WIN1252 = {128: 0x20AC, 130: 0x201A, 131: 0x0192, 132: 0x201E, 133: 0x2026, 134: 0x2020,
+            135: 0x2021, 136: 0x02C6, 137: 0x2030, 138: 0x0160, 139: 0x2039, 140: 0x0152,
+            142: 0x017D, 145: 0x2018, 146: 0x2019, 147: 0x201C, 148: 0x201D, 149: 0x2022,
+            150: 0x2013, 151: 0x2014, 152: 0x02DC, 153: 0x2122, 154: 0x0161, 155: 0x203A,
+            156: 0x0153, 158: 0x017E, 159: 0x0178}
+
+
+def decode_html_entities(text):
+    s = str(text if text is not None else '')
+    def one(m):
+        e = m.group(0)[1:-1]
+        if e.startswith('#'):
+            try:
+                n = int(e[2:], 16) if e[1:2].lower() == 'x' else int(e[1:], 10)
+            except ValueError:
+                return ''
+            n = _WIN1252.get(n, n)
+            if not n or n > 0x10FFFF or 0xD800 <= n <= 0xDFFF:
+                return ''
+            return chr(n)
+        return _html5.get(e + ';', m.group(0))
+    for _ in range(20):
+        if '&' not in s:
+            break
+        nxt = _ENTITY.sub(one, s)
+        if nxt == s:
+            break
+        s = nxt
+    return s
+
+
+def decode_news_text(text, collapse=False):
+    s = decode_html_entities(text)
+    if collapse:
+        return re.sub(r'\s+', ' ', s).strip()
+    s = s.replace('\r\n', '\n').replace('\r', '\n')
+    s = re.sub(r'[^\S\n]+', ' ', s)
+    s = re.sub(r' *\n *', '\n', s)
+    return re.sub(r'\n{3,}', '\n\n', s).strip()
+
+
 def strip_news_boilerplate(text):
-    s = str(text or '')
+    s = decode_html_entities(text or '')
     if not s:
         return ''
     s = s.replace('\u2026', '...').replace('\u2025', '..')
@@ -82,7 +127,7 @@ def strip_news_boilerplate(text):
 
 
 def sanitize_poster_text(text, headline=False):
-    s = unicodedata.normalize('NFC', str(text or ''))
+    s = unicodedata.normalize('NFC', decode_html_entities(text or ''))
     if not s:
         return ''
     s = _CONTROL.sub('', s)
@@ -93,7 +138,7 @@ def sanitize_poster_text(text, headline=False):
     s = s.replace('\u2026', '...').replace('\u2025', '..')
     s = re.sub(r'[\u2018\u2019\u201A\u201B\u2032]', "'", s)
     s = re.sub(r'[\u201C\u201D\u201E\u201F\u2033]', '"', s)
-    s = re.sub(r'[\u2010-\u2015\u2212]', '-', s)
+    s = re.sub(r'[\u2010-\u2012\u2014\u2015\u2212]', '-', s)
     s = s.replace('\u0964', '.').replace('\u0965', '.')
     s = _EMOJI.sub('', s)
     s = re.sub(r'[ \t]+', ' ', s)

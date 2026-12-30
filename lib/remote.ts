@@ -1,3 +1,4 @@
+import { decodeNewsRecord, decodeHtmlEntities } from './html-entities.mjs';
 import { clearedReels } from './cleared-reels';
 /**
  * Supabase admin sync (permanent Kalavad admin panel).
@@ -244,7 +245,7 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
   const items = d.prepare("SELECT * FROM items WHERE ws_id=? AND tag='kalavad' AND kprimary=1 ORDER BY id DESC LIMIT 900").all(wsId) as any[];
   for (const p of posts) if (!items.some((i) => i.id === p.item_id)) itemIds.delete(p.item_id);
   const stories = items.map((i) => ({
-    id: i.id, title: i.title, excerpt: String(i.description || i.body || '').slice(0, 700), body: String((i.body && i.body.length > String(i.description || '').length ? i.body : i.description) || '').slice(0, 6000), link: i.link, publisher: i.publisher,
+    id: i.id, title: i.title, excerpt: decodeHtmlEntities(i.description || i.body || '').slice(0, 700), body: decodeHtmlEntities((i.body && i.body.length > String(i.description || '').length ? i.body : i.description) || '').slice(0, 6000), link: i.link, publisher: i.publisher,
     image_url: i.tag === 'kalavad' ? (isAiRefUrl(i.image_orig) || isOwnPostMedia(i.image_orig) ? i.image_orig : (i.image_src === 'ai-ref' || i.image_src === 'card' || String(i.image_src || '').startsWith('admin') ? pub(i.image_url) : null)) : pub(i.image_url),
     published_at: ts(i.published_at), tag: i.tag || '', place: i.place || i.kplace || '', kalavad: i.tag === 'kalavad' && i.kprimary === 1 && i.processed !== 3, kscore: i.kscore || 0,
     focus: i.focus, category: i.category, via: i.via || '', public_url: i.tag === 'kalavad' && i.kprimary === 1 ? `${SITE}/kalavad/story/${i.id}/` : `${SITE}/story/${i.id}/`,
@@ -264,7 +265,7 @@ export async function remotePush(wsId: number, deps: { slidesForPost: (p: any) =
   const mandi = (d.prepare("SELECT yard, date, commodity, min_price, max_price, modal_price, unit, arrival, source FROM mandi_rates WHERE ws_id=? AND sample=0 AND source<>'' AND date>=? ORDER BY date DESC LIMIT 1500").all(wsId, since) as any[])
     .filter((m) => /^\d{4}-\d{2}-\d{2}$/.test(String(m.date)));
   const sources = (d.prepare('SELECT * FROM sources WHERE ws_id=?').all(wsId) as any[]).map((s) => ({ id: s.id, name: s.name, url: s.url, lang: s.lang, focus: s.focus, enabled: !!s.enabled, last_status: s.last_status, last_count: s.last_count, last_fetched_at: ts(s.last_fetched_at) }));
-  const res = await call({ action: 'push', full: true, run: process.env.GITHUB_RUN_ID || null, stories, posts: pposts, reels, mandi, sources });
+  const res = await call({ action: 'push', full: true, run: process.env.GITHUB_RUN_ID || null, stories: decodeNewsRecord(stories), posts: decodeNewsRecord(pposts), reels: decodeNewsRecord(reels), mandi, sources });
   log(wsId, 'info', `Admin sync: pushed ${res.posts} drafts, ${res.stories} stories, ${res.mandi} mandi rows, ${res.reels} reels`);
   return res;
 }

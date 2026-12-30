@@ -1,3 +1,4 @@
+import { decodeHtmlEntities, decodeNewsText } from './html-entities.mjs';
 /**
  * Caption core: prompts, faithfulness guards, composer and the Gemini call for rich Instagram captions (Gujarati).
  * Pure + dependency-free so the SAME file runs in the Node pipeline (lib/caption.ts) and in the Supabase Edge Function
@@ -26,7 +27,7 @@ export const len = (s: string) => [...s].length;
 const OTHER_INDIC = /[\u0600-\u06FF\u0900-\u0A7F\u0B00-\u0DFF]/; // Devanagari, Gurmukhi, Odia, Tamil, Telugu, Kannada, Malayalam, Sinhala (not Gujarati U+0A80-0AFF)
 /** Keep in sync with lib/gujarati-text.mjs stripNewsBoilerplate (this file stays dependency-free). */
 export function stripNewsBoilerplate(text: string): string {
-  let s = String(text || '');
+  let s = decodeHtmlEntities(text || '');
   if (!s) return '';
   s = s.replace(/\u2026/g, '...').replace(/\u2025/g, '..');
   s = s.replace(/summarized by ai(?:\s*[;:,.\-]\s*it may make mistakes)?\.?/gi, ' ');
@@ -58,7 +59,7 @@ const oneLine = (s: string) => stripNewsBoilerplate(String(s || '')
   .replace(/\u2026/g, '...').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
   .replace(/[\u2013\u2014]/g, '-').replace(/[\u0964\u0965]/g, '.')
   .replace(/\s+/g, ' ').trim());
-const stripMd = (s: string) => oneLine(String(s || '').replace(/[*_`#>]+/g, (m) => (m.includes('#') ? '#' : '')).replace(/^[-•\u2022\s]+/, ''));
+const stripMd = (s: string) => oneLine(decodeHtmlEntities(s || '').replace(/[*_`#>]+/g, (m) => (m.includes('#') ? '#' : '')).replace(/^[-•\u2022\s]+/, ''));
 
 function numbersIn(s: string): string[] {
   return (asciiDigits(s).match(/\d[\d,.]*\d|\d/g) || []).map((n) => n.replace(/,/g, '').replace(/\.$/, ''));
@@ -98,7 +99,7 @@ export function scrubText(t: string, publisher = ''): string {
 const BASE_TAGS = ['#atthistime', '#viralpost', '#NewsUpdate', '#Kalavad', '#કાલાવડ', '#Jamnagar', '#જામનગર', '#Gujarat', '#ગુજરાત', '#GujaratNews', '#ગુજરાતીસમાચાર', '#Saurashtra', '#સૌરાષ્ટ્ર', '#LocalNews', '#KalavadNews'];
 const AGRI_TAGS = ['#Farmers', '#ખેડૂત', '#APMC', '#MandiBhav', '#મંડીભાવ', '#Agriculture', '#કૃષિ', '#GujaratFarmers'];
 export function cleanTag(h: string): string {
-  const t = String(h || '').trim().replace(/^#+/, '').replace(/[^\p{L}\p{M}\p{N}_]/gu, '');
+  const t = decodeNewsText(h || '').replace(/^#+/, '').replace(/[\s–—-]+/g, '').replace(/[^\p{L}\p{M}\p{N}_]/gu, '');
   return t && t.length <= 40 && !/^\d+$/.test(t) && scriptOk(t) ? `#${t}` : '';
 }
 export function buildHashtags(model: string[], opts: { focus?: string; publisher?: string; max?: number; min?: number } = {}): string[] {
@@ -129,8 +130,10 @@ export function mandiBlock(rates?: Rate[], date?: string, yard?: string): string
 }
 
 export function composeCaption(p: CaptionParts, o: { rates?: Rate[]; ratesDate?: string; yard?: string; location?: string; handle?: string; seed?: number; withMandi?: boolean; limit?: number }): string {
+  const text = (v: string) => decodeHtmlEntities(v || '');
+  p = { ...p, hook: text(p.hook), body: p.body.map(text), points: p.points.map(text), cta: text(p.cta), hashtags: p.hashtags.map(text) };
   const limit = o.limit ?? SAFE_LIMIT;
-  const loc = o.location || DEFAULT_LOC;
+  const loc = o.location ? text(o.location) : DEFAULT_LOC;
   const cta = p.cta || defaultCta(o.handle, o.seed || 0);
   let body = [...p.body], points = [...p.points], tags = [...p.hashtags];
   const mandi = o.withMandi ? mandiBlock(o.rates, o.ratesDate, o.yard) : '';
@@ -153,6 +156,7 @@ export function composeCaption(p: CaptionParts, o: { rates?: Rate[]; ratesDate?:
 
 /** Split a caption back into parts so edited/old captions can be re-used (best effort). */
 export function parseCaption(caption: string): { text: string; tags: string[] } {
+  caption = decodeHtmlEntities(caption || '');
   const m = String(caption || '').match(/\n\s*\n((?:#[^\s#]+\s*)+)\s*$/);
   const tags = m ? (m[1].match(/#[^\s#]+/g) || []) : [];
   return { text: m ? caption.slice(0, m.index).trim() : String(caption || '').trim(), tags };

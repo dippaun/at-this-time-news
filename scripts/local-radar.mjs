@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { htmlToNewsText } from '../lib/html-entities.mjs';
 // Kalavad local radar scan (GitHub Actions: .github/workflows/local-radar.yml, daily).
 // 1) Google Places API (New) searchNearby over circles from config/kalavad-areas.json (town centre by category + rotating villages), field-masked, call-capped.
 // 2) Google News RSS by town/village names (Gujarati + English).  3) NDMA SACHET public CAP alerts filtered to Jamnagar.
@@ -60,7 +61,7 @@ async function details(placeId) {
 }
 
 // ---------- Google News RSS ----------
-const strip = (h) => { let t = String(h || ''); for (let i = 0; i < 3 && /&(lt|amp|gt|quot|#)/.test(t); i++) t = t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); return t.replace(/<[^>]*>?/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();}
+const strip = (h) => htmlToNewsText(h || '');
 const tag = (x, t) => { const m = x.match(new RegExp('<' + t + '[^>]*>([\\s\\S]*?)</' + t + '>')); return m ? m[1].replace(/^<!\[CDATA\[|\]\]>$/g, '') : ''; };
 async function gnews(q, hl) {
   const u = 'https://news.google.com/rss/search?q=' + encodeURIComponent(q + ' when:1d') + (hl === 'gu' ? '&hl=gu&gl=IN&ceid=IN:gu' : '&hl=en-IN&gl=IN&ceid=IN:en');

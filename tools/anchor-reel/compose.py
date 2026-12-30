@@ -100,6 +100,8 @@ LY=J.get('lower_third_y',1440)
 lt=Image.new('RGBA',(W,H),(0,0,0,0)); d=ImageDraw.Draw(lt)
 hf=F('Bold',46)
 def wrap(text,font,maxw):
+    from gujarati_text import decode_news_text
+    text=decode_news_text(text)
     words=text.split(); lines=[]; cur=''
     for w_ in words:
         t=(cur+' '+w_).strip()

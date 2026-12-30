@@ -1,3 +1,4 @@
+import { decodeNewsRecord } from '../_shared/html-entities.ts';
 // atur-bridge: Live connection between Kalavad Admin and Atur webhook routine.
 // Path 1 (Admin UI): Bearer JWT + editor/admin role in public.profiles -> logs public.atur_requests + sends signed webhook to Atur.
 // Path 2 (Atur Worker): X-Atur-Signature (HMAC-SHA256 with ATUR_BRIDGE_SIGNING_SECRET) -> live Supabase read/write/storage ops.
@@ -166,8 +167,8 @@ async function handleWorker(body: any, json: (b: unknown, s?: number) => Respons
   }
 
   if (op === 'upsert_story_post') {
-    const st = body.story || {};
-    const po = body.post || {};
+    const st = decodeNewsRecord(body.story || {});
+    const po = decodeNewsRecord(body.post || {});
     if (!st.title || !po.headline) return json({ error: 'story.title and post.headline required' }, 400);
     const nowIso = new Date().toISOString();
     const pubAt = st.published_at || nowIso;

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { decodeNewsText, htmlToNewsText } from '../lib/html-entities.mjs';
 // Unified, deterministic, zero-error Kalavad automated news pipeline (AT THIS TIME Kalavad).
 // Runs end-to-end on GitHub Actions or locally with zero LLM polling dependency:
 //   1. Fetches Kalavad taluka feeds within strict 24h window (with retries + backoff).
@@ -89,12 +90,7 @@ async function fetchWithRetry(url, init = {}, retries = 2, backoffMs = 1200) {
 }
 
 function decodeHtml(s) {
-  return String(s || '')
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ').trim();
+  return htmlToNewsText(s || '');
 }
 
 function stripPublisherSuffix(title, publisher = '') {
@@ -157,7 +153,7 @@ async function fetchRssFeed(feed) {
       if (!it) continue;
       const rawTitle = typeof it.title === 'object' ? (it.title['#text'] || '') : String(it.title || '');
       const rawSource = typeof it.source === 'object' ? String(it.source['#text'] || '') : String(it.source || '');
-      const publisher = cleanPublisherName(rawSource);
+      const publisher = cleanPublisherName(decodeNewsText(rawSource));
       const title = sanitizeHeadline(stripPublisherSuffix(decodeHtml(rawTitle), publisher));
       const link = String(typeof it.link === 'object' ? (it.link['@_href'] || it.link['#text'] || '') : (it.link || '')).trim();
       const pubMs = Date.parse(String(it.pubDate || it.published || it.updated || ''));
@@ -310,21 +306,23 @@ async function resolveArticlePage(item) {
   };
 }
 
-function buildCleanCaption(headline, summary, place, sourceName) {
-  const cleanHead = sanitizeHeadline(headline);
+export function buildCleanCaption(headline, summary, place, sourceName) {
+  const cleanHead = sanitizeHeadline(decodeNewsText(headline, { collapse: true }));
+  summary = decodeNewsText(summary);
+  place = decodeNewsText(place);
   const cleanSum = sanitizePosterText(stripNewsBoilerplate(summary));
   const parts = [cleanHead];
   if (cleanSum && cleanSum.length > 25 && !isSimilarHeadline(cleanHead, cleanSum)) {
     parts.push('', cleanSum.slice(0, 420));
   }
-  const srcLine = formatSourceLine(sourceName);
+  const srcLine = formatSourceLine(decodeNewsText(sourceName));
   parts.push(
     '',
     `📍 ${place} | તાજા અને વિશ્વસનીય સમાચાર માટે ફોલો કરો @at_this_time_kalavad`,
     ...(srcLine ? [srcLine] : []),
     '#AtThisTimeKalavad #Kalavad #Jamnagar #Saurashtra #GujaratNews'
   );
-  return parts.join('\n');
+  return decodeNewsText(parts.join('\n'));
 }
 
 // --- Direct Supabase REST helpers (used when SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY are set) ---
@@ -624,6 +622,12 @@ async function main() {
     }
 
     const item = await resolveArticlePage(raw);
+    // Every ingestion path saves decoded plain text, preserving paragraph breaks.
+    for (const field of ['excerpt', 'publisher']) {
+      if (item[field] != null) item[field] = sanitizePosterText(decodeNewsText(item[field], { collapse: true }));
+    }
+    if (item.body != null) item.body = sanitizePosterText(stripNewsBoilerplate(decodeNewsText(item.body)), { collapse: false });
+    item.title = sanitizeHeadline(decodeNewsText(item.title || '', { collapse: true }));
     // Sitemap lastmod can differ from the real publish time; re-check the strict 24h window after resolving.
     if (!isFreshNews(item.publishedMs, startedAt)) {
       summary.dropped.outside_24h_window++;

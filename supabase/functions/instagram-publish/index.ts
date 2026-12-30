@@ -1,3 +1,4 @@
+import { decodeNewsText } from '../_shared/html-entities.ts';
 // instagram-publish: official Meta Instagram Graph API publishing for AT THIS TIME Kalavad.
 // Auth: signed-in Kalavad editor/admin JWT (verify_jwt is off at the gateway; this function checks Auth itself).
 // Publishing is done by the GitHub Actions Instagram uploader (GitHub secrets IG_USER_ID / IG_ACCESS_TOKEN).
@@ -48,8 +49,8 @@ function httpsUrl(u: unknown): string | null {
 }
 
 function captionOf(caption: unknown, hashtags: unknown): string {
-  let cap = String(caption || '').trim();
-  const tags = Array.isArray(hashtags) ? hashtags.map((h) => String(h || '').trim()).filter(Boolean) : [];
+  let cap = decodeNewsText(caption || '');
+  const tags = Array.isArray(hashtags) ? hashtags.map((h) => decodeNewsText(h || '')).filter(Boolean) : [];
   for (const tag of tags) {
     const t = tag.startsWith('#') ? tag : '#' + tag;
     if (t.length > 1 && !cap.includes(t)) cap = (cap ? cap + ' ' : '') + t;
@@ -127,6 +128,7 @@ async function publishContainer(creationId: string) {
 }
 
 async function publishSingleImage(imageUrl: string, caption: string) {
+  caption = decodeNewsText(caption);
   const ig = envIgUser();
   const created = await graphPost(`/${ig}/media`, { image_url: imageUrl, caption });
   const id = String(created.id || '');
@@ -136,6 +138,7 @@ async function publishSingleImage(imageUrl: string, caption: string) {
 }
 
 async function publishCarousel(images: string[], caption: string) {
+  caption = decodeNewsText(caption);
   const ig = envIgUser();
   const children: string[] = [];
   for (const image_url of images) {
@@ -157,6 +160,7 @@ async function publishCarousel(images: string[], caption: string) {
 }
 
 async function publishReel(videoUrl: string, caption: string) {
+  caption = decodeNewsText(caption);
   const ig = envIgUser();
   const created = await graphPost(`/${ig}/media`, {
     media_type: 'REELS',
@@ -251,7 +255,7 @@ async function uploaderStatus() {
 }
 
 async function queueRequest(kind: 'post' | 'reel', postId: number | null, reelTag: string | null, caption: string, userId: string, email: string | null) {
-  const cap = String(caption || '').trim().slice(0, CAPTION_MAX);
+  const cap = decodeNewsText(caption || '').slice(0, CAPTION_MAX);
   if (!cap) return { ok: false, error: 'caption_empty' };
   if (kind === 'post' && postId === 7) return { ok: false, error: 'protected_promo' };
   const [existing] = kind === 'post'

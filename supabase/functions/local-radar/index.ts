@@ -1,3 +1,4 @@
+import { htmlToNewsText } from '../_shared/html-entities.ts';
 // local-radar: write path for the Kalavad local radar (admin tab "Google Location Traffic").
 // Called only by the GitHub Actions job scripts/local-radar.mjs with header x-sync-secret (same secret + check as pipeline-sync).
 // It stores Google place snapshots, diffs them against the last known state and turns real changes + public news/alerts into leads.
@@ -16,7 +17,7 @@ function same(a: string, b: string) { if (a.length !== b.length) return false; l
 const arr = (x: unknown): any[] => (Array.isArray(x) ? x : []);
 const s = (x: unknown, n = 500) => String(x ?? '').slice(0, n);
 const num = (x: unknown) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Number(x));
-const plain = (h: unknown) => { let t = String(h ?? ''); for (let i = 0; i < 3 && /&(lt|amp|gt|quot|#)/.test(t); i++) t = t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); return sanitizePosterText(t.replace(/<[^>]*>?/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim()); };
+const plain = (h: unknown) => sanitizePosterText(htmlToNewsText(h ?? '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim());
 const normTitle = (t: string) => t.toLowerCase().replace(/\s+-\s+[^-]{2,60}$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 140);
 
 // Notable categories (Places API New types) -> Gujarati label + newsworthiness boost

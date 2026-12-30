@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json, os, re, time
 from datetime import datetime, timezone
-from gujarati_text import sanitize_poster_text
+from gujarati_text import sanitize_poster_text, decode_news_text
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -43,7 +43,7 @@ select p.id as post_id, p.story_id, p.headline, p.summary, p.caption, p.location
 
 
 def strip_publishers(text):
-    t = PUBLISHERS.sub(' ', text or '')
+    t = PUBLISHERS.sub(' ', decode_news_text(text or ''))
     t = SOURCE_HANDLES.sub(' ', t)
     return re.sub(r'\s+', ' ', t).strip()
 

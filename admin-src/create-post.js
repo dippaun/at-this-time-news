@@ -1,3 +1,4 @@
+import { decodeNewsText, decodeHtmlEntities } from '../lib/html-entities.mjs';
 // Create Post (નવી પોસ્ટ બનાવો): editors write a Kalavad post from scratch.
 // Pick 1 / 2 / 3 photos, upload each slot to post-media, preview Slide 1 + Slide 2 live, then save as draft or publish as-is.
 const PF_URL = new URL('poster-frame.js?v=pf10', import.meta.url).href;
@@ -56,7 +57,7 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
     return camps.find((c) => String(c.id) === String(st.promo))?.band_post_url || null;
   };
   const photosReady = () => st.count > 0 && st.slots.slice(0, st.count).every((s) => s?.url);
-  const tagsOf = () => st.hashtags.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h));
+  const tagsOf = () => decodeHtmlEntities(st.hashtags).split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h));
 
   async function loadCamps() {
     const { data } = await sb.from('ad_campaigns').select('id, advertiser, band_post_url, is_default, status').eq('status', 'active').order('id');
@@ -205,7 +206,7 @@ export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoS
         const s2 = await putMedia(`slides/custom-${stamp}-s2.jpg`, slide2Blob, 'image/jpeg');
         const images = st.slots.slice(0, st.count).map((s) => s.url);
         const payload = {
-          p_headline: st.headline.trim(), p_body: st.body.trim(), p_caption: st.caption.trim(), p_location: st.location.trim(),
+          p_headline: decodeNewsText(st.headline, { collapse: true }), p_body: decodeNewsText(st.body), p_caption: decodeNewsText(st.caption), p_location: decodeNewsText(st.location, { collapse: true }),
           p_images: images, p_count: st.count, p_status: status, p_hashtags: tagsOf(), p_frame_url: frame, p_slide2_url: s2, p_promo: st.promo,
         };
         const rpc = st.postId ? 'admin_save_custom_post' : 'admin_create_custom_post';

@@ -1,3 +1,4 @@
+import { htmlToNewsText, decodeNewsText } from './html-entities.mjs';
 import { XMLParser } from 'fast-xml-parser';
 import crypto from 'crypto';
 import { db, log } from './db';
@@ -16,8 +17,7 @@ const txt = (v: any): string => {
   if (Array.isArray(v)) return txt(v[0]);
   return String(v['#text'] ?? '');
 };
-export const stripHtml = (s: string) =>
-  (s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+export const stripHtml = (s: string) => htmlToNewsText(s || '');
 export const normTitle = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').slice(0, 10).join(' ');
 
 export async function fetchWithTimeout(url: string, ms = 12000, init: RequestInit = {}) {
@@ -53,7 +53,7 @@ function parseFeed(xml: string): Parsed[] {
   return items.map((it) => {
     let title = stripHtml(txt(it.title));
     let link = txt(it.link) || it.link?.['@href'] || (Array.isArray(it.link) ? it.link[0]?.['@href'] : '') || txt(it.guid);
-    let publisher = txt(it.source) || '';
+    let publisher = decodeNewsText(txt(it.source) || '');
     if (publisher && title.endsWith(` - ${publisher}`)) title = title.slice(0, -(publisher.length + 3)).trim();
     let description = stripHtml(txt(it.description) || txt(it.summary) || txt(it['content:encoded']));
     // Google News descriptions repeat the title + publisher; drop them
@@ -116,7 +116,7 @@ export async function fetchSources(wsId: number) {
         const c = classify(x.title, x.description, s.focus as Focus);
         const info = insert.run({
           ws_id: wsId, source_id: s.id, link_hash: sha(x.link), title_hash: th, title: x.title, link: x.link,
-          description: x.description, publisher: x.publisher || s.name.split('·')[0].trim(), image_url: x.image, lang: /[\u0A80-\u0AFF]/.test(x.title) ? 'gu' : 'en',
+          description: x.description, publisher: decodeNewsText(x.publisher || s.name.split('·')[0].trim()), image_url: x.image, lang: /[\u0A80-\u0AFF]/.test(x.title) ? 'gu' : 'en',
           published_at: x.published, fetched_at: Date.now(), category: c.category, focus: c.focus, priority: c.priority,
         });
         if (info.changes) n++;

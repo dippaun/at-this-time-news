@@ -1,3 +1,4 @@
+import { decodeNewsText } from '../_shared/html-entities.ts';
 // reel-cover: builds the 9:16 Kalavad reel cover.
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import postgres from 'npm:postgres@3.4.5';
@@ -136,7 +137,7 @@ async function storedSources(tag: string) {
 }
 type StoryContent = { headline: string; summary: string };
 function cleanText(v: unknown, max = 1200): string {
-  const s = Array.isArray(v) ? v.map((x) => typeof x === 'string' ? x : JSON.stringify(x)).join(' ') : typeof v === 'string' ? v : '';
+  const s = decodeNewsText(Array.isArray(v) ? v.map((x) => typeof x === 'string' ? x : JSON.stringify(x)).join(' ') : typeof v === 'string' ? v : '', { collapse: true });
   return s.replace(/summarized by ai[^.\n]*\.?/gi, ' ').replace(/check important info\.?/gi, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 async function reelContent(reel: any, backup: StoryContent[] = []): Promise<{ stories: StoryContent[]; fallback: string; kind: string }> {
@@ -183,14 +184,14 @@ async function reelContent(reel: any, backup: StoryContent[] = []): Promise<{ st
     // Trusted worker may supply archived post content for a cleared reel.
     if (!stories.length) return { stories: backup, fallback: '', kind: 'archive' };
   }
-  let custom = String(reel.custom_script || '').trim();
-  let script = custom || String(reel.script || '').trim();
-  let caption = String(reel.caption || '').trim();
+  let custom = decodeNewsText(reel.custom_script || '');
+  let script = custom || decodeNewsText(reel.script || '');
+  let caption = decodeNewsText(reel.caption || '');
   if ((!stories.length || missing) && !script && !caption) {
     const [q] = await sql`select custom_script, script, caption from public.reel_requests where tag = ${reel.tag} order by id desc limit 1`;
-    custom = String(q?.custom_script || '').trim();
-    script = custom || String(q?.script || '').trim();
-    caption = String(q?.caption || '').trim();
+    custom = decodeNewsText(q?.custom_script || '');
+    script = custom || decodeNewsText(q?.script || '');
+    caption = decodeNewsText(q?.caption || '');
   }
   if (!stories.length) {
     const fallback = script || caption;

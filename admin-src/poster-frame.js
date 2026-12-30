@@ -1,3 +1,4 @@
+import { decodeNewsText } from '../lib/html-entities.mjs';
 // Client-side poster framing for the admin preview.
 // When an editor swaps a post's photo, the real poster (frame_url) only exists after the pipeline re-renders it and Pages deploys (10-20 min).
 // Until then the preview must NEVER show the raw photo: this module puts the new photo into the SAME branded poster frame (AT THIS TIME KALAVAD):
@@ -139,7 +140,7 @@ export async function composePoster({ photo, headline, location, brand, seedKey 
   ctx.drawImage(photo, x + (iw - dw) * 0.5, y + (ih - dh) * 0.38, dw, dh);
   ctx.drawImage(await svgImg(fxTree(iw, ih, brand), iw, ih), x, y, iw, ih);
   ctx.restore();
-  ctx.drawImage(await svgImg(el({ position: 'relative', width: W, height: H }, [pillTree(g, location || 'કાલાવડ')]), W, H), 0, 0);
+  ctx.drawImage(await svgImg(el({ position: 'relative', width: W, height: H }, [pillTree(g, decodeNewsText(location || 'કાલાવડ'))]), W, H), 0, 0);
   return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', 0.92));
 }
 
@@ -217,6 +218,6 @@ async function brandSlate(location) {
   const gr = g.createLinearGradient(0, 0, 1200, 760); gr.addColorStop(0, '#DF0909'); gr.addColorStop(1, '#7A0508'); g.fillStyle = gr; g.fillRect(0, 0, 1200, 760);
   try { const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = BRAND + 'atm-logo.png'; });
     const w = 760, h = w * im.naturalHeight / im.naturalWidth; g.fillStyle = '#fff'; g.beginPath(); g.roundRect(600 - w / 2 - 30, 330 - h / 2 - 24, w + 60, h + 48, 40); g.fill(); g.drawImage(im, 600 - w / 2, 330 - h / 2, w, h); } catch { /* text only */ }
-  g.fillStyle = '#fff'; g.font = '700 54px "Hind Vadodara", sans-serif'; g.textAlign = 'center'; g.fillText(String(location || 'કાલાવડ'), 600, 560);
+  g.fillStyle = '#fff'; g.font = '700 54px "Hind Vadodara", sans-serif'; g.textAlign = 'center'; g.fillText(decodeNewsText(location || 'કાલાવડ'), 600, 560);
   const im = new Image(); im.src = c.toDataURL('image/jpeg', 0.9); await im.decode(); return im;
 }

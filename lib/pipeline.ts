@@ -1,3 +1,4 @@
+import { decodeNewsRecord, decodeNewsText, decodeHtmlEntities } from './html-entities.mjs';
 import fs from 'fs';
 import path from 'path';
 import { DATA_DIR, db, getWorkspace, log, latestRates, type RateSet, type WorkspaceSettings } from './db';
@@ -95,8 +96,9 @@ async function layoutPhotos(fl: any, p: any): Promise<{ photos?: FrameData['phot
 
 export async function frameDataForPost(p: any): Promise<FrameData & { points?: string[]; body?: string[]; slide2?: unknown; publisher?: string }> {
   const fl = JSON.parse(p.flags || '{}');
-  const kh = fl.kh === p.headline && fl.hook ? { kicker: fl.kicker || '', hook: fl.hook } : {}; // AI kicker/hook only while the headline is unedited
-  return {
+  p = decodeNewsRecord(p);
+  const kh = decodeHtmlEntities(fl.kh) === p.headline && fl.hook ? { kicker: fl.kicker || '', hook: fl.hook } : {}; // AI kicker/hook only while the headline is unedited
+  const frameData = {
     ...kh,
     headline: sanitizeHeadline(p.headline), summary: noEmoji(p.summary), keywords: JSON.parse(p.keywords || '[]').map(noEmoji),
     category: p.category || 'Gujarat', focus: p.focus, publishedAt: p.published_at, image: p.image_src === 'card' ? null : await loadImageDataUri(p.image_url),
@@ -110,7 +112,9 @@ export async function frameDataForPost(p: any): Promise<FrameData & { points?: s
     slide2: fl.slide2 || null,
     publisher: p.publisher || '',
   };
+  return decodeNewsRecord(frameData);
 }
+
 /** Official rates for an agri post only when it is about a yard we really have rates for (carousel slide 3). */
 function yardRates(p: any): RateSet | null {
   if (p.focus !== 'agri') return null;
@@ -174,6 +178,9 @@ export async function renderReelPng(postId: number, transparentBand = false, des
 
 /** Brand caption: Gujarati headline (1-2 lines) + 3-4 hashtags incl. #atthistime #viralpost + topic tag. No emojis, no source. */
 export function brandCaption(s: WorkspaceSettings, headline: string, tpl: string, it: any, score: number, extra?: string) {
+  headline = decodeNewsText(headline);
+  extra = extra ? decodeNewsText(extra) : extra;
+  it = decodeNewsRecord(it);
   const fresh = Date.now() - it.published_at < 3 * 3600e3;
   const topic = tpl === 'mandi' || /(યાર્ડ|apmc|એપીએમસી|મંડી)/i.test(headline) ? '#APMC' : fresh && score >= 8 ? '#BreakingNews' : '#NewsUpdate';
   const tags = ['#atthistime', '#viralpost', topic];
@@ -183,7 +190,7 @@ export function brandCaption(s: WorkspaceSettings, headline: string, tpl: string
   else if (kw) { /* place tags added above */ }
   else if (/rajkot|રાજકોટ/i.test(it.title)) tags.push('#Rajkot');
   else if (s.cityTag) tags.push(s.cityTag);
-  return `${noEmoji(headline)}${extra ? `\n${noEmoji(extra)}` : ''}\n\n${tags.join(' ')}`;
+  return decodeNewsText(`${noEmoji(headline)}${extra ? `\n${noEmoji(extra)}` : ''}\n\n${tags.join(' ')}`);
 }
 
 export async function createPostForItem(wsId: number, itemId: number, langOverride?: 'en' | 'gu') {
@@ -212,9 +219,13 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
     if (e.description && !it.description) it.description = e.description;
     d.prepare('UPDATE items SET image_url=?, description=? WHERE id=?').run(it.image_url || '', it.description || '', it.id);
   }
+  for (const field of ['title', 'description', 'body', 'publisher']) {
+    if (typeof it[field] === 'string') it[field] = decodeHtmlEntities(it[field]);
+  }
   it.title = sanitizeHeadline(it.title) || it.title;
   it.description = sanitizePosterText(it.description || '', { collapse: false });
   if (it.body) it.body = sanitizePosterText(it.body, { collapse: false });
+  if (it.publisher) it.publisher = decodeNewsText(it.publisher);
   const lang = langOverride || ws.settings.language;
   const s = await summarize(it, lang, { provider: ws.settings.aiProvider, geminiModel: ws.settings.geminiModel, claudeModel: ws.settings.model }, wsId);
   const now = Date.now();
@@ -275,6 +286,7 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   const hasImage = !!(await loadImageDataUri(it.image_url));
   const tpl = pickTemplate({ ...it, title: `${it.title} ${s.headline}` }, s, hasImage, ws.settings.template);
   // Kalavad stories: rich Instagram caption (hook, story, key points, mandi, CTA, location, 15-25 hashtags) from the FULL article text
+  Object.assign(s, decodeNewsRecord(s));
   const rich = it.tag ? await richCaption(wsId, it, s, undefined).catch(() => null) : null;
   const flags = JSON.stringify({ person: !!s.person, yard: s.yard || '', imagePrompt: s.imagePrompt || '', kicker: s.kicker || '', hook: s.hook || '', kh: s.headline, ...(rich ? { cap: rich.flag } : {}) });
   // Keyword-watch mentions are always DRAFTS: never auto-approved / auto-published.
@@ -286,7 +298,7 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   let flagsOut = flags;
   if (existing?.flags) { try { const prev = JSON.parse(existing.flags || '{}'); if (prev.ad || prev.adOff || prev.slide2) flagsOut = JSON.stringify({ ...JSON.parse(flags), ...(prev.ad ? { ad: prev.ad } : {}), ...(prev.adOff ? { adOff: true } : {}), ...(prev.slide2 ? { slide2: prev.slide2 } : {}) }); } catch { /* keep new flags */ } }
   const caption = stripNewsBoilerplate(rich ? rich.caption : brandCaption(ws.settings, s.headline, tpl, it, s.score, tpl === 'mandi' && s.yard ? `${s.yard} બજાર ભાવ` : ''));
-  const tagsJson = JSON.stringify(rich ? rich.parts.hashtags : s.hashtags);
+  const tagsJson = JSON.stringify(decodeNewsRecord({ hashtags: rich ? rich.parts.hashtags : s.hashtags }).hashtags);
   if (existing) {
     d.prepare(`UPDATE posts SET headline=?, summary=?, caption=?, keywords=?, hashtags=?, category=?, focus=?, score=?, lang=?, summarizer=?, model=?, template=?, flags=?, rev=rev+1, updated_at=? WHERE id=?`)
       .run(sanitizeHeadline(s.headline), sanitizePosterText(s.summary), caption, JSON.stringify(s.keywords), tagsJson, s.category, it.focus, s.score, lang, s.summarizer, s.model || null, tpl, flagsOut, now, existing.id);

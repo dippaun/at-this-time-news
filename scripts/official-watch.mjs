@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { htmlToNewsText } from '../lib/html-entities.mjs';
 // Government sources watch for the Kalavad region (admin tab "Google Location Traffic", lead type "official").
 // Sources (checked 14 Dec 2026):
 //   - Gujarat Information Department, Jamnagar district press releases: public JSON used by gujaratinformation.gujarat.gov.in/District-Releases (works)
@@ -19,7 +20,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const areas = JSON.parse(fs.readFileSync(new URL('../config/kalavad-areas.json', import.meta.url))).areas;
 const status = {};
 
-const decode = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/\s+/g, ' ').trim();
+const decode = (h) => htmlToNewsText(h || '');
 const noRoad = (t) => String(t).replace(/કાલાવડ\s*રોડ|kala[vw]ad\s*road/gi, ' ');
 const esc = (x) => x.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&');
 // a Gujarati name must start a word; after it only case endings (ના, ની, ને, માં, થી, એ...) may follow,

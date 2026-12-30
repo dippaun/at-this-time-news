@@ -1,3 +1,4 @@
+import { decodeNewsRecord } from '../_shared/html-entities.ts';
 // reel-requests: pipeline side of "Make reel from selected posts" (admin -> public.reel_requests).
 // Auth: header `x-sync-secret`, checked (constant time) against the SHA-256 in private.sync_secret (same secret as pipeline-sync).
 // Actions:  claim          -> oldest queued request becomes 'dispatched'; returns {id, story_ids (in the chosen order), title, post_ids, mandi_endcard, custom_script, caption, ad_campaign_id, promo_mode}
@@ -13,7 +14,7 @@ import postgres from 'npm:postgres@3.4.5';
 import { preferReelPhoto, selectLiveReelItems } from '../_shared/reel-script.ts';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 2, prepare: false, idle_timeout: 20 });
-const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(decodeNewsRecord(b)), { status, headers: { 'content-type': 'application/json' } });
 async function sha256(s: string) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -30,7 +31,7 @@ Deno.serve(async (req) => {
   const secret = req.headers.get('x-sync-secret') || '';
   const [row] = await sql`select sha256 from private.sync_secret where id = 1`;
   if (!row || secret.length < 32 || !same(await sha256(secret), row.sha256)) return json({ error: 'unauthorized' }, 401);
-  let body: any; try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
+  let body: any; try { body = decodeNewsRecord(await req.json()); } catch { return json({ error: 'bad json' }, 400); }
 
   try {
     if (body.action === 'claim') {

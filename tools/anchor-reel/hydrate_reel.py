@@ -247,6 +247,23 @@ def _drop_stale_item(c, old_id, sid):
 
 
 def upsert_bundle(bundle, db=None, download_images=True):
+    from gujarati_text import decode_html_entities, decode_news_text
+    fields = {'title', 'headline', 'summary', 'excerpt', 'body', 'caption', 'description',
+              'publisher', 'location', 'place', 'category', 'custom_script', 'script', 'points'}
+    def clean(v):
+        if isinstance(v, list):
+            return [clean(x) for x in v]
+        if isinstance(v, dict):
+            out = {}
+            for k, x in v.items():
+                if k in fields and isinstance(x, str):
+                    d = decode_html_entities(x)
+                    out[k] = decode_news_text(x) if d != x else x
+                else:
+                    out[k] = clean(x)
+            return out
+        return v
+    bundle = clean(bundle)
     """Upsert bundle stories/posts/mandi into SQLite. Returns resolved story ids."""
     db = db_path(db)
     os.makedirs(os.path.dirname(os.path.abspath(db)) or '.', exist_ok=True)
@@ -451,7 +468,8 @@ def write_custom_script(bundle, out_dir='out'):
     # Only an editor-written custom_script overrides the narration. req['script'] is the script the previous
     # render produced (it already contains the numbered transitions), so reusing it made every re-render of the
     # same request speak 'બીજા સમાચાર.' twice.
-    cs = (bundle.get('custom_script') or req.get('custom_script') or '').strip()
+    from gujarati_text import decode_news_text
+    cs = decode_news_text(bundle.get('custom_script') or req.get('custom_script') or '')
     if not cs:
         return ''
     os.makedirs(out_dir, exist_ok=True)

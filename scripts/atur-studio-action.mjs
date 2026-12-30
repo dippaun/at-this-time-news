@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { decodeNewsText, decodeNewsRecord } from '../lib/html-entities.mjs';
 /**
  * scripts/atur-studio-action.mjs
  * Live Studio Action Helper for AT THIS TIME KALAVAD.
@@ -321,9 +322,10 @@ function fallbackAnchorScript(post) {
 }
 
 async function buildAnchorScript(post, note) {
+  post = decodeNewsRecord(post);
   const c = await claudeAnchorScript(post, note);
   const out = c || fallbackAnchorScript(post);
-  out.script = dropDuplicateLines(String(out.script || '').split(/(?<=[।.!?])\s+/)).join(' ');
+  out.script = dropDuplicateLines(decodeNewsText(out.script || '').split(/(?<=[।.!?])\s+/)).join(' ');
   out.words = guWords(out.script);
   return out;
 }
@@ -425,9 +427,10 @@ async function main() {
   }
 
   if (ACTION === 'update_copy') {
-    const newHeadline = HEADLINE_ARG != null ? sanitizePublicGujarati(HEADLINE_ARG) : post.headline;
-    const newSummary = DETAIL_ARG != null ? sanitizePublicGujarati(DETAIL_ARG) : (post.summary || post.story_excerpt || '');
-    const newCaption = CAPTION_ARG != null ? sanitizePublicGujarati(CAPTION_ARG) : post.caption;
+    const kept = (v) => typeof v === 'string' ? decodeNewsText(v) : v;
+    const newHeadline = HEADLINE_ARG != null ? sanitizePublicGujarati(HEADLINE_ARG) : kept(post.headline);
+    const newSummary = DETAIL_ARG != null ? sanitizePublicGujarati(DETAIL_ARG) : kept(post.summary || post.story_excerpt || '');
+    const newCaption = CAPTION_ARG != null ? sanitizePublicGujarati(CAPTION_ARG) : kept(post.caption);
     const resolved = await resolvePhotoForPost({ ...post, headline: newHeadline, summary: newSummary }, '', '');
     const slug = `post-${POST_ID}-c${Date.now()}`;
     const posters = await renderAndUploadPosters({

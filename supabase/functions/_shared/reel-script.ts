@@ -1,3 +1,4 @@
+import { decodeNewsText } from './html-entities.ts';
 // Deno copy of lib/reel-script.mjs for Edge Functions. Keep behaviour identical.
 import NEWSROOM_REF from './gujarati-newsroom-script.json' with { type: 'json' };
 import { isFreshNews, MAX_NEWS_AGE_HOURS } from './news-age.ts';
@@ -28,7 +29,7 @@ select p.id as post_id, p.story_id, p.headline, p.summary, p.caption, p.location
 `.trim();
 
 export function stripPublishers(text: unknown) {
-  return String(text || '').replace(PUBLISHERS, ' ').replace(SOURCE_HANDLES, ' ').replace(/\s+/g, ' ').trim();
+  return decodeNewsText(text || '').replace(PUBLISHERS, ' ').replace(SOURCE_HANDLES, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export function stripFiller(text: unknown) {

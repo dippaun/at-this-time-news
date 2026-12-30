@@ -1,3 +1,4 @@
+import { decodeHtmlEntities } from '../_shared/html-entities.ts';
 // social-media-sync: tracks public social-media accounts + keywords for the Kalavad desk and stores what it finds in public.social_items.
 // Auth: a signed-in editor/admin JWT (admin "Scan now"), or header x-sync-secret (GitHub Actions schedule, same secret as pipeline-sync).
 // Actions: scan (fetch now) | ingest (results fetched by the GitHub runner, secret only).
@@ -237,7 +238,7 @@ async function runScan(results: Result[], trigger: string, by: string | null) {
 // Creates the stories + posts rows RIGHT AWAY (ids from private.mandi_share_seq, like the admin mandi drafts): status 'draft', our wording in Gujarati,
 // the item's photo (or video thumbnail) copied into our Storage. The source account / page is never named in the post; the source link stays in
 // stories.link (admin only). The admin draws Slide 1 + 2 live in the AT THIS TIME MEDIA frame with the post's DB promotion, so it shows in Drafts at once.
-const strip = (t: string) => sanitizePosterText(stripNewsBoilerplate(String(t || '').replace(/https?:\/\/\S+/g, ' ').replace(/[#@][\w\u0A80-\u0AFF_.]+/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()), { collapse: false });
+const strip = (t: string) => sanitizePosterText(stripNewsBoilerplate(decodeHtmlEntities(t || '').replace(/https?:\/\/\S+/g, ' ').replace(/[#@][\w\u0A80-\u0AFF_.]+/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()), { collapse: false });
 async function ogImage(url: string): Promise<string | null> {
   try {
     if (!/^https:\/\//.test(url) || /google\.[a-z.]+\/maps|maps\.app\.goo/.test(url)) return null;
@@ -269,7 +270,7 @@ async function rewrite(text: string, place: string): Promise<Rewritten> {
     const pts: string[] = (Array.isArray(o.points) ? o.points : []).map((x: any) => sanitizePosterText(strip(String(x))).slice(0, 160)).filter((x: string) => x && okText(x)).slice(0, 4);
     if (!okText(o.headline + ' ' + o.summary)) return null;
     return { headline: sanitizeHeadline(strip(o.headline)).slice(0, 120), summary: sanitizePosterText(strip(o.summary)).slice(0, 700), points: pts,
-      location: sanitizePosterText(strip(o.location || place || 'કાલાવડ')).slice(0, 40) || 'કાલાવડ', hashtags: (Array.isArray(o.hashtags) ? o.hashtags : []).map((x: any) => String(x).replace(/[#\s]/g, '')).filter(Boolean).slice(0, 8) };
+      location: sanitizePosterText(strip(o.location || place || 'કાલાવડ')).slice(0, 40) || 'કાલાવડ', hashtags: (Array.isArray(o.hashtags) ? o.hashtags : []).map((x: any) => decodeHtmlEntities(x).replace(/[#\s]/g, '')).filter(Boolean).slice(0, 8) };
   };
   if (ckey) { // primary writer: Claude
     for (let k = 0; k < 2; k++) { const c = await claudeJson(ckey, prompt); const ok = c && accept(c.json); if (ok) return { ...ok, model: c!.model }; if (!c) break; }

@@ -1,3 +1,4 @@
+import { decodeNewsRecord } from '../_shared/html-entities.ts';
 // pipeline-sync: the ONLY write path for the GitHub Actions pipeline.
 // Auth: header `x-sync-secret`, compared (constant time) against a SHA-256 stored in private.sync_secret.
 // The plain secret lives only in the GitHub repo secret KALAVAD_SYNC_SECRET. Nothing secret is logged or returned.
@@ -118,7 +119,7 @@ Deno.serve(async (req) => {
     if (body.action === 'push') {
       const existingStories = new Set((await sql`select id from public.stories`).map((r: any) => String(r.id)));
       const existingPosts = new Set((await sql`select id from public.posts`).map((r: any) => String(r.id)));
-      const allStories = arr(body.stories).map((x: any) => ({ ...x, title: sanitizeHeadline(x.title), excerpt: sanitizePosterText(x.excerpt), body: sanitizePosterText(x.body) }));
+      const allStories = arr(decodeNewsRecord(body.stories)).map((x: any) => ({ ...x, title: sanitizeHeadline(x.title), excerpt: sanitizePosterText(x.excerpt), body: sanitizePosterText(x.body) }));
       const stories = allStories.filter((x: any) => (x.kalavad === true || x.kalavad === 't') && (isFreshNews(x.published_at) || existingStories.has(String(x.id))));
       const keptStoryIds = new Set([...existingStories, ...stories.map((x: any) => String(x.id))]);
       const cleanParts = (cp: any) => {
@@ -132,12 +133,12 @@ Deno.serve(async (req) => {
           footer: s2.footer ? sanitizePosterText(s2.footer) : s2.footer, points: Array.isArray(s2.points) ? s2.points.map((x: any) => sanitizePosterText(x)).filter(Boolean) : s2.points,
           chips: Array.isArray(s2.chips) ? s2.chips.map((x: any) => sanitizePosterText(x)).filter(Boolean) : s2.chips };
       };
-      const allPosts = arr(body.posts).map((x: any) => ({ ...x, headline: sanitizeHeadline(x.headline), summary: sanitizePosterText(x.summary), caption: sanitizePosterText(stripNewsBoilerplate(x.caption), { collapse: false }), caption_parts: cleanParts(x.caption_parts), slide2: cleanSlide2(x.slide2) }));
+      const allPosts = arr(decodeNewsRecord(body.posts)).map((x: any) => ({ ...x, headline: sanitizeHeadline(x.headline), summary: sanitizePosterText(x.summary), caption: sanitizePosterText(stripNewsBoilerplate(x.caption), { collapse: false }), caption_parts: cleanParts(x.caption_parts), slide2: cleanSlide2(x.slide2) }));
       const posts = allPosts.filter((x: any) => keptStoryIds.has(String(x.story_id)) || existingPosts.has(String(x.id)));
       const skippedStories = allStories.length - stories.length;
       const skippedPosts = allPosts.length - posts.length;
       if (skippedStories || skippedPosts) console.log(`pipeline-sync: skipped ${skippedStories} stories and ${skippedPosts} posts outside the ${MAX_NEWS_AGE_HOURS}h window`);
-      const reels = arr(body.reels), mandi = arr(body.mandi), sources = arr(body.sources);
+      const reels = arr(decodeNewsRecord(body.reels)), mandi = arr(body.mandi), sources = arr(body.sources);
       let newReelTags: string[] = [];
       await sql.begin(async (tx: any) => {
         if (stories.length) await tx`

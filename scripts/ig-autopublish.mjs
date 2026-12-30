@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { decodeNewsText } from '../lib/html-entities.mjs';
 // Standalone CLI for AT THIS TIME Kalavad Instagram Graph API Carousel Auto-Publisher.
 // Defaults strictly to DRY-RUN unless IG_AUTOPUBLISH_ENABLED=true AND IG_USER_ID + IG_ACCESS_TOKEN are set.
 // Usage: node scripts/ig-autopublish.mjs [--limit=3]
@@ -36,7 +37,7 @@ async function supa(pathAndQuery, init = {}) {
 async function publishReelFromDispatch() {
   const urlArg = process.argv.find((a) => a.startsWith('--reel-url='));
   const reelUrl = String((urlArg ? urlArg.slice('--reel-url='.length) : '') || process.env.IG_REEL_URL || '').trim();
-  const caption = String(process.env.IG_REEL_CAPTION || '').trim();
+  const caption = decodeNewsText(process.env.IG_REEL_CAPTION || '');
   let cover = String(process.env.IG_REEL_COVER || '').trim();
   const tag = String(process.env.IG_REEL_TAG || '').trim();
   const requestId = String(process.env.IG_REEL_REQUEST_ID || '').trim();

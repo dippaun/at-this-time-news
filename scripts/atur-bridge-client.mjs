@@ -1,3 +1,4 @@
+import { decodeNewsRecord, decodeNewsText } from '../lib/html-entities.mjs';
 // Shared HMAC-signed client for Supabase Edge Function `atur-bridge` + poster rendering helpers.
 // Never logs or prints secrets.
 import fs from 'fs';
@@ -75,6 +76,10 @@ export async function renderAndUploadPosters({
   band = undefined,
   postId = null,
 }) {
+  const decoded = decodeNewsRecord({ headline, summary, body, points, chips, slide2, kicker, footer, source, publisher });
+  ({ headline, summary, body, points, chips, slide2, kicker, footer, source, publisher } = decoded);
+  location = decodeNewsText(location);
+
   // Live promotion band from Supabase instead of the hardcoded public/brand/atur-band-post.png.
   // band: undefined => look it up (post's own band when postId is known, else the default promotion); null => no band; Buffer => use it.
   if (band === undefined) {
@@ -175,12 +180,7 @@ export function stripPublisherSuffix(title) {
 }
 
 export function sanitizePublicGujarati(text) {
-  return sanitizePosterText(String(text || '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+  return sanitizePosterText(decodeNewsText(String(text || '').replace(/<[^>]*>/g, ' '))
     .replace(/https?:\/\/\S+/g, '')
     .replace(/@[A-Za-z0-9_.-]+/g, '')
     .replace(/\b(Divya Bhaskar|Sandesh|Gujarat Samachar|TV9 Gujarati|ABP Asmita|VTV Gujarati|Zee 24 Kalak|GSTV|News18 Gujarati|BBC News Gujarati|Akila|Nobat|Aajkaal|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|ટીવી9|એબીપી અસ્મિતા|ઝી 24 કલાક)\b/gi, '')

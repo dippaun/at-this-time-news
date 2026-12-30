@@ -1,6 +1,8 @@
+import { decodeHtmlEntities, decodeNewsText } from '../lib/html-entities.mjs';
 // AT THIS TIME · Kalavad Control Room — permanent client-side admin on GitHub Pages.
 // Auth + data: Supabase (publishable key only; every permission is enforced by Postgres RLS on the server).
 import { createClient } from '@supabase/supabase-js';
+import { createNewsEntityFetch } from './news-entities.js';
 import { reelMaker } from './reelmaker.js';
 import { adsModule } from './ads.js';
 import { promoModule } from './promo.js';
@@ -21,7 +23,7 @@ import {
 const SUPABASE_URL = 'https://ieuvqiuzqyqfiiayafqo.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_hRulDCaEc1J9Xwly0dbDxg_Ji_aM8ZB'; // public by design
 const SITE = 'https://dippaun.github.io/at-this-time-news';
-const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'att-kalavad-admin' } });
+const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: createNewsEntityFetch() }, auth: { persistSession: true, autoRefreshToken: true, storageKey: 'att-kalavad-admin' } });
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- i18n ----------
@@ -97,7 +99,7 @@ const t = (k) => T[lang][k] ?? T.en[k] ?? k;
 // ---------- helpers ----------
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s) => decodeHtmlEntities(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mins = (d) => (d ? Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 60000)) : null);
 const ago = (d) => { const m = mins(d); if (m === null) return '—'; if (m < 1) return t('now'); if (m < 60) return `${m}m`; const h = Math.round(m / 60); return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`; };
 const fmt = (d) => (d ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(d)) + ' IST' : '—');
@@ -1280,7 +1282,7 @@ async function openPost(id) {
   bindLayout(id, p);
   $('#pf').addEventListener('submit', async (e) => {
     e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
-    const upd = { headline: fd.headline.trim(), summary: fd.summary.trim(), caption: fd.caption, hashtags: fd.hashtags.split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)) };
+    const upd = { headline: decodeNewsText(fd.headline, { collapse: true }), summary: decodeNewsText(fd.summary), caption: decodeHtmlEntities(fd.caption) === fd.caption ? fd.caption : decodeNewsText(fd.caption), hashtags: decodeNewsText(fd.hashtags).split(/\s+/).filter(Boolean).map((h) => (h.startsWith('#') ? h : '#' + h)) };
     if ($('#s2box')) upd.slide2 = readSlide2Form();
     const { data, error } = await sb.from('posts').update(upd).eq('id', id).select('id'); if (error) return toast(error.message, 'err'); if (!data?.length) return toast(t('editorNeeded'), 'err');
     try {
