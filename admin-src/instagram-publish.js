@@ -189,6 +189,21 @@ export function instagramPublish({ sb, $, esc, toast, ic, can, L, supabaseUrl, p
     </div>`;
 
     root.querySelectorAll('[data-ig-close]').forEach((b) => b.addEventListener('click', close));
+    if (opts.kind !== 'reel') {
+      const media = $('#igm-media', root);
+      const warn = () => {
+        if (!media || media.querySelector('.igm-rerender')) return;
+        const note = document.createElement('p');
+        note.className = 'muted small igm-rerender';
+        note.textContent = L() === 'gu'
+          ? 'એક સ્લાઇડનું પ્રીવ્યૂ ઉપલબ્ધ નથી. અપલોડર પ્રકાશિત કરતા પહેલા બંને સ્લાઇડ ફરીથી બનાવશે; બંને તૈયાર નહીં હોય તો કંઈ પણ Instagram પર પ્રકાશિત થશે નહીં.'
+          : 'A slide preview is unavailable. The uploader will render both slides again before publishing. If either slide cannot be rendered, nothing will be published to Instagram.';
+        media.appendChild(note);
+      };
+      const images = media ? [...media.querySelectorAll('img')] : [];
+      if (images.length < 2) warn();
+      images.forEach((im) => { im.addEventListener('error', warn); if (im.complete && im.getAttribute('src') && im.naturalWidth === 0) warn(); });
+    }
     $('#igm-copy', root)?.addEventListener('click', async () => { await copyText(caption); toast('✓ ' + x.copied); });
     const box = $('#igm-ok', root); const go = $('#igm-go', root);
     box?.addEventListener('change', () => { if (go && !go.dataset.locked) go.disabled = !box.checked; });

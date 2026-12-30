@@ -1,7 +1,7 @@
 import { decodeNewsText, decodeHtmlEntities } from '../lib/html-entities.mjs';
 // Create Post (નવી પોસ્ટ બનાવો): editors write a Kalavad post from scratch.
 // Pick 1 / 2 / 3 photos, upload each slot to post-media, preview Slide 1 + Slide 2 live, then save as draft or publish as-is.
-const PF_URL = new URL('poster-frame.js?v=pf10', import.meta.url).href;
+const PF_URL = new URL('poster-frame.js?v=pf11', import.meta.url).href;
 
 export function createPostModule({ sb, $, $$, esc, toast, ic, can, L, loadPhotoSafe, openIg }) {
   const T = {

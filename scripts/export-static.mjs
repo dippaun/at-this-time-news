@@ -138,7 +138,19 @@ const placeholders = new Set();
 const deadline = Date.now() + BUDGET_MS;
 const deferred = new Set();
 // admin/portal-linked frames first, posters before detail cards, so a style change reaches what people look at first
-const rank = (u) => (u.startsWith('/frames/') ? (PRIORITY.has(u) ? 0 : 2) + (/-s\d\.jpg$|-reel\.jpg$/.test(u) ? 1 : 0) : -1);
+// The newest Kalavad posts (the first ones in the admin manifest) get both slides before older frames use up the export budget.
+const FIRST = new Set();
+{
+  const ids = new Set();
+  for (const u of manifest?.priority || []) {
+    const m = u.match(/^\/frames\/kalavad\/(\d+)-/);
+    if (!m) continue;
+    if (!ids.has(m[1]) && ids.size >= 60) break;
+    ids.add(m[1]);
+    if (!/-s1\.jpg$|-reel\.jpg$/.test(u)) FIRST.add(u);
+  }
+}
+const rank = (u) => (FIRST.has(u) ? -0.5 : u.startsWith('/frames/') ? (PRIORITY.has(u) ? 0 : 2) + (/-s\d\.jpg$|-reel\.jpg$/.test(u) ? 1 : 0) : -1);
 const list = [...assets].sort((a, b) => rank(a) - rank(b));
 async function doAsset(u) {
   try {

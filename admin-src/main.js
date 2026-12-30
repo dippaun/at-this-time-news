@@ -405,7 +405,7 @@ const dynLayout = (p, img) => { if (img?.dataset.layout) { try { return JSON.par
 function drawDyn(p, n, band, photoUrl, layout) {
   const when = p.story?.published_at || p.created_at, loc = p.location || p.story?.place || 'કાલાવડ';
   const lay = layout || posterLayoutOf(p);
-  const k = [p.id, n, p.headline, n === 2 ? JSON.stringify([p.summary || '', p.story?.body || '', p._s2 !== undefined ? p._s2 : p.slide2 || null, p.caption_parts || null, p.keywords || [], p.keyword || '']) : (n === 1 ? layoutKey(lay) : photoUrl), band || '-', loc, when].join('|');
+  const k = [p.id, n, p.headline, n === 2 ? JSON.stringify([p.story?.publisher || '', p.summary || '', p.story?.body || '', p._s2 !== undefined ? p._s2 : p.slide2 || null, p.caption_parts || null, p.keywords || [], p.keyword || '']) : (n === 1 ? layoutKey(lay) : photoUrl), band || '-', loc, when].join('|');
   if (dynCache.has(k)) return dynCache.get(k);
   const job = dynQueue(async () => {
     const m = await import(/* @vite-ignore */ PF_URL);
@@ -414,7 +414,7 @@ function drawDyn(p, n, band, photoUrl, layout) {
       const photos = await Promise.all(lay.slots.map((s) => (s.url ? loadPhotoSafe(s.url) : Promise.resolve(null))));
       if (lay.count === 1 && !photos[0] && photoUrl) photos[0] = await loadPhotoSafe(photoUrl);
       blob = await m.composeAtm({ photo: photos[0], photos, photoCount: lay.count, slots: lay.slots, headline: p.headline, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle });
-    } else blob = await m.composeAtmDetail({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, tag: p.keyword, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle, slide2: p._s2 !== undefined ? p._s2 : p.slide2, caption_parts: p.caption_parts });
+    } else blob = await m.composeAtmDetail({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, tag: p.keyword, location: loc, publishedAt: when, bandUrl: band, handle: KALAVAD_BRAND.handle, slide2: p._s2 !== undefined ? p._s2 : p.slide2, caption_parts: p.caption_parts, source: p.story?.publisher || '' });
     return URL.createObjectURL(blob);
   });
   dynCache.set(k, job); job.catch(() => dynCache.delete(k)); return job;
@@ -476,7 +476,7 @@ async function recoverSlide(img) {
   img.src = PENDING_FRAME; img.dataset.recovered = 'pending';   // never fall back to the raw photo
 }
 /** The new photo inside the post's own poster frame (client-side, see poster-frame.js). Returns a blob: URL, or null (caller keeps the placeholder). */
-const PF_URL = new URL('poster-frame.js?v=pf10', import.meta.url).href
+const PF_URL = new URL('poster-frame.js?v=pf11', import.meta.url).href
 const KALAVAD_BRAND = { brandName: 'AT THIS TIME', brandTag: 'KALAVAD', handle: '@at_this_time_kalavad' };
 const GU_DAYS = ['રવિવાર', 'સોમવાર', 'મંગળવાર', 'બુધવાર', 'ગુરુવાર', 'શુક્રવાર', 'શનિવાર'];
 /** The poster's date line (lib/render.tsx dateLine): dd/mm/yyyy + Gujarati weekday, IST, of the story's publish time. */
@@ -1038,7 +1038,7 @@ async function commit(card, status, dir) {
 }
 
 function slide2View(p) {
-  return resolveSlide2({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, keyword: p.keyword, tag: p.keyword, slide2: p._s2 !== undefined ? p._s2 : p.slide2, caption_parts: p.caption_parts });
+  return resolveSlide2({ headline: p.headline, summary: p.summary, body: p.story?.body, keywords: p.keywords, keyword: p.keyword, tag: p.keyword, slide2: p._s2 !== undefined ? p._s2 : p.slide2, caption_parts: p.caption_parts, source: p.story?.publisher || '' });
 }
 function slide2EditorHtml(p, ro) {
   const s = slide2View(p);
@@ -1083,7 +1083,7 @@ function bindSlide2Editor(p, carApi) {
     });
     $('#s2-reset', box)?.addEventListener('click', () => {
       box.dataset.cleared = '1';
-      const fresh = resolveSlide2({ headline: $('textarea[name=headline]')?.value || p.headline, summary: $('textarea[name=summary]')?.value || p.summary, body: p.story?.body, keywords: p.keywords, keyword: p.keyword, caption_parts: p.caption_parts, slide2: null });
+      const fresh = resolveSlide2({ headline: $('textarea[name=headline]')?.value || p.headline, summary: $('textarea[name=summary]')?.value || p.summary, body: p.story?.body, keywords: p.keywords, keyword: p.keyword, caption_parts: p.caption_parts, slide2: null, source: p.story?.publisher || '' });
       $('input[name=s2kicker]', box).value = fresh.kicker; $('textarea[name=s2headline]', box).value = fresh.headline;
       $('input[name=s2chips]', box).value = (fresh.chips || []).join(', '); $('input[name=s2footer]', box).value = fresh.footer;
       $('#s2-pts', box).innerHTML = (fresh.points.length ? fresh.points : ['']).map((x, i) => s2PointRow(i, x, '')).join('');

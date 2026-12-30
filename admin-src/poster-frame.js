@@ -197,11 +197,11 @@ import { atmDetailTree } from '../lib/atm-layout.mjs';
 import { deriveDetailPoints, resolveSlide2 } from '../lib/slide2.mjs';
 /** The same key points the pipeline prints on the detail card (lib/slide2.mjs). */
 export function detailPoints(d) { return deriveDetailPoints(d); }
-export async function composeAtmDetail({ headline, summary, body, keywords, tag, location, publishedAt, bandUrl, handle, slide2, caption_parts, points, chips, kicker, footer }) {
+export async function composeAtmDetail({ headline, summary, body, keywords, tag, location, publishedAt, bandUrl, handle, slide2, caption_parts, points, chips, kicker, footer, source }) {
   await boot();
   const [logo, cta, band] = await Promise.all([urlToData(BRAND + 'atm-logo.png'), urlToData(BRAND + 'cta-strip.png'), bandUrl ? urlToData(bandUrl) : null]);
   const [bw, bh] = band ? await imgSize(band) : [0, 0];
-  const resolved = resolveSlide2({ headline, summary, body, keywords, tag, keyword: tag, slide2, caption_parts, points });
+  const resolved = resolveSlide2({ headline, summary, body, keywords, tag, keyword: tag, slide2, caption_parts, points, source });
   const tree = atmDetailTree({
     headline: sanitizeHeadline(resolved.headline || headline), points: points || resolved.points, chips: chips || resolved.chips,
     kicker: kicker || resolved.kicker, footer: footer || resolved.footer,

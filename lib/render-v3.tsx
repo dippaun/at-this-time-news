@@ -338,7 +338,7 @@ export async function renderDetailV3(s: WorkspaceSettings, d: FrameData & { poin
           {chips.length ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 18 }}>{chips.map((c, i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', height: 50, borderRadius: 50, padding: '0 22px', background: '#FDE8E8', fontFamily: HV, fontWeight: 700, fontSize: 28, color: '#B8111A', lineHeight: 1.3 }}>{c}</div>
           ))}</div> : null}
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14, paddingTop: 14, borderTop: '2px dashed rgba(184,17,26,0.25)', fontFamily: HV, fontWeight: 700, fontSize: 28, color: '#B8111A', lineHeight: 1.3 }}>સંપૂર્ણ વિગત કૅપ્શનમાં વાંચો</div>
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14, paddingTop: 14, borderTop: '2px dashed rgba(184,17,26,0.25)', fontFamily: HV, fontWeight: 700, fontSize: 28, color: '#B8111A', lineHeight: 1.3 }}>{copy.footer}</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 22 }}>
           <div style={{ display: 'flex', fontFamily: LATIN, fontWeight: 700, fontSize: 28, color: '#fff', letterSpacing: 0.4 }}>{s.handle || '@at_this_time_kalavad'}</div>
