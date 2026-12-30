@@ -100,6 +100,8 @@ const argNum = (name, def) => {
 const DRY_RUN = args.includes('--dry-run') || String(process.env.PIPELINE_DRY_RUN || '').toLowerCase() === 'true';
 const SKIP_IG = args.includes('--skip-ig');
 const LIMIT = argNum('limit', Number(process.env.PIPELINE_LIMIT || 5));
+const SCAN_BUDGET_MS = Number(process.env.PIPELINE_SCAN_BUDGET_MS || 7 * 60 * 1000);
+try { process.stdout._handle?.setBlocking?.(true); process.stderr._handle?.setBlocking?.(true); } catch {}
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
@@ -211,6 +213,7 @@ async function fetchRssFeed(feed) {
         excerpt: excerpt && excerpt !== title ? excerpt.slice(0, 700) : '',
         publisher,
         priority: feed.priority,
+        broadScope: !!feed.broadScope,
         imageCandidates: extractFeedImages(it),
       });
     }
@@ -659,6 +662,7 @@ async function main() {
 
   // 2. Fetch feeds in parallel
   const batches = await Promise.all([...FEEDS.map(fetchRssFeed), ...LISTING_SOURCES.map(fetchListingSource)]);
+  console.error('[pipeline] feeds fetched in', Math.round((Date.now() - startedAt) / 1000), 's');
   const rawAll = batches.flat();
   summary.feeds_scanned = FEEDS.length + LISTING_SOURCES.length;
   summary.raw_items = rawAll.length;
@@ -677,6 +681,21 @@ async function main() {
     if (seenLinks.has(raw.link) || similarSeenTitle(raw.title)) {
       summary.dropped.duplicate++;
       continue;
+    }
+    // Statewide publisher RSS (TV9, GSTV, News18, ABP) is not a Kalavad query.
+    // Skip the article-page fetch unless the title, excerpt or URL already names Kalavad or a taluka village.
+    // Google News article links hide the publisher URL, so a statewide story can still cost a slow article fetch.
+    // Skip resolving any item whose title, excerpt and URL do not already name Kalavad or a taluka village.
+    const googleNewsLink = String(raw.link || '').includes('news.google.com');
+    if ((raw.broadScope || googleNewsLink) && !looksKalavadRelated({ title: `${raw.title || ''} ${raw.excerpt || ''}`, link: raw.link }, KALAVAD_TERMS)) {
+      summary.dropped.not_kalavad_feed_item = (summary.dropped.not_kalavad_feed_item || 0) + 1;
+      continue;
+    }
+    // Keep enough of the 15-minute job for draft re-check, the AI pre-post check and publishing.
+    if (Date.now() - startedAt > SCAN_BUDGET_MS) {
+      summary.scan_budget_reached = true;
+      console.error('[pipeline] scan budget reached; continuing to draft re-check and publish');
+      break;
     }
 
     const item = await resolveArticlePage(raw);

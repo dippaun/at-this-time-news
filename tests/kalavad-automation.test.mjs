@@ -250,7 +250,7 @@ test('IG Auto-Publisher: defaults strictly to DRY-RUN with zero network calls', 
       slides: ['https://ieuvqiuzqyqfiiayafqo.supabase.co/storage/v1/object/public/posters/s2.jpg'],
     },
     {
-      env: { IG_AUTOPUBLISH_ENABLED: 'false' }, prePostGate: false,
+      env: { IG_AUTOPUBLISH_ENABLED: 'false' }, prePostGate: false, rerenderBand: false,
       fetchFn: async () => {
         fetchCalled = true;
         throw new Error('must not call network in dry-run');
@@ -285,7 +285,14 @@ test('IG Auto-Publisher: live mode executes full 4-step Meta Carousel API and en
     if (url.includes('/media_publish')) {
       return { ok: true, status: 200, json: async () => ({ id: `ig_pub_${seq++}` }) };
     }
-    if (init.method === 'GET') {
+    if (String(url).includes('/media?') && String(url).includes('fields=')) {
+      return { ok: true, status: 200, json: async () => ({ data: [] }) };
+    }
+    if (init?.method === 'GET' && /supa\.co/.test(String(url))) {
+      const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+      return { ok: true, status: 200, arrayBuffer: async () => jpeg, json: async () => ({}) };
+    }
+    if (init?.method === 'GET') {
       return { ok: true, status: 200, json: async () => ({ status_code: 'FINISHED' }) };
     }
     return { ok: true, status: 200, json: async () => ({ id: `container_${seq++}` }) };
@@ -297,7 +304,7 @@ test('IG Auto-Publisher: live mode executes full 4-step Meta Carousel API and en
   ];
 
   const batch = await publishBatch(posts, {
-    live: true, prePostGate: false,
+    live: true, prePostGate: false, rerenderBand: false,
     maxPerRun: 1,
     delayMs: 0,
     igUserId: '17841400000',
@@ -313,8 +320,8 @@ test('IG Auto-Publisher: live mode executes full 4-step Meta Carousel API and en
   assert.equal(publishedUpdates.length, 1);
   assert.equal(publishedUpdates[0].postId, 1);
   assert.ok(publishedUpdates[0].ig_media_id.startsWith('ig_pub_'));
-  // 2 child containers + 1 parent carousel + 1 status poll + 1 publish = 5 calls for 1 post
-  assert.equal(calls.length, 5);
+  // duplicate-caption check + 2 slide image checks + 2 child containers + 1 parent carousel + 1 status poll + 1 publish = 8 calls for 1 post
+  assert.equal(calls.length, 8);
 });
 
 // =========================================================================
