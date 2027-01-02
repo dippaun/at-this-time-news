@@ -51,14 +51,14 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.5-flash-lite   # valid GA id; bulletin.py also tries gemini-3.5-flash / flash-lite-latest
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-      ELEVENLABS_VOICE_ID: ${{ inputs.voice || '1wX3DrX9Q7x2fkeiljyg' }}   # Hetalben, approved by Deep (sample_v3f, 2 Jan 2027)
+      ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'bNLE47K5nF6qGOVFgMrQ' }}   # Purna, the clip Deep chose (voice_option_2_purna.mp3)
       ELEVENLABS_STABILITY: '0.50'
       ELEVENLABS_SIMILARITY: '0.85'
       ELEVENLABS_SPEED: '1.20'
       NO_MUSIC: '0'
       REEL_MUSIC_BED: 'bed-refstyle'
       REF_FRAMING: '0'
-      VOICE_TEMPO: '1.3639'
+      VOICE_TEMPO: '1.1329'
       VOICE_PITCH_ST: '0'
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
@@ -207,14 +207,14 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.5-flash-lite   # valid GA id; bulletin.py also tries gemini-3.5-flash / flash-lite-latest
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-      ELEVENLABS_VOICE_ID: ${{ inputs.voice || '1wX3DrX9Q7x2fkeiljyg' }}   # Hetalben, approved by Deep (sample_v3f, 2 Jan 2027)
+      ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'bNLE47K5nF6qGOVFgMrQ' }}   # Purna, the clip Deep chose (voice_option_2_purna.mp3)
       ELEVENLABS_STABILITY: '0.50'
       ELEVENLABS_SIMILARITY: '0.85'
       ELEVENLABS_SPEED: '1.20'
       NO_MUSIC: '0'
       REEL_MUSIC_BED: 'bed-refstyle'
       REF_FRAMING: '0'
-      VOICE_TEMPO: '1.3639'
+      VOICE_TEMPO: '1.1329'
       VOICE_PITCH_ST: '0'
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}
@@ -408,14 +408,14 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.5-flash-lite   # valid GA id; bulletin.py also tries gemini-3.5-flash / flash-lite-latest
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-      ELEVENLABS_VOICE_ID: ${{ inputs.voice || '1wX3DrX9Q7x2fkeiljyg' }}   # Hetalben, approved by Deep (sample_v3f, 2 Jan 2027)
+      ELEVENLABS_VOICE_ID: ${{ inputs.voice || 'bNLE47K5nF6qGOVFgMrQ' }}   # Purna, the clip Deep chose (voice_option_2_purna.mp3)
       ELEVENLABS_STABILITY: '0.50'
       ELEVENLABS_SIMILARITY: '0.85'
       ELEVENLABS_SPEED: '1.20'
       NO_MUSIC: '0'
       REEL_MUSIC_BED: 'bed-refstyle'
       REF_FRAMING: '0'
-      VOICE_TEMPO: '1.3639'
+      VOICE_TEMPO: '1.1329'
       VOICE_PITCH_ST: '0'
       EDGE_VOICE: ${{ inputs.edge_voice }}
       REQ_ID: ${{ inputs.request_id }}

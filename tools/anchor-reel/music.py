@@ -152,6 +152,19 @@ def build(d=ASSETS):
 # ---------------- mix ----------------
 def rms_db(x): return 20 * np.log10(np.sqrt(np.mean(np.square(x))) + 1e-12)
 def loudnorm(src, dst, I=-14.0, TP=-1.5):
+    # Static gain to I LUFS plus a lookahead peak limiter. ffmpeg loudnorm falls back to DYNAMIC mode when the
+    # linear gain would exceed the true-peak ceiling; that time-varying gain pumps the level and lifts word endings and gaps,
+    # which was heard as echo. A fixed gain keeps the voice exactly as generated.
+    if os.environ.get('REEL_LOUDNORM_DYNAMIC_OK', '0') != '1':
+        r = subprocess.run(['ffmpeg', '-hide_banner', '-i', src, '-af', 'ebur128=peak=true', '-f', 'null', '-'], capture_output=True, text=True).stderr
+        summ = r[r.rfind('Summary:'):]
+        cur = float([v for v in summ.splitlines() if v.strip().startswith('I:')][-1].split()[1])
+        gain = I - cur
+        lim = 10 ** (TP / 20)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', src, '-af',
+                        f'volume={gain:.2f}dB,aresample=192000,alimiter=limit={lim:.4f}:attack=5:release=60:level=disabled:latency=1,aresample=48000',
+                        '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', dst], check=True)
+        return
     a = f'loudnorm=I={I}:TP={TP}:LRA=11:print_format=json'
     r = subprocess.run(['ffmpeg', '-hide_banner', '-i', src, '-af', a, '-f', 'null', '-'], capture_output=True, text=True).stderr
     m = json.loads(r[r.rindex('{'):r.rindex('}') + 1])

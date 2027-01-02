@@ -139,7 +139,7 @@ check(!compPy.includes('કાલાવડ ના') && !compPy.includes('આજ�
 check(compPy.includes("os.environ.get('REF_FRAMING', '0') == '1'") && compPy.includes('br = (1.0 if (BOXED or'), '8. bulletin_compose.py keeps anchor size and position constant by default (no zooms or breathing scale)');
 const lipPy = fs.readFileSync(path.join(ROOT, 'tools/anchor-reel/lipsync_v2.py'), 'utf8');
 check(lipPy.includes('def speech_gate') && lipPy.includes('def smooth_landmarks') && lipPy.includes('0.72 * back + 0.28 * prev_back'), '8. lipsync_v2.py smooths landmarks, gates silences, and applies temporal EMA to prevent lip flooding');
-check(musicPy.includes('NO_MUSIC') && !wfYml.includes("NO_MUSIC: '1'") && wfYml.includes("REEL_MUSIC_BED: 'bed-refstyle'") && wfYml.includes("ELEVENLABS_SPEED: '1.20'") && wfYml.includes('1wX3DrX9Q7x2fkeiljyg') && !wfYml.includes('B496r4Ryt2z9FnHbUGsQ'), '8. reference-style music bed enabled and approved Hetalben ElevenLabs voice set in anchor-reel.yml');
+check(musicPy.includes('NO_MUSIC') && !wfYml.includes("NO_MUSIC: '1'") && wfYml.includes("REEL_MUSIC_BED: 'bed-refstyle'") && wfYml.includes("ELEVENLABS_SPEED: '1.20'") && wfYml.includes('bNLE47K5nF6qGOVFgMrQ') && !wfYml.includes('B496r4Ryt2z9FnHbUGsQ'), '8. reference-style music bed enabled and chosen Purna ElevenLabs voice set in anchor-reel.yml');
 check(coverTs.includes('ONLY ONE HORIZON LINE') && coverTs.includes('ONLY ONE SKY'), '8. reel-cover prompt enforces single-horizon continuous scene');
 check(bridgeTs.includes('reels_published_today') && igAutoJs.includes('daily_reel_limit_reached'), '8. 1-reel-per-IST-day cap wired in atur-bridge and ig-autopublish');
 

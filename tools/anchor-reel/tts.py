@@ -10,7 +10,7 @@ The API key is read from the environment only and is never printed or written an
 import os, re, json, base64, asyncio, urllib.request, urllib.error, subprocess
 
 EDGE_VOICE = os.environ.get('EDGE_VOICE', 'gu-IN-DhwaniNeural')          # or gu-IN-NiranjanNeural
-EL_VOICE = os.environ.get('ELEVENLABS_VOICE_ID', '1wX3DrX9Q7x2fkeiljyg')  # Hetalben - young Gujarati female anchor, approved by Deep in sample_v3f (2 Jan 2027). Replaces the old cloned voice B496r4Ryt2z9FnHbUGsQ.
+EL_VOICE = os.environ.get('ELEVENLABS_VOICE_ID', 'bNLE47K5nF6qGOVFgMrQ')  # Purna - Polished News Anchor Presenter: the clip Deep chose (voice_option_2_purna.mp3, confirmed 2 Jan 2027 8:51 PM).
 EL_MODEL = os.environ.get('ELEVENLABS_MODEL', 'eleven_v3')   # eleven_v3 supports Gujarati (gu); eleven_multilingual_v2 does not and garbles it
 EL_LANGUAGE = os.environ.get('ELEVENLABS_LANGUAGE', 'gu')   # force Gujarati pronunciation
 EL_CANDIDATES = {  # shortlist from the public voice library (see samples/voices)

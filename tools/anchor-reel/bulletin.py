@@ -847,12 +847,12 @@ def seg_audio(name, lines, work, provider):
         mp3 = os.path.join(work, f'{name}.mp3')
         # Trailing dummy word lets ElevenLabs finish the real last word and decay, instead of cutting mid-vowel.
         import voice_tail
-        # Approved anchor voice (sample_v3f, Deep 2 Jan 2027): Hetalben eleven_v3 at speed 1.20, then one crisp rubberband
-        # stretch of ~1.364x with NO pitch shift and no EQ. Only the outro is synthesised with a trailing dummy word.
+        # Chosen anchor voice (voice_option_2_purna.mp3, Deep 2 Jan 2027): Purna eleven_v3 at speed 1.20, then the clip's own
+        # crisp rubberband stretch of 1.1329x with NO pitch shift and no EQ. The clip used no trailing dummy word.
         text = ' '.join(x.replace('‖', ' ... ') for x in spoken)
-        dummy = name == 'outro' and os.environ.get('VOICE_DUMMY_OUTRO', '1') != '0'
+        dummy = os.environ.get('VOICE_DUMMY', '0') == '1'
         tts.elevenlabs(voice_tail.with_dummy(text) if dummy else text, mp3)
-        tempo = float(os.environ.get('VOICE_TEMPO', '1.3639'))
+        tempo = float(os.environ.get('VOICE_TEMPO', '1.1329'))
         pitch_st = float(os.environ.get('VOICE_PITCH_ST', '0'))
         pitch_ratio = 2.0 ** (pitch_st / 12.0)
         raw = os.path.join(work, f'{name}.raw24.wav')
