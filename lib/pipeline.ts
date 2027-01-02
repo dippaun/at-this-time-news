@@ -25,6 +25,7 @@ import { richCaption, backfillRichCaptions } from './caption';
 import { sanitizeHeadline, sanitizePosterText, stripNewsBoilerplate } from './gujarati-text';
 import { MAX_NEWS_AGE_HOURS, MAX_NEWS_AGE_MS, isFreshNews, skipReason } from './news-age';
 import { evaluateNewsCandidate } from './news-engine';
+import { resolveAllowlistedSocialPage, socialPlatformOf } from './social-news-pages.mjs';
 import { inspectPhotoCandidate } from './real-photo';
 /** v2 templates show the ad band through the sponsor strip slot (same 1080x170 band as v3). */
 const withAd = (st: WorkspaceSettings, ad: string | null): WorkspaceSettings => (ad ? { ...st, sponsorUrl: ad, sponsorH: AD_BAND.post.h } : st);
@@ -226,6 +227,16 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
   it.description = sanitizePosterText(it.description || '', { collapse: false });
   if (it.body) it.body = sanitizePosterText(it.body, { collapse: false });
   if (it.publisher) it.publisher = decodeNewsText(it.publisher);
+  // Named local news pages on Facebook / Instagram count as verified sources: record the page name as the publisher
+  // (it is credited on Slide 2). Every other social account keeps its generic publisher and stays unverified.
+  if (isKalavadItem(it) && socialPlatformOf(it.link || '')) {
+    const page = await resolveAllowlistedSocialPage(it.link).catch(() => null);
+    if (page && it.publisher !== page.name) {
+      it.publisher = page.name;
+      d.prepare('UPDATE items SET publisher=? WHERE id=?').run(page.name, it.id);
+      log(wsId, 'info', `Social post from allowlisted local news page ${page.name} (@${page.handle}): "${String(it.title || '').slice(0, 50)}"`);
+    }
+  }
   const lang = langOverride || ws.settings.language;
   const s = await summarize(it, lang, { provider: ws.settings.aiProvider, geminiModel: ws.settings.geminiModel, claudeModel: ws.settings.model }, wsId);
   const now = Date.now();

@@ -23,6 +23,7 @@ import { applyKalavadRefPhoto, automatedPhotoSkipReason, generateKalavadRefPhoto
 import { photoGate, gateKindForSrc, gateCounters } from './photogate';
 import { SUBJECTS, storySubjects, commonsRelevance, colourTone, storyIsHistorical, archivalPhoto, imageBasisProblem } from './relevance';
 import { westernStockReject } from './india-photo';
+import { resolveAllowlistedSocialPage, socialPlatformOf } from './social-news-pages.mjs';
 import { validateDrafts, isNoPhotoOnlyReject, validateStory, applyValidation, textFailsBasicNews } from './validator';
 import { evaluateNewsCandidate } from './news-engine';
 import { renderImageCard } from './render';
@@ -256,6 +257,13 @@ export async function repairNoPhotoRejects(wsId: number, opts: { cap?: number } 
   for (const it of rows) {
     if (res.checked >= cap) break;
     if (!isNoPhotoOnlyReject(it.pstatus, it.flags)) continue;
+    if (socialPlatformOf(it.link || '')) {
+      const page = await resolveAllowlistedSocialPage(it.link).catch(() => null);
+      if (page && it.publisher !== page.name) {
+        it.publisher = page.name;
+        d.prepare('UPDATE items SET publisher=? WHERE id=?').run(page.name, it.id);
+      }
+    }
     const decision = evaluateNewsCandidate({
       title: it.title, headline: it.headline, summary: it.psummary, body: it.body || it.description || '',
       publisher: it.publisher || '', link: it.link || '', publishedAt: it.published_at,

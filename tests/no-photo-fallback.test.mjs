@@ -19,7 +19,7 @@ test('only an automatic reject whose single reason is no_photo qualifies for the
 test('social-media sources are not verified news, so their no_photo rejects are never repaired or published', () => {
   const base = { publishedAt: Date.now() - 3600e3 };
   for (const [publisher, link] of [
-    ['Facebook', 'https://www.facebook.com/JKSNEWSOFFICIAL/posts/123/'],
+    ['Facebook', 'https://www.facebook.com/some.personal.account/posts/123/'],
     ['Instagram', 'https://www.instagram.com/reel/Dhp1Rk8vf4Z/'],
   ]) {
     const d = evaluateNewsCandidate({

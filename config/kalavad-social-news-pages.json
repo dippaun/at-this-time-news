@@ -1,0 +1,10 @@
+{
+  "_doc": "Named local news pages on Facebook / Instagram that count as verified news sources for AT THIS TIME Kalavad (approved by Deep, 2 Jan 2027). Only these exact page handles are allowed; every other facebook.com / instagram.com account stays unverified. Facebook groups, personal accounts, politicians, businesses and location tags are never allowed. Allowlisted stories still pass every normal check (Kalavad taluka, last 24h, dedupe, classifier, promo filter, AI pre-post check). The page name is credited on the last line of Slide 2.",
+  "pages": [
+    { "platform": "facebook", "handles": ["jksnewsofficial"], "name": "JKS NEWS" },
+    { "platform": "facebook", "handles": ["s9newsgujarat"], "name": "S9 News Gujarat" },
+    { "platform": "facebook", "handles": ["bs9tvnews"], "name": "BS9 News" },
+    { "platform": "instagram", "handles": ["i_love_kalavad1"], "name": "I LOVE KALAVAD" },
+    { "platform": "instagram", "handles": ["our_kalavad"], "name": "Our Kalavad" }
+  ]
+}
