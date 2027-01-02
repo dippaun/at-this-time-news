@@ -107,14 +107,17 @@ export async function reuseKalavadPhoto(opts: { url: string; headline: string; p
 export async function generateKalavadRefPhoto(opts: {
   headline: string; summary?: string; body?: string; postId?: number; variant?: number; apply?: boolean;
   publishedAt?: unknown; kalavad?: boolean; item?: Parameters<typeof automatedPhotoSkipReason>[0];
+  /** Repair of a verified story auto-rejected only for no_photo: ignore the no-content-queue skip for this call. */
+  repairNoPhoto?: boolean;
 }): Promise<KalavadPhoto | null> {
   const secret = process.env.KALAVAD_SYNC_SECRET || '';
   if (secret.length < 32) return null;
   const headline = String(opts.headline || '').trim();
   if (!headline) return null;
-  if (itemInNoContentQueue(opts.item?.id, opts.postId)) return null;
+  if (!opts.repairNoPhoto && itemInNoContentQueue(opts.item?.id, opts.postId)) return null;
   if (opts.item) {
-    const skip = automatedPhotoSkipReason(opts.item);
+    let skip = automatedPhotoSkipReason(opts.item);
+    if (opts.repairNoPhoto && skip === 'no basic news content queue') skip = '';
     if (skip) {
       if (hasGeneratedAiRef(opts.item) && opts.item.image_orig) {
         return reuseKalavadPhoto({ url: String(opts.item.image_orig), headline, postId: opts.postId });

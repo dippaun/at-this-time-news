@@ -13,6 +13,9 @@ import fs from 'fs';
 import path from 'path';
 import { db, kvGet, kvSet, log, getWorkspace, DATA_DIR } from './db';
 import { MEDIA_DIR, LOCAL_PREFIX, ensureMedia, writeJpeg, imageUsable, isYtThumb } from './media';
+import { MAX_NEWS_AGE_MS } from './news-age';
+import { inspectPhotoCandidate } from './real-photo';
+import { isAiRefUrl } from './kalavad-photo';
 import { fetchWithTimeout, sha, resolveGoogleNews } from './fetcher';
 import { readArticle } from './article';
 import { generateImage, isGenericPrompt, cleanContext } from './imagegen';
@@ -20,7 +23,8 @@ import { applyKalavadRefPhoto, automatedPhotoSkipReason, generateKalavadRefPhoto
 import { photoGate, gateKindForSrc, gateCounters } from './photogate';
 import { SUBJECTS, storySubjects, commonsRelevance, colourTone, storyIsHistorical, archivalPhoto, imageBasisProblem } from './relevance';
 import { westernStockReject } from './india-photo';
-import { validateDrafts } from './validator';
+import { validateDrafts, isNoPhotoOnlyReject, validateStory, applyValidation, textFailsBasicNews } from './validator';
+import { evaluateNewsCandidate } from './news-engine';
 import { renderImageCard } from './render';
 
 const g = globalThis as any;
@@ -236,6 +240,60 @@ export async function guaranteeImages(wsId: number, opts: { aiCap?: number; budg
   return res;
 }
 
+
+/**
+ * Verified Kalavad news auto-rejected ONLY for no_photo: give it a subject-matching AI fallback photo (real photo first if the
+ * stored remote photo can be downloaded), then re-validate. Social / unverified sources, promos, no_body and other reasons are left alone,
+ * and the "no basic news content" queue still never gets automated images.
+ */
+export async function repairNoPhotoRejects(wsId: number, opts: { cap?: number } = {}): Promise<{ checked: number; fixed: number; restored: number }> {
+  const d = db();
+  const cap = opts.cap ?? Number(process.env.NO_PHOTO_REPAIR_PER_RUN || 4);
+  const rows = d.prepare(`SELECT i.*, p.id post_id, p.headline, p.summary psummary, p.caption pcaption, p.flags, p.status pstatus FROM posts p JOIN items i ON i.id=p.item_id
+    WHERE p.ws_id=? AND p.status='rejected' AND i.tag='kalavad' AND i.kprimary=1 AND i.published_at > ? AND i.published_at <= ?
+    ORDER BY i.published_at DESC LIMIT 60`).all(wsId, Date.now() - MAX_NEWS_AGE_MS, Date.now() + 5 * 60e3) as any[];
+  const res = { checked: 0, fixed: 0, restored: 0 };
+  for (const it of rows) {
+    if (res.checked >= cap) break;
+    if (!isNoPhotoOnlyReject(it.pstatus, it.flags)) continue;
+    const decision = evaluateNewsCandidate({
+      title: it.title, headline: it.headline, summary: it.psummary, body: it.body || it.description || '',
+      publisher: it.publisher || '', link: it.link || '', publishedAt: it.published_at,
+    });
+    if (decision.isNews !== true) continue; // unverified source (e.g. Instagram / Facebook), outside taluka, non-news: stays rejected
+    if (textFailsBasicNews({ ...it, description: it.description }, { headline: it.headline, summary: it.psummary, caption: '', flags: '{}' })) continue;
+    res.checked++;
+    let fixed = false;
+    // Real photo first: a clean stored photo that was left as a remote URL is downloaded and kept locally.
+    const remote = [it.image_url, it.image_orig].map((u) => String(u || '')).find((u) => /^https?:\/\//.test(u) && !isAiRefUrl(u));
+    if (remote && inspectPhotoCandidate({ url: remote }).usable) {
+      const f = await ensureMedia(remote).catch(() => null);
+      if (f && photoGate(f, 'real').ok) {
+        d.prepare("UPDATE items SET image_orig=COALESCE(NULLIF(image_orig,''), ?), image_url=?, image_src='publisher' WHERE id=?").run(remote, LOCAL_PREFIX + path.basename(f), it.id);
+        fixed = true;
+        log(wsId, 'info', `Recovered clean real photo for no_photo reject #${it.post_id} "${noEmoji(it.headline || it.title).slice(0, 50)}"`);
+      }
+    }
+    if (!fixed) {
+      const ref = await generateKalavadRefPhoto({
+        headline: it.headline || it.title, summary: it.psummary || it.description || '', body: it.body || it.description || '',
+        postId: it.post_id, publishedAt: it.published_at, kalavad: true, item: it, repairNoPhoto: true,
+      }).catch(() => null);
+      if (ref) { applyKalavadRefPhoto(it, ref); fixed = true; log(wsId, 'info', `AI fallback photo (${ref.beat || 'ai-ref'}) for no_photo reject #${it.post_id} "${noEmoji(it.headline || it.title).slice(0, 50)}"`); }
+    }
+    if (!fixed) continue;
+    res.fixed++;
+    const fresh = d.prepare('SELECT * FROM items WHERE id=?').get(it.id) as any;
+    const post = d.prepare('SELECT headline, summary, caption, flags FROM posts WHERE id=?').get(it.post_id) as any;
+    const v = validateStory({ ...fresh }, post);
+    const st = applyValidation(it.post_id, v);
+    if (st !== 'rejected') { res.restored++; log(wsId, 'success', `Post #${it.post_id} restored to drafts after photo repair`); }
+    else log(wsId, 'warn', `Post #${it.post_id} still rejected after photo repair (${v.reasons.join(', ')})`);
+  }
+  if (res.checked) log(wsId, 'info', `No-photo repair: ${res.checked} verified no_photo rejects checked, ${res.fixed} got a photo, ${res.restored} restored`);
+  return res;
+}
+
 /** Image jobs after a pipeline run: guarantee first, then the throttled background backfill with whatever AI budget is left. */
 export async function runImageJobs(wsId: number, backfill: (ws: number, cap: number) => Promise<any>) {
   if (g.__gnsImgBusy) return;
@@ -243,6 +301,8 @@ export async function runImageJobs(wsId: number, backfill: (ws: number, cap: num
   let r: GuaranteeResult | null = null;
   try {
     r = await guaranteeImages(wsId);
+    const np = await repairNoPhotoRejects(wsId).catch((e) => { log(wsId, 'warn', `No-photo repair failed: ${String(e?.message || e).slice(0, 120)}`); return null; });
+    if (np && np.fixed) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now()));
     // News validation of existing drafts (verdicts are versioned: each draft is judged once; budgeted per run)
     const vr = validateDrafts(wsId, { cap: Number(process.env.VALIDATE_PER_RUN || 400), budgetMs: Number(process.env.VALIDATE_BUDGET_MS || 240000) });
     if (vr.checked) { log(wsId, 'info', `News validator: ${vr.checked} drafts checked, ${vr.rejected} moved to "no news content" ${JSON.stringify(vr.byReason)}, ${vr.left} left for the next run`); if (vr.rejected || vr.restored) fs.writeFileSync(path.join(DATA_DIR, 'changed.flag'), String(Date.now())); }

@@ -179,3 +179,18 @@ export function validateDrafts(wsId: number, opts: { cap?: number; budgetMs?: nu
   }
   return res;
 }
+
+/**
+ * Verified Kalavad news that was auto-rejected ONLY because no photo was stored (no_photo alone).
+ * These are real news stories, not the "no basic news content" queue: they may get a subject-matching AI fallback photo
+ * and are then re-validated. Anything with no_body / promo / watermark / no_photo_basis stays rejected and gets no image.
+ */
+export function isNoPhotoOnlyReject(status?: string | null, flagsOrValidation?: unknown): boolean {
+  if (String(status || '') !== 'rejected') return false;
+  let v: any = flagsOrValidation;
+  if (typeof v === 'string') { try { v = JSON.parse(v || '{}'); } catch { v = {}; } }
+  if (v && typeof v === 'object' && 'validation' in v) v = (v as any).validation;
+  if (!v || v.ok !== false || v.override || v.auto === false) return false;
+  const reasons = Array.isArray(v.reasons) ? v.reasons : [];
+  return reasons.length === 1 && reasons[0] === 'no_photo';
+}

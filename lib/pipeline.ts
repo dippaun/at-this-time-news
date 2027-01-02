@@ -8,7 +8,7 @@ import { kvGet, kvSet } from './db';
 import { renderFrame, renderReelFrame, renderSlide, slideCount, FrameData } from './render';
 import { renderPostV3, renderReelV3, renderDetailV3, hasRealImage } from './render-v3';
 import { designFor, DEFAULT_DESIGN, type Design } from './design';
-import { loadImageDataUri } from './media';
+import { loadImageDataUri, ensureMedia, LOCAL_PREFIX } from './media';
 import { ensureItemImage, fallbackScene, backfillImages } from './imagegen';
 import { applyKalavadRefPhoto, automatedPhotoSkipReason, generateKalavadRefPhoto, hasGeneratedAiRef, isKalavadItem, isPrimaryKalavadItem, reuseKalavadPhoto } from './kalavad-photo';
 import { runImageJobs } from './imagefix';
@@ -247,7 +247,20 @@ export async function createPostForItem(wsId: number, itemId: number, langOverri
     });
     if (it.image_url && !hasGeneratedAiRef(it)) {
       const realCheck = inspectPhotoCandidate({ url: String(it.image_url) });
-      if (realCheck.usable && (await loadImageDataUri(it.image_url))) {
+      const realFile = realCheck.usable ? await ensureMedia(String(it.image_url)).catch(() => null) : null;
+      if (realFile) {
+        // Keep the downloaded copy as a local /api/media file: the validator only counts a stored local photo,
+        // so a clean real photo left as a remote URL was rejected as no_photo.
+        if (!String(it.image_url).startsWith(LOCAL_PREFIX)) {
+          const localUrl = LOCAL_PREFIX + path.basename(realFile);
+          d.prepare("UPDATE items SET image_orig=COALESCE(NULLIF(image_orig,''), ?), image_url=?, image_src='publisher' WHERE id=?").run(String(it.image_url), localUrl, it.id);
+          it.image_orig = it.image_orig || String(it.image_url);
+          it.image_url = localUrl;
+          it.image_src = 'publisher';
+        } else if (!it.image_src) {
+          d.prepare("UPDATE items SET image_src='publisher' WHERE id=?").run(it.id);
+          it.image_src = 'publisher';
+        }
         img = { url: String(it.image_url), via: 'publisher-real' };
         log(wsId, 'info', `Using clean real article photo for "${s.headline.slice(0, 50)}" (zero AI)`);
       }
