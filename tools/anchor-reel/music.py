@@ -174,19 +174,19 @@ def mix(job):
         print(json.dumps({'bed': 'none', 'stings': 0, 'no_music': True}))
         return
     beds = sorted(f for f in os.listdir(ASSETS) if f.startswith('bed-'))
-    pick = os.environ.get('REEL_MUSIC_BED') or beds[int(hashlib.sha1(job.get('seed', '').encode()).hexdigest(), 16) % len(beds)]
+    pick = os.environ.get('REEL_MUSIC_BED') or ('bed-refstyle.ogg' if os.path.exists(os.path.join(ASSETS, 'bed-refstyle.ogg')) else beds[int(hashlib.sha1(job.get('seed', '').encode()).hexdigest(), 16) % len(beds)])
     if not pick.endswith('.ogg'): pick = f'bed-{pick}.ogg'
     b = load(os.path.join(ASSETS, pick)); b = np.tile(b, (total // len(b) + 1, 1))[:total]
     # speech detector + ducking envelope (10 ms frames): attack 40 ms, hold 250 ms, release 450 ms
     hop = SR // 100; nf = total // hop + 1; vv = np.pad(voice, (0, nf * hop - total))
     fr = 20 * np.log10(np.sqrt((vv.reshape(nf, hop) ** 2).mean(1)) + 1e-9); sp = fr > -42
     hold = np.convolve(sp.astype(float), np.ones(25), 'full')[:nf] > 0
-    duck_db = float(os.environ.get('REEL_MUSIC_DUCK_DB', '18')); free_db = float(os.environ.get('REEL_MUSIC_FREE_DB', '10'))
+    duck_db = float(os.environ.get('REEL_MUSIC_DUCK_DB', '16')); free_db = float(os.environ.get('REEL_MUSIC_FREE_DB', '12'))
     vdb = rms_db(voice[np.repeat(sp, hop)[:total]]); bdb = rms_db(b)
     tgt = np.where(hold, -duck_db, -free_db).astype(float)
     tsec = np.arange(nf) / 100.0; last = (np.where(sp)[0].max() / 100.0) if sp.any() else job['total']
-    tgt[tsec < job['offset']] = -6.0                      # intro: the bed rises with the bumper
-    tgt[(tsec > last + 0.3)] = -8.0                       # outro tail
+    tgt[tsec < job['offset']] = -9.0                      # intro: the bed rises with the bumper
+    tgt[(tsec > last + 0.3)] = -10.0                       # outro tail
     g = np.empty(nf); acc = tgt[0]
     for i in range(nf):
         k = 0.22 if tgt[i] < acc else 0.022; acc += k * (tgt[i] - acc); g[i] = acc

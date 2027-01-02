@@ -64,16 +64,53 @@ def _load(path, crop=None):
 def _dhash(a):
     g = cv2.resize(cv2.cvtColor(a.astype(np.uint8), cv2.COLOR_RGB2GRAY), (9, 8), interpolation=cv2.INTER_AREA).astype(np.int16)
     return (g[:, 1:] > g[:, :-1]).flatten()
+def _photo_is_ai(path, kind=''):
+    p = str(path or '').lower(); k = str(kind or '').lower()
+    if k in ('ai', 'fallback', 'ai-ref', 'admin-ai', 'pollinations', 'card'): return True
+    return ('/ai/' in p or 'ref-draft' in p or '/gen-ref-' in p or '/gen-adm-' in p or 'branded-' in os.path.basename(p))
+
 PH_ALL = []   # per story: its distinct real photos (galleries often repeat a photo at several sizes)
+PH_KIND = []  # 'real' when the story has genuine photos; otherwise 'ai' / 'fallback'
 for s in stories:
     ims = []
-    for f in (s.get('photos') or [s['photo']])[:4]:
+    kinds = s.get('photo_kinds') or []
+    files = list(s.get('photos') or [s['photo']])
+    real_files = []
+    other_files = []
+    for j, f in enumerate(files):
+        kind = kinds[j] if j < len(kinds) else ''
+        (other_files if _photo_is_ai(f, kind) else real_files).append(f)
+    use = real_files if real_files else other_files[:1]
+    first_other = next((j for j, f in enumerate(files) if other_files and f == other_files[0]), 0)
+    other_kind = str(kinds[first_other]).lower() if first_other < len(kinds) else ''
+    PH_KIND.append('real' if real_files else ('fallback' if not other_files or other_kind in ('fallback', 'card') or 'branded-' in os.path.basename(str(other_files[0])) else 'ai'))
+    for f in use[:4]:
         try: a = _load(f, s.get('crop'))
         except Exception: continue
         h_ = _dhash(a)
         if any((h_ != h2).sum() <= 6 for _, h2 in ims): continue
         ims.append((a, h_))
-    PH_ALL.append([a for a, _ in ims] or [_load(s['photo'], s.get('crop'))])
+    if ims:
+        PH_ALL.append([a for a, _ in ims])
+    else:
+        # Every preferred image failed to load: use one fallback and keep its true origin.
+        candidates = [(f, kinds[j] if j < len(kinds) else '') for j, f in enumerate(files)
+                      if f in other_files]
+        main = s['photo']
+        main_kind = next((kinds[j] for j, f in enumerate(files) if f == main and j < len(kinds)), '')
+        if main not in [f for f, _ in candidates]: candidates.append((main, main_kind))
+        error = None
+        for f, kind in candidates:
+            try:
+                a = _load(f, s.get('crop'))
+            except Exception as e:
+                error = e; continue
+            PH_ALL.append([a])
+            PH_KIND[-1] = ('fallback' if str(kind).lower() == 'fallback' or 'branded-' in os.path.basename(str(f))
+                           else 'ai' if _photo_is_ai(f, kind) else 'real')
+            break
+        else:
+            raise RuntimeError(f'No usable photo for story: {s.get("headline", "")}') from error
 PH_NP = [x[0] for x in PH_ALL]
 def ken_burns(k, u):
     """u in [0,1] progress inside segment k; with several photos the segment is split between them (0.5 s crossfade)."""
@@ -306,8 +343,16 @@ def bumper(i):
     f2 = LAT(34, 'Bold'); t2 = 'K  A  L  A  V  A  D'; tw2 = d.textlength(t2, font=f2)
     if a > 0: d.text(((W - tw2) / 2, 722), t2, font=f2, fill=(255, 210, 210))
     # title on red slab
-    b = ease(e(1.05, 1.6)); f3 = GU('Bold', 92); t3 = 'કાલાવડના મુખ્ય સમાચાર'; tw3 = d.textlength(t3, font=f3)
-    if b > 0: d.text(((W - tw3) / 2, 860 + (1 - b) * 60), t3, font=f3, fill=WHITE)
+    b = ease(e(1.05, 1.6)); t3 = J.get('title') or 'કાલાવડના મુખ્ય સમાચાર'
+    lines3 = [ln for ln in t3.split('\n') if ln.strip()] or [t3]
+    f3 = GU('Bold', 78 if len(lines3) > 1 else 92)
+    while max(d.textlength(ln, font=f3) for ln in lines3) > W - 120 and f3.size > 36: f3 = GU('Bold', f3.size - 2)
+    if b > 0:
+        y3 = 820 + (1 - b) * 60
+        for ln in lines3:
+            tw3 = d.textlength(ln, font=f3)
+            d.text(((W - tw3) / 2, y3), ln, font=f3, fill=WHITE)
+            y3 += f3.size * 1.18
     c = ease(e(1.4, 1.9)); f4 = GU('SemiBold', 44); t4 = J['date_gu']; tw4 = d.textlength(t4, font=f4)
     if c > 0: d.text(((W - tw4) / 2, 1110), t4, font=f4, fill=(255, 255, 255))
     arr = np.asarray(im, np.float32)
@@ -462,10 +507,14 @@ if V3:
         col_w = PW - col_x - 24
         cx = col_x + col_w // 2
         paste_logo(im, cx, 320, 68, 'mm'); d = ImageDraw.Draw(im)
-        tf = LAT(48, 'Black') if title.isascii() else BAL(64)
-        while d.textlength(title, font=tf) > col_w - 16 and tf.size > 30:
-            tf = LAT(tf.size - 2, 'Black') if title.isascii() else BAL(tf.size - 2)
-        d.text((cx, 405), title, font=tf, fill=ATM_INK, anchor='ma')
+        title_lines = [ln for ln in str(title).split(chr(10)) if ln.strip()] or [title]
+        tf = LAT(48, 'Black') if str(title).isascii() else BAL(64)
+        while max(d.textlength(ln, font=tf) for ln in title_lines) > col_w - 16 and tf.size > 28:
+            tf = LAT(tf.size - 2, 'Black') if str(title).isascii() else BAL(tf.size - 2)
+        y_title = 405 - (len(title_lines) - 1) * tf.size * 0.55
+        for ln in title_lines:
+            d.text((cx, y_title), ln, font=tf, fill=ATM_INK, anchor='ma')
+            y_title += tf.size * 1.12
         sf = GU('SemiBold', 34)
         while d.textlength(sub, font=sf) > col_w - 16 and sf.size > 24: sf = GU('SemiBold', sf.size - 2)
         d.text((cx, 480), sub, font=sf, fill=(70, 70, 70), anchor='ma')
@@ -499,7 +548,7 @@ if V3:
         T = int(96 * ease(e(.15, .75)))
         if T > 8: paste_logo(im, W // 2, 600, T, 'mm')
         for (a0, a1, y_, txt, f, col) in ((.7, 1.2, 760, 'AT THIS TIME KALAVAD', LAT(64), ATM_ACCENT),
-                                          (1.1, 1.7, 900, TITLE, BAL(104 if len(TITLE) < 18 else 92), ATM_INK), (1.5, 2.1, 1100, J['date_gu'], GU('SemiBold', 46), (70, 70, 70))):
+                                          (1.1, 1.7, 900, TITLE, BAL(104 if len(TITLE) < 18 else (72 if len(TITLE) < 32 else 52)), ATM_INK), (1.5, 2.1, 1100, J['date_gu'], GU('SemiBold', 46), (70, 70, 70))):
             a = ease(e(a0, a1))
             if a > 0:
                 lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); ImageDraw.Draw(lay).text((W / 2, y_ + (1 - a) * 40), txt, font=f, fill=col + (int(255 * a),), anchor='ma'); im = Image.alpha_composite(im, lay)
@@ -542,6 +591,40 @@ if V3:
         return _BL[key]
     MODES = ['push', 'pan_r', 'fit', 'detail', 'pan_l', 'pull']
     XFD = float(J.get('shot_xfade', 0.4))   # cross-dissolve between shots inside a story (smooth style)
+
+    from expanded_layout import ExpandedLayout
+    _anchor_area = np.zeros((H, W), np.float32)
+    _am = cv2.resize((_a.astype(np.uint8) * 255), (aw, ah), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255
+    _ax = max(PX, AX); _ay = FB - ah
+    _yy0, _yy1 = max(0, _ay), min(FB, _ay + ah)
+    _xx0, _xx1 = max(0, _ax), min(W, _ax + aw)
+    _anchor_area[_yy0:_yy1, _xx0:_xx1] = _am[_yy0 - _ay:_yy1 - _ay, _xx0 - _ax:_xx1 - _ax]
+    _anchor_area = cv2.dilate(_anchor_area, np.ones((15, 15), np.uint8))
+    _aright = min(W - 200, _ax + int(_xs.max() * SC) if len(_xs) else 500)
+
+    def _uses_multi(k):
+        if not isinstance(k, int): return False
+        if len(PH_ALL[k]) >= 2 and PH_KIND[k] == 'real': return True
+        return bool(J.get('expand_single', False)) and len(PH_ALL[k]) == 1
+
+    _has_caps = []
+    for _k in range(NS):
+        _seg = next((q for q in TL if q['name'] == f's{_k + 1}'), None)
+        _has_caps.append(bool(_seg and any(c.get('text') for c in _seg.get('sentences', []))))
+
+    class _LazyExpanded:
+        obj = None
+        def get(self):
+            if self.obj is None:
+                self.obj = ExpandedLayout(stories, PH_ALL, J, ATM_LOGO_PATH, FB, _anchor_area, _aright, _has_caps,
+                    [[x for x in J['ticker'] if x != stories[k]['headline']] or [J.get('handle', '@at_this_time_kalavad')] for k in range(NS)])
+            for _k2, _seg2 in enumerate(range(NS)):
+                _q = next((q for q in TL if q['name'] == f's{_k2 + 1}'), None)
+                if _q:
+                    self.obj.caption_chunks[_k2] = [c for sent in _q.get('sentences', []) for c in chunks_for(sent)]
+            return self.obj
+    _EXPAND = _LazyExpanded()
+
     def shot_frame(k, tl, L):
         cur = _shot_one(k, tl, L)
         if not SMOOTH: return cur
@@ -555,6 +638,8 @@ if V3:
         n = max(1, int(round(L / SHOT))); d = L / n; idx = min(n - 1, max(0, int(tl / d))); u = min(1, max(0, (tl - idx * d) / d))
         if force is not None: idx = min(n - 1, force); u = min(1.25, max(-0.25, (tl - idx * d) / d))
         ims = PH_ALL[k]; j = idx % len(ims); im = ims[j]; mode = MODES[(idx + 2 * k) % len(MODES)]
+        if len(ims) >= 2 and PH_KIND[k] == 'real':
+            return np.full((PH, PW, 3), (244, 244, 244), np.float32)
         if len(ims) == 1 and mode == 'fit' and idx == 0: mode = 'push'
         ih, iw = im.shape[:2]; e = u * 0.85 + 0.15 * (0.5 - 0.5 * math.cos(math.pi * u))
         if SMOOTH: e = 0.35 * max(0.0, u) + 0.65 * _smoother(u)   # eased start/stop of every push, pan and pull
@@ -702,6 +787,18 @@ if V3:
         aw2, ah2 = int(aw * br), int(ah * br)
         img = cv2.resize(img, (aw2, ah2), interpolation=cv2.INTER_AREA); mat = cv2.resize(mat, (aw2, ah2))[..., None]
         fr[PY:PY + PH, PX:PX + PW] = fr[PY:PY + PH, PX:PX + PW] * (1 - RMASK) + wl * RMASK
+        multi_on = _uses_multi(state)
+        expanded = None
+        if multi_on:
+            _el = _EXPAND.get()
+            expanded = _el.get(state)
+            fr = expanded['frame'].copy()
+            _el.draw_ticker(fr, state, tsec - BUMP)
+            if expanded['cap_y'] is not None:
+                for a_, b_, tx in CH:
+                    if a_ <= tsec < b_:
+                        over(fr, _el.caption(tx, state), 60, expanded['cap_y'])
+                        break
         if BOXED:   # studio window: drop shadow, white rim, the desk shot itself
             sh_ = cv2.GaussianBlur(mat[..., 0], (0, 0), 12)[..., None] * 0.55
             paste_mat(fr[:FB], np.zeros_like(img), sh_, AX + 8, AY + 10)
@@ -714,14 +811,24 @@ if V3:
             paste_mat(fr[:FB], np.zeros_like(img), sh_, ax_paste + 10, FB - ah2 + 6)
             paste_mat(fr[:FB], img, mat, ax_paste, FB - ah2)   # clipped at the frame bottom: nothing in the IG UI zone
         pass   # no 'AI reporter' name strip on any reporter (ATM branding only)
-        if SMOOTH:
+        if isinstance(state, int) and PH_KIND[state] == 'ai':
+            _lab = Image.new('RGBA', (190, 52), (0, 0, 0, 0)); _ld = ImageDraw.Draw(_lab)
+            _ld.rounded_rectangle((0, 0, 189, 51), 14, fill=(10, 13, 20, 220))
+            from text_fallback import draw_text as _draw_ai
+            _draw_ai(_ld, (95, 26), 'AI તસવીર', 30, (255, 255, 255, 255), anchor='mm')
+            over(fr, np.asarray(_lab, np.float32), PX + PW - 210, PY + 18)
+        if multi_on:
             hs = _HS
             if hs[0] != state: hs[1], hs[0], hs[2] = hs[0], state, tsec
-            hp = _smoother((tsec - hs[2]) / 0.35)
-            if hs[1] is not None and hp < 1:
-                over(fr, HDR[hs[1]], 0, HY0 - int(round(hp * 14)), 1 - hp); over(fr, HDR[state], 0, HY0 + int(round((1 - hp) * 18)), hp)
+        else:
+            if SMOOTH:
+                hs = _HS
+                if hs[0] != state: hs[1], hs[0], hs[2] = hs[0], state, tsec
+                hp = _smoother((tsec - hs[2]) / 0.35)
+                if hs[1] is not None and hp < 1:
+                    over(fr, HDR[hs[1]], 0, HY0 - int(round(hp * 14)), 1 - hp); over(fr, HDR[state], 0, HY0 + int(round((1 - hp) * 18)), hp)
+                else: over(fr, HDR[state], 0, HY0)
             else: over(fr, HDR[state], 0, HY0)
-        else: over(fr, HDR[state], 0, HY0)
         if tsec < BUMP: w_ = (tsec - (BUMP - 0.45)) / 0.45; fr = bumper3(i) * (1 - w_) + fr * w_
         return fr
 

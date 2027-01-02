@@ -18,11 +18,11 @@ import tts
 import reel_script
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-GREET = ['નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ કાલાવડના મુખ્ય સમાચાર.']
-OUTRO = ['આ હતા કાલાવડના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ કાલાવડ.']
+GREET = ['નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝમાં આપનું સ્વાગત છે.']
+OUTRO = ['વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ કાલાવડ.']
 # Kalavad daily bulletin (all stories Kalavad-primary): its own intro / outro and on-screen title
-GREET_K = ['નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝમાં આપનું સ્વાગત છે.', 'જોઈએ કાલાવડના મુખ્ય સમાચાર.']
-OUTRO_K = ['આ હતા કાલાવડના મુખ્ય સમાચાર.', 'વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ કાલાવડ.']
+GREET_K = ['નમસ્કાર, એટ ધીસ ટાઈમ કાલાવડ ન્યૂઝમાં આપનું સ્વાગત છે.']
+OUTRO_K = ['વધુ સમાચાર માટે ફોલો કરો, એટ ધીસ ટાઈમ કાલાવડ.']
 TITLE_K = 'કાલાવડના મુખ્ય સમાચાર'
 SOURCES = (r'(divya ?bhaskar|sandesh|gujarat ?samachar|gujarati ?jagran|jagran|etv|akila|abp|asmita|tv9|news18|zee|times of india|\btoi\b|'
            r'dd news|gstv|vtv|bhaskar|morbi ?update|દિવ્ય ભાસ્કર|સંદેશ|ગુજરાત સમાચાર|અકિલા|જાગરણ|ઈટીવી|ભાસ્કર)')
@@ -197,6 +197,7 @@ def remote_photos(r, limit=4):
     for u in cands[:16]:
         if not u or u in seen: continue
         seen.add(u)
+        if reel_script.is_ai_ref_photo(u) or any(x in str(u).lower() for x in ('/ai/', 'ref-draft', '/gen-')): continue
         f = os.path.join(d, 'rp-' + hashlib.sha1(u.encode()).hexdigest() + '.jpg')
         try:
             if not os.path.exists(f):
@@ -266,10 +267,11 @@ def branded_frame(r, work):
     dr = ImageDraw.Draw(im)
     dr.rectangle((0, 0, 1080, 18), fill=(227, 30, 36))
     dr.rectangle((0, 1332, 1080, 1350), fill=(227, 30, 36))
-    font_path = os.path.join(ROOT, 'public', 'fonts', 'NotoSansGujarati-Bold.ttf')
+    # Baloo Bhai 2 includes colon, comma, digits, rupee and Latin. Noto Sans Gujarati draws those as empty boxes.
+    font_path = os.path.join(ROOT, 'public', 'fonts', 'BalooBhai2-ExtraBold.ttf')
     try: font = ImageFont.truetype(font_path, 54)
     except Exception: font = ImageFont.load_default()
-    try: small = ImageFont.truetype(os.path.join(ROOT, 'public', 'fonts', 'NotoSansGujarati-Regular.ttf'), 32)
+    try: small = ImageFont.truetype(os.path.join(ROOT, 'public', 'fonts', 'BalooBhai2-Bold.ttf'), 32)
     except Exception: small = font
     head = norm((r['headline'] if 'headline' in r.keys() else '') or r['title'] or 'કાલાવડ સમાચાર')
     words, lines, cur = head.split(), [], ''
@@ -493,20 +495,49 @@ def story_segment(r, kal, work):
     head = sanitize_headline(head)
     head = fit_reel_headline(head)
     photos = []
+    photo_kinds = []
+    def _kind(u):
+        u = str(u or '')
+        src = str(r['image_src'] or '').lower() if 'image_src' in r.keys() else ''
+        if u == str(r['image_url'] or ''):
+            if src in ('ai', 'ai-ref', 'admin-ai', 'pollinations'): return 'ai'
+            if src == 'card': return 'fallback'
+        meta = _media_obj(r)
+        for key in ('ai_images', 'generated_images'):
+            if u in (meta.get(key) or []): return 'ai'
+        if reel_script.is_ai_ref_photo(u) or '/post-media/ai/' in u or '/ai/ref-' in u or '/gen-ref-' in u or '/gen-adm-' in u:
+            return 'ai'
+        return 'real'
     urls = story_photos(r)
     if not urls: urls = remote_photos(r)   # CI: older /api/media files are pruned from Pages -> the article's own photos
     for j, u in enumerate(urls or [r['image_url']]):
         if not u: continue
         f = media_file(u) if not os.path.isfile(str(u)) else u
         if f and photo_ok(f):
-            dst = os.path.join(work, f"photo-{r['id']}-{j}.jpg"); shutil.copy(f, dst); photos.append(dst)
+            dst = os.path.join(work, f"photo-{r['id']}-{j}.jpg"); shutil.copy(f, dst); photos.append(dst); photo_kinds.append(_kind(u))
+    # If only AI/fallback pictures were cached, look for genuine article photos before using a fallback.
+    if photos and not any(k == 'real' for k in photo_kinds):
+        real = []
+        for u in (remote_photos(r) if story_photos(r) else []):
+            if _kind(u) == 'real':
+                dst = os.path.join(work, f"photo-{r['id']}-real{len(real)}.jpg"); shutil.copy(u, dst); real.append(dst)
+        if real:
+            photos, photo_kinds = real, ['real'] * len(real)
+    # AI fallbacks are not genuine photos. Keep them only when the story has no real photo, and never let them fill a multi-photo layout.
+    if any(k == 'real' for k in photo_kinds):
+        kept = [(p_, k_) for p_, k_ in zip(photos, photo_kinds) if k_ == 'real']
+        photos, photo_kinds = [p_ for p_, _ in kept], [k_ for _, k_ in kept]
+    elif photos:
+        photos, photo_kinds = photos[:1], photo_kinds[:1]
+        print('story', r['id'], 'photo origin: AI fallback (not a genuine photo)')
     if not photos:
         for j, f in enumerate(branded_photos(r, work)):
             if f and os.path.exists(f):
-                dst = os.path.join(work, f"photo-{r['id']}-fb{j}.jpg"); shutil.copy(f, dst); photos.append(dst)
+                dst = os.path.join(work, f"photo-{r['id']}-fb{j}.jpg"); shutil.copy(f, dst); photos.append(dst); photo_kinds.append('fallback')
+                break
         if photos: print('story', r['id'], 'using branded / frame fallback photo')
     if not photos:
-        photos = [branded_frame(r, work)]
+        photos = [branded_frame(r, work)]; photo_kinds = ['fallback']
         print('story', r['id'], 'using generated branded frame')
     photo = photos[0]
     kicker, hook = norm(o.get('kicker')), norm(o.get('hook'))
@@ -517,7 +548,7 @@ def story_segment(r, kal, work):
         j += 1
     if not ok or len(got) < 0.75 * len(hw): kicker, hook = '', ''   # compose splits the headline itself
     return {'id': r['id'], 'headline': head, 'tag': tag, 'location': place, 'locality': locality, 'accent': 'agri' if r['category'] == 'Agriculture' else 'news',
-            'photo': photo, 'photos': photos, 'kicker': kicker, 'hook': hook, 'lines': align_lines_to_headline(reel_script.clean_story_lines(reel_script.dedupe_story_lines([[strip_platform(reel_script.strip_filler(l['say'])), l['quote']] for l in good if len(strip_platform(l['say'])) >= 12])), head, hay), 'checked': lines, 'kalavad_primary': kal,
+            'photo': photo, 'photos': photos, 'photo_kinds': photo_kinds, 'kicker': kicker, 'hook': hook, 'lines': align_lines_to_headline(reel_script.clean_story_lines(reel_script.dedupe_story_lines([[strip_platform(reel_script.strip_filler(l['say'])), l['quote']] for l in good if len(strip_platform(l['say'])) >= 12])), head, hay), 'checked': lines, 'kalavad_primary': kal,
             'date_gu': ('' if os.environ.get('OMIT_STORY_DATE', '1') == '1' else (date_gu(datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST)).split(' · ')[0] if r['published_at'] else '')),
             'published': datetime.datetime.fromtimestamp((r['published_at'] or 0) / 1000, IST).strftime('%d %b %Y %H:%M IST')}
 
@@ -630,14 +661,57 @@ def extract_locality(r, body, ai_loc=''):
             return hit
     return cand or ''
 
-def transition(k, locality='', first_line=''):
+CONNECTOR_POOL = [
+    'અન્ય સમાચાર.',
+    'મહત્વના સમાચાર.',
+    'વધુ એક મહત્વપૂર્ણ સમાચાર.',
+    'અન્ય મહત્વના સમાચાર.',
+    'બીજા સમાચાર.',
+    'આગળના સમાચાર.',
+    'આ અંગે.',
+    'તે અંગે.',
+    'તે ઉપરાંત.',
+    'બીજા મહત્વપૂર્ણ સમાચાર.',
+    'વધુ એક સમાચાર.',
+]
+
+def reel_headline(stories, given=None):
+    """Unique short Gujarati headline from this reel's stories. Never the old fixed heading."""
+    if given and 'કાલાવડના મુખ્ય સમાચાર' not in given:
+        return given
+    heads = []
+    for st in stories or []:
+        h = (st.get('headline') or '').strip()
+        if h and h not in heads:
+            heads.append(h)
+    if not heads:
+        return 'કાલાવડના તાજા સમાચાર'
+    if len(heads) == 1:
+        h = heads[0]
+        return h if 'કાલાવડ' in h else 'કાલાવડ: ' + h
+    a = heads[0]
+    b = heads[1]
+    # keep short: first clause of each
+    def short(x, n=28):
+        x = x.replace('કાલાવડના ', '').replace('કાલાવડમાં ', '')
+        return x if len(x) <= n else x[:n].rstrip()
+    line = 'કાલાવડ: ' + short(a) + ',' + chr(10) + short(b)
+    return line
+
+def transition(k, locality='', first_line='', reel_seed=''):
     """Spoken bridge before story k (0-based).
-    Deep (28 Dec 2026): story 1 starts directly after the greeting; every later story is introduced ONLY by a simple
-    numbered transition: 'બીજા સમાચાર.', 'ત્રીજા સમાચાર.', 'ચોથા સમાચાર.', ... No 'હવે વધીએ અગત્યના સમાચાર ઉપર',
-    'હવે આગળ વધીએ...' or 'હવે વાત કરીએ...' bridge lines."""
+    Story 1 starts directly after the greeting. Later stories use a varied natural connector,
+    never the filler bridges 'હવે વધીએ...' or 'હવે આગળ વધીએ...'. No repeat inside one reel."""
     if k <= 0:
         return ''
-    return reel_script.numbered_transition_for_story(k + 1)
+    pool = list(CONNECTOR_POOL)
+    seed = sum(ord(c) for c in str(reel_seed)) if reel_seed else 0
+    # rotate by reel seed, then step by story index, skipping repeats by construction
+    idx = (seed + (k - 1)) % len(pool)
+    phrase = pool[idx]
+    if phrase.startswith('હવે'):
+        phrase = 'અન્ય સમાચાર.'
+    return phrase
 
 
 HEADLINE_TOPICS = [
@@ -733,7 +807,7 @@ def write_reel_meta(stories, out, segs=None):
         if l and l not in locs and l not in ('ગુજરાત',): locs.append(l)
     loc_line = ' · '.join(locs[:3]) or 'કાલાવડ, જામનગર'
     caption_txt = reel_script.strip_filler(reel_script.strip_publishers(
-        f"🎥 કાલાવડના મુખ્ય સમાચાર બુલેટિન | AT THIS TIME KALAVAD\n\n"
+        f"🎥 {reel_headline(stories)} | AT THIS TIME KALAVAD\n\n"
         f"{bullets}\n\n"
         f"📍 {loc_line}\n"
         f"🔔 રોજ તાજા સ્થાનિક સમાચાર અને બુલેટિન માટે એટ ધીસ ટાઈમ કાલાવડને ફોલો કરો\n"
@@ -765,19 +839,39 @@ def seg_audio(name, lines, work, provider):
         text = '\n\n'.join(x.replace('‖', '\n\n') for x in spoken)
         return out, 'gemini:' + tts.gemini(text, out, role=role)
     if provider == 'elevenlabs':
-        mp3 = os.path.join(work, f'{name}.mp3'); tts.elevenlabs(' '.join(x.replace('‖', ' ... ') for x in spoken), mp3)
-        tempo = float(os.environ.get('VOICE_TEMPO', '1.25'))
-        pitch_st = float(os.environ.get('VOICE_PITCH_ST', '-2.0'))
+        mp3 = os.path.join(work, f'{name}.mp3')
+        # Trailing dummy word lets ElevenLabs finish the real last word and decay, instead of cutting mid-vowel.
+        import voice_tail
+        # Approved anchor voice (sample_v3f, Deep 2 Jan 2027): Hetalben eleven_v3 at speed 1.20, then one crisp rubberband
+        # stretch of ~1.364x with NO pitch shift and no EQ. Only the outro is synthesised with a trailing dummy word.
+        text = ' '.join(x.replace('‖', ' ... ') for x in spoken)
+        dummy = name == 'outro' and os.environ.get('VOICE_DUMMY_OUTRO', '1') != '0'
+        tts.elevenlabs(voice_tail.with_dummy(text) if dummy else text, mp3)
+        tempo = float(os.environ.get('VOICE_TEMPO', '1.3639'))
+        pitch_st = float(os.environ.get('VOICE_PITCH_ST', '0'))
         pitch_ratio = 2.0 ** (pitch_st / 12.0)
+        raw = os.path.join(work, f'{name}.raw24.wav')
+        sh(['ffmpeg', '-v', 'error', '-y', '-i', mp3, '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', raw])
+        trimmed = os.path.join(work, f'{name}.trim.wav')
+        if dummy:
+            info = voice_tail.drop_dummy_and_pad(raw, trimmed, tail=0.0)
+            print(f'[voice-tail] {name}: {info}', flush=True)
+        else:
+            info = {'cut': False}
+            sh(['cp', raw, trimmed])
+        voice_tail.trim_like_sample(trimmed, trimmed)
         af_parts = []
         if abs(tempo - 1.0) > 0.005 or abs(pitch_st) > 0.05:
-            af_parts.append(f'rubberband=tempo={tempo:.4f}:pitch={pitch_ratio:.5f}:formant=preserved')
-        if os.environ.get('VOICE_EQ', '1') != '0':
+            af_parts.append(f'rubberband=tempo={tempo:.5f}:pitch={pitch_ratio:.5f}:formant=preserved:transients=crisp:phase=independent')  # default rubberband smears word endings into an echo
+        if os.environ.get('VOICE_EQ', '0') == '1':
             af_parts.append('highpass=f=85,equalizer=f=220:t=q:w=1.2:g=2.5,equalizer=f=4800:t=q:w=1.5:g=-3.5,highshelf=f=7000:g=-3.0,alimiter=limit=0.95')
-        cmd = ['ffmpeg', '-v', 'error', '-y', '-i', mp3]
+        stretched = os.path.join(work, f'{name}.stretch.wav')
+        cmd = ['ffmpeg', '-v', 'error', '-y', '-i', trimmed]
         if af_parts: cmd += ['-af', ','.join(af_parts)]
-        cmd += ['-ar', '24000', '-ac', '1', out]
-        sh(cmd); return out, 'elevenlabs'
+        cmd += ['-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', stretched]
+        sh(cmd)
+        voice_tail.trim_like_sample(stretched, out)
+        return out, 'elevenlabs'
     # edge-tts, the way the very first anchor reel (Dec 4) was voiced: ONE call for the whole bulletin part, gu-IN-DhwaniNeural at +12%, so the
     # sentences flow with the engine's own natural punctuation pauses (no chopped per-sentence takes). A small pitch lift + a light treble shelf
     # makes the voice a little thinner / brighter (EDGE_PITCH, default +8Hz; 0 = original timbre).
@@ -918,8 +1012,8 @@ def finish_prepared(work, shards):
     auto = [1.6, seg_starts[0] + 2.5] + [s + 4.0 for s in seg_starts[1:-1]] + [seg_starts[-1] + 2.5]
     job = {'style': os.environ.get('BULLETIN_STYLE', 'v3'),   # v3 = crimson poster (default), v2 = navy studio
            'date_gu': date_gu(), 'handle': '@at_this_time_kalavad', 'bumper_sec': bumper, 'timeline': timeline,
-           'title': TITLE_K if kal else 'કાલાવડના મુખ્ય સમાચાર',
-           'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent', 'date_gu')} for s in job_stories],
+           'title': reel_headline(job_stories),
+           'stories': [{k: s.get(k) for k in ('photo', 'photos', 'photo_kinds', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent', 'date_gu')} for s in job_stories],
            'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
            'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **({'matte_video': os.path.splitext(talk)[0] + '-matte.mp4'} if live else {}),
                       **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}, **({'framing': meta['framing']} if meta.get('framing') else {})},
@@ -938,13 +1032,15 @@ def finish_prepared(work, shards):
 
 def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, bumper=3.6):
     t0 = time.time(); work = work or os.path.dirname(os.path.abspath(out)); os.makedirs(work, exist_ok=True)
-    if gap is None: gap = float(os.environ.get('REEL_GAP', '0.8'))   # story break between bulletin parts: the whoosh/sting + wipe play here
+    if gap is None: gap = float(os.environ.get('REEL_GAP', '0.6'))   # story break between bulletin parts (0.60 s as in the approved sample_v3f)   # story break between bulletin parts: the whoosh/sting + wipe play here
     meta = json.load(open(os.path.splitext(anchor_png)[0] + '.json'))
     kal = all(s.get('kalavad_primary') for s in job_stories)
     flow = os.environ.get('ANCHOR_FLOW', '1') != '0'   # news-anchor cadence: spoken transitions + per-line prosody + explicit pauses
+    # Connectors rotate from reel to reel: seed = IST date + this reel's story ids.
+    reel_seed = datetime.datetime.now(IST).strftime('%Y-%m-%d') + ':' + ','.join(str(s.get('id')) for s in job_stories)
     def _story_lines(k, s):
         ls = [l[0] for l in reel_script.clean_story_lines(s['lines'])]
-        br = transition(k, s.get('locality') or s.get('location'), ls[0] if ls else '') if (flow and len(job_stories) > 1) else ''
+        br = transition(k, s.get('locality') or s.get('location'), ls[0] if ls else '', reel_seed) if (flow and len(job_stories) > 1) else ''
         return ([('§' + br)] if br else []) + ls
     segs = ([('greet', GREET_K if kal else GREET)] +
             [(f"s{k + 1}", _story_lines(k, s)) for k, s in enumerate(job_stories)] + [('outro', OUTRO_K if kal else OUTRO)])
@@ -967,7 +1063,7 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, 
     talk = os.path.join(work, 'anchor_talk.mp4')
     pdir = os.environ.get('PRESENTER_DIR', os.path.join(HERE, 'assets', 'presenter-v2'))
     rep = os.environ.get('REPORTER', 'v3')   # v3 (default) = seated desk anchor with the KALAVAD laptop (assets/presenter-v3), v2 = cut-out presenter, v1 = still portrait
-    if rep == 'v3' and not os.environ.get('PRESENTER_DIR'): pdir = os.path.join(HERE, 'assets', 'presenter-v4')   # v4 = realistic Indian woman desk anchor (28 Dec 2026); presenter-v3 kept as fallback
+    if rep == 'v3' and not os.environ.get('PRESENTER_DIR'): pdir = os.path.join(HERE, 'assets', 'presenter-v4-pingpong')   # ping-pong of presenter-v4: loop wrap and turnaround are consecutive frames, so the anchor does not jump   # v4 = realistic Indian woman desk anchor (28 Dec 2026); presenter-v3 kept as fallback
     if rep == 'v3' and not os.path.exists(os.path.join(pdir, 'meta.json')): pdir = os.path.join(HERE, 'assets', 'presenter-v3')
     live = rep in ('v2', 'v3') and os.path.exists(os.path.join(pdir, 'meta.json'))
     phase = os.environ.get('REEL_PHASE', '')   # '' = whole render in one job; 'prepare' = stop after Wav2Lip (GFPGAN runs in parallel shard jobs); 'finish' = resume after the shards
@@ -1003,8 +1099,8 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, 
     auto = [1.6, seg_starts[0] + 2.5] + [s + 4.0 for s in seg_starts[1:-1]] + [seg_starts[-1] + 2.5]
     job = {'style': os.environ.get('BULLETIN_STYLE', 'v3'),   # v3 = crimson poster (default), v2 = navy studio
            'date_gu': date_gu(), 'handle': '@at_this_time_kalavad', 'bumper_sec': bumper, 'timeline': timeline,
-           'title': TITLE_K if kal else 'કાલાવડના મુખ્ય સમાચાર',
-           'stories': [{k: s.get(k) for k in ('photo', 'photos', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent', 'date_gu')} for s in job_stories],
+           'title': reel_headline(job_stories),
+           'stories': [{k: s.get(k) for k in ('photo', 'photos', 'photo_kinds', 'headline', 'kicker', 'hook', 'tag', 'location', 'accent', 'date_gu')} for s in job_stories],
            'ticker': ticker or [s['headline'] for s in job_stories], 'voice': voice, 'audio': mix,
            'anchor': {'video': talk, 'matte': os.path.splitext(anchor_png)[0] + '-matte.png', **({'matte_video': os.path.splitext(talk)[0] + '-matte.mp4'} if live else {}),
                       **{k: meta[k] for k in ('head_top', 'face_x', 'chin_y', 'neck_pivot', 'eyes')}, **({'framing': meta['framing']} if meta.get('framing') else {})},

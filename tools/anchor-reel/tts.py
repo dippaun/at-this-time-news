@@ -10,7 +10,7 @@ The API key is read from the environment only and is never printed or written an
 import os, re, json, base64, asyncio, urllib.request, urllib.error, subprocess
 
 EDGE_VOICE = os.environ.get('EDGE_VOICE', 'gu-IN-DhwaniNeural')          # or gu-IN-NiranjanNeural
-EL_VOICE = os.environ.get('ELEVENLABS_VOICE_ID', 'B496r4Ryt2z9FnHbUGsQ')  # AT THIS TIME Kalavad Anchor Clean (Deep's cloned voice, tuned to ref ~131 wpm)
+EL_VOICE = os.environ.get('ELEVENLABS_VOICE_ID', '1wX3DrX9Q7x2fkeiljyg')  # Hetalben - young Gujarati female anchor, approved by Deep in sample_v3f (2 Jan 2027). Replaces the old cloned voice B496r4Ryt2z9FnHbUGsQ.
 EL_MODEL = os.environ.get('ELEVENLABS_MODEL', 'eleven_v3')   # eleven_v3 supports Gujarati (gu); eleven_multilingual_v2 does not and garbles it
 EL_LANGUAGE = os.environ.get('ELEVENLABS_LANGUAGE', 'gu')   # force Gujarati pronunciation
 EL_CANDIDATES = {  # shortlist from the public voice library (see samples/voices)
@@ -115,7 +115,7 @@ def elevenlabs(text, out, voice=EL_VOICE, model=EL_MODEL):
     text = decode_news_text(text)
     if str(model).startswith('eleven_v3'):
         # eleven_v3 tuned to reference anchor (130-140 wpm, upbeat, authoritative, clean Gujarati)
-        settings = {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.60')),
+        settings = {'stability': float(os.environ.get('ELEVENLABS_STABILITY', '0.50')),   # sample_v3f setting
                     'similarity_boost': float(os.environ.get('ELEVENLABS_SIMILARITY', '0.85')),
                     'speed': float(os.environ.get('ELEVENLABS_SPEED', '1.20'))}
     else:
