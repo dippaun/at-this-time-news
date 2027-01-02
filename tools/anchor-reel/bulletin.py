@@ -684,6 +684,28 @@ def strip_connectors(lines):
         if t.strip(): out.append(t.strip())
     return out
 
+def strip_headline_kalavad(text):
+    """Remove leading forms of કાલાવડ from one reel headline part. Keep કાલાવડ-રાજકોટ and મોટાકાલાવડ."""
+    original = str(text or '').strip()
+    t = original
+    pat = re.compile(r'^કાલાવડ(?:માંથી|માંના|માંની|માંનું|માં|ના|ની|નું|નો|ને|થી|નાં|એ|ે)?(?=\s|[:：,|–—]|$)')
+    for _ in range(5):
+        m = pat.match(t)
+        if not m:
+            break
+        rest = t[m.end():].lstrip(' \t:：,|–—-')
+        if m.group(0) == 'કાલાવડ' and rest.startswith('સ્થિત '):
+            rest = rest[len('સ્થિત '):].lstrip()
+        if not rest:
+            break
+        t = rest
+    return t or original
+
+def automatic_story_has_photo(story):
+    """Automatic reels: only real article photos or AI photos, never branded placeholders."""
+    kinds = story.get('photo_kinds') or []
+    return bool(story.get('photo')) and bool(kinds) and all(k in ('real', 'ai') for k in kinds)
+
 def reel_headline(stories, given=None):
     """Unique short Gujarati headline from this reel's stories. Never the old fixed heading."""
     if given and 'કાલાવડના મુખ્ય સમાચાર' not in given:
@@ -702,7 +724,7 @@ def reel_headline(stories, given=None):
     b = heads[1]
     # keep short: first clause of each
     def short(x, n=80):
-        x = x.replace('કાલાવડના ', '').replace('કાલાવડમાં ', '').strip()
+        x = strip_headline_kalavad(x)
         if len(x) <= n:
             return x
         cut = x[:n + 1]
@@ -1176,6 +1198,8 @@ def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=
     for r in rows:
         try: s = story_segment(r, kalavad_primary(r), work)
         except Exception as e: print('skip', r['id'], str(e)[:100]); continue
+        if not automatic_story_has_photo(s):
+            print('skip', r['id'], '(no real or AI photo; automatic reels never use branded placeholders)'); continue
         if len(s['lines']) >= 1: stories.append(s)
         else: print('skip', r['id'], '(could not write a fact-checked script)')
     if len(stories) < target:
@@ -1185,6 +1209,8 @@ def run(ids=None, count=5, out='out/bulletin.mp4', anchor=None, stills=(), work=
             if r['id'] in seen: continue
             try: s = story_segment(r, kalavad_primary(r), work)
             except Exception as e: print('skip', r['id'], str(e)[:100]); continue
+            if not automatic_story_has_photo(s):
+                print('skip', r['id'], '(no real or AI photo; automatic reels never use branded placeholders)'); continue
             if len(s['lines']) >= 1:
                 stories.append(s); seen.add(r['id'])
             if len(stories) >= target: break

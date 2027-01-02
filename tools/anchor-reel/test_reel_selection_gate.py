@@ -86,7 +86,7 @@ class BulletinSelectionGate(unittest.TestCase):
     def run_bulletin(self, fetch):
         def factory(conn, eligible=None):
             return VerifiedConnection(conn, fetch=fetch, verify=run_node)
-        with mock.patch.object(bulletin, '_db', return_value=(self.c, ':memory:')),              mock.patch('reel_selection_gate.VerifiedConnection', side_effect=factory),              mock.patch.object(bulletin, 'story_photos', return_value=['photo.jpg']),              mock.patch.object(bulletin, 'branded_photos_available', return_value=True),              mock.patch.object(bulletin, 'story_segment', side_effect=lambda r, k, w: {'id': r['id'], 'headline': r['headline'], 'lines': ['x']}),              mock.patch.object(bulletin, 'factcheck_md'),              mock.patch.object(bulletin, 'build', return_value={}) as build:
+        with mock.patch.object(bulletin, '_db', return_value=(self.c, ':memory:')),              mock.patch('reel_selection_gate.VerifiedConnection', side_effect=factory),              mock.patch.object(bulletin, 'story_photos', return_value=['photo.jpg']),              mock.patch.object(bulletin, 'branded_photos_available', return_value=True),              mock.patch.object(bulletin, 'story_segment', side_effect=lambda r, k, w: {'id': r['id'], 'headline': r['headline'], 'lines': ['x'], 'photo': 'photo.jpg', 'photo_kinds': ['real']}),              mock.patch.object(bulletin, 'factcheck_md'),              mock.patch.object(bulletin, 'build', return_value={}) as build:
             import tempfile
             with tempfile.TemporaryDirectory() as d:
                 try:

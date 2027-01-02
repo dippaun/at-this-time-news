@@ -143,8 +143,6 @@ check(musicPy.includes('NO_MUSIC') && !wfYml.includes("NO_MUSIC: '1'") && wfYml.
 check(coverTs.includes('ONLY ONE HORIZON LINE') && coverTs.includes('ONLY ONE SKY'), '8. reel-cover prompt enforces single-horizon continuous scene');
 check(bridgeTs.includes('reels_published_today') && igAutoJs.includes('daily_reel_limit_reached'), '8. 1-reel-per-IST-day cap wired in atur-bridge and ig-autopublish');
 
-if (fail) { console.error(fail + ' check(s) failed'); process.exit(1); }
-console.log('all reel-script checks passed');
 
 // Deep (2 Jan 2027, 9:10 PM): no connectors or transition phrases between stories.
 {
@@ -164,3 +162,31 @@ print('no connectors ok')
 `], { cwd: ROOT, encoding: 'utf8' });
   check(r.status === 0, 'bulletin speaks no connectors between stories' + (r.status ? ': ' + (r.stderr || r.stdout) : ''));
 }
+
+// Reel headline must not repeat the કાલાવડ prefix; automatic reels need a real or AI photo.
+{
+  const r = spawnSync('python3', ['-c', `
+import sys, inspect
+sys.path.insert(0, 'tools/anchor-reel')
+import bulletin as b
+other = {'headline': 'સુરસાંગડા નદી પુનર્જીવનનું ખાતમુહૂર્ત'}
+for prefix in ['કાલાવડની ', 'કાલાવડના ', 'કાલાવડમાં ', 'કાલાવડનું ', 'કાલાવડ: ', 'કાલાવડ, ', 'કાલાવડ ', 'કાલાવડ: કાલાવડની ', 'કાલાવડમાંથી ']:
+    h = b.reel_headline([{'headline': prefix + 'શ્રી હીરપરા કન્યા વિદ્યાલયનું નિરીક્ષણ'}, other])
+    assert h.split(chr(10))[0] == 'કાલાવડ: શ્રી હીરપરા કન્યા વિદ્યાલયનું નિરીક્ષણ,', (prefix, h)
+    h2 = b.reel_headline([other, {'headline': prefix + 'મહિલા તપાસ કેમ્પ'}])
+    assert h2.split(chr(10))[1] == 'મહિલા તપાસ કેમ્પ', (prefix, h2)
+assert b.reel_headline([{'headline': 'કાલાવડ-રાજકોટ હાઈવે પર કામ'}, other]).startswith('કાલાવડ: કાલાવડ-રાજકોટ હાઈવે')
+assert b.reel_headline([{'headline': 'મોટાકાલાવડ ગામે પાણી'}, other]).startswith('કાલાવડ: મોટાકાલાવડ ગામે પાણી')
+assert b.automatic_story_has_photo({'photo': 'a.jpg', 'photo_kinds': ['real']})
+assert b.automatic_story_has_photo({'photo': 'a.jpg', 'photo_kinds': ['ai']})
+assert not b.automatic_story_has_photo({'photo': 'a.jpg', 'photo_kinds': ['fallback']})
+assert not b.automatic_story_has_photo({'photo': '', 'photo_kinds': []})
+assert inspect.getsource(b.run).count('automatic_story_has_photo(s)') == 2
+assert 'automatic_story_has_photo' not in inspect.getsource(b.run_exact)
+print('headline and automatic photo checks ok')
+`], { cwd: ROOT, encoding: 'utf8' });
+  check(r.status === 0, 'reel headline has one કાલાવડ prefix and automatic reels require real or AI photos' + (r.status ? ': ' + (r.stderr || r.stdout) : ''));
+}
+
+if (fail) { console.error(fail + ' check(s) failed'); process.exit(1); }
+console.log('all reel-script checks passed');

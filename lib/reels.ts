@@ -51,6 +51,12 @@ export async function maybeTriggerReel(wsId: number): Promise<{ triggered: boole
   d.prepare("UPDATE items SET reel_state='' WHERE reel_state='requested' AND reel_at < ?").run(Date.now() - CLAIM_MS);
   if (!process.env.GITHUB_TOKEN || process.env.REELS_DISABLED === '1') return { triggered: false, reason: 'no GITHUB_TOKEN (not running in CI) or disabled' };
   if (d.prepare("SELECT 1 FROM items WHERE ws_id=? AND tag='kalavad' AND reel_state='requested' LIMIT 1").get(wsId)) return { triggered: false, reason: 'a reel is already being produced' };
+  // One automatic reel per IST calendar day, including a reel published manually that day. Resets at midnight IST.
+  const istDay = (ms: number) => new Date(ms + 330 * 60 * 1000).toISOString().slice(0, 10);
+  const today = istDay(Date.now());
+  const todaysReel = (d.prepare("SELECT tag, created_at FROM reels WHERE tag LIKE 'kalavad-reel-%'").all() as { tag: string; created_at: number }[])
+    .find(r => Number(r.created_at) > 0 && istDay(Number(r.created_at) < 1e11 ? Number(r.created_at) * 1000 : Number(r.created_at)) === today);
+  if (todaysReel) return { triggered: false, reason: 'daily reel already exists for ' + today + ' IST (' + todaysReel.tag + '); automatic reels resume tomorrow' };
   // Only stories with a real article/caption (~300+ chars of facts) and an image count toward the 4–5 batch.
   // Short IG/FB photo posts are skipped so the bulletin is not left with 1 usable story.
   const rows = d.prepare(`SELECT i.id FROM items i JOIN posts p ON p.item_id=i.id AND p.status != 'rejected'
