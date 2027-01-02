@@ -367,6 +367,7 @@ State facts neutrally: leave out the article's own opinions, sarcasm and idioms 
 Never mention any newspaper, channel, website, social media page or 'reports say'.
 Never say 'આજે', 'ગઈકાલે', 'આવતીકાલે' or other relative days (the bulletin airs later); use the date from ARTICLE if one is given.
 LOCALITY & OPENING RULE (CRITICAL):
+- NO connectors or transition phrases at all: never start a line with 'બીજા સમાચાર', 'અન્ય સમાચાર', 'અન્ય મહત્વના સમાચાર', 'આગળના સમાચાર', 'આ અંગે', 'તે અંગે', 'તે ઉપરાંત', 'હવે આગળ વધીએ' or anything similar. Start directly with the news.
 - NEVER use repetitive boilerplate openers like 'પહેલા વાત કરીએ કાલાવડની', 'પછી વાત કરીએ કાલાવડની', or 'હવે વાત કરીએ કાલાવડની'.
 - ALWAYS open the FIRST spoken line with the SPECIFIC village, locality, road, or neighborhood mentioned in ARTICLE — e.g. 'કાલાવડ તાલુકાના વડવાજડી ગામ નજીક...', 'ખોડીયાર પરા વિસ્તારમાંથી...', 'મૂળીલા ગામના...', 'રાજકોટ-કાલાવડ રોડ પર...', 'જામનગરના ગુલાબનગર વિસ્તારમાં...'.
 - Only say ગામ when ARTICLE names a specific Kalavad taluka village. If ARTICLE names NO village, never invent one and never say ગામ; refer to મહત્વના મુદ્દા / કાલાવડ પંથક instead.
@@ -661,19 +662,27 @@ def extract_locality(r, body, ai_loc=''):
             return hit
     return cand or ''
 
-CONNECTOR_POOL = [
-    'અન્ય સમાચાર.',
-    'મહત્વના સમાચાર.',
-    'વધુ એક મહત્વપૂર્ણ સમાચાર.',
-    'અન્ય મહત્વના સમાચાર.',
-    'બીજા સમાચાર.',
-    'આગળના સમાચાર.',
-    'આ અંગે.',
-    'તે અંગે.',
-    'તે ઉપરાંત.',
-    'બીજા મહત્વપૂર્ણ સમાચાર.',
-    'વધુ એક સમાચાર.',
+# Deep (2 Jan 2027, 9:10 PM): NO connectors or transition phrases between stories at all.
+# When one story ends, the next starts directly.
+CONNECTOR_POOL = []
+CONNECTOR_PHRASES = [
+    'અન્ય સમાચાર', 'મહત્વના સમાચાર', 'વધુ એક મહત્વપૂર્ણ સમાચાર', 'અન્ય મહત્વના સમાચાર', 'બીજા સમાચાર',
+    'આગળના સમાચાર', 'આ અંગે', 'તે અંગે', 'તે ઉપરાંત', 'બીજા મહત્વપૂર્ણ સમાચાર', 'વધુ એક સમાચાર',
+    'હવે આગળ વધીએ', 'હવે વધીએ', 'આગળ વધીએ', 'હવે વાત કરીએ', 'પછી વાત કરીએ', 'પહેલા વાત કરીએ',
 ]
+_CONNECTOR_RE = re.compile(r'^\s*(?:' + '|'.join(re.escape(x) for x in sorted(CONNECTOR_PHRASES, key=len, reverse=True)) + r')\s*[.।:!,-]+\s*|^\s*(?:' + '|'.join(re.escape(x) for x in sorted(CONNECTOR_PHRASES, key=len, reverse=True)) + r')\s*$')
+
+def strip_connectors(lines):
+    """Drop connector / transition phrases that open a story (from Gemini, the fallback writer or a custom script)."""
+    out = []
+    for l in lines:
+        t = str(l).lstrip('§')
+        for _ in range(3):
+            n = _CONNECTOR_RE.sub('', t, count=1).strip()
+            if n == t.strip(): break
+            t = n
+        if t.strip(): out.append(t.strip())
+    return out
 
 def reel_headline(stories, given=None):
     """Unique short Gujarati headline from this reel's stories. Never the old fixed heading."""
@@ -704,19 +713,8 @@ def reel_headline(stories, given=None):
     return line
 
 def transition(k, locality='', first_line='', reel_seed=''):
-    """Spoken bridge before story k (0-based).
-    Story 1 starts directly after the greeting. Later stories use a varied natural connector,
-    never the filler bridges 'હવે વધીએ...' or 'હવે આગળ વધીએ...'. No repeat inside one reel."""
-    if k <= 0:
-        return ''
-    pool = list(CONNECTOR_POOL)
-    seed = sum(ord(c) for c in str(reel_seed)) if reel_seed else 0
-    # rotate by reel seed, then step by story index, skipping repeats by construction
-    idx = (seed + (k - 1)) % len(pool)
-    phrase = pool[idx]
-    if phrase.startswith('હવે'):
-        phrase = 'અન્ય સમાચાર.'
-    return phrase
+    """No spoken bridge between stories (Deep, 2 Jan 2027): the next story starts directly."""
+    return ''
 
 
 HEADLINE_TOPICS = [
@@ -1044,7 +1042,7 @@ def build(job_stories, ticker, out, anchor_png, stills=(), work=None, gap=None, 
     # Connectors rotate from reel to reel: seed = IST date + this reel's story ids.
     reel_seed = datetime.datetime.now(IST).strftime('%Y-%m-%d') + ':' + ','.join(str(s.get('id')) for s in job_stories)
     def _story_lines(k, s):
-        ls = [l[0] for l in reel_script.clean_story_lines(s['lines'])]
+        ls = strip_connectors([l[0] for l in reel_script.clean_story_lines(s['lines'])])
         br = transition(k, s.get('locality') or s.get('location'), ls[0] if ls else '', reel_seed) if (flow and len(job_stories) > 1) else ''
         return ([('§' + br)] if br else []) + ls
     segs = ([('greet', GREET_K if kal else GREET)] +

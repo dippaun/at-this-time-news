@@ -42,8 +42,8 @@ const noVillageBuilt = buildSpokenReelScript(noVillage);
 const noVillageTransition = anchorTransition(1, findVillageName(`${noVillage.headline} ${noVillage.summary}`));
 check(!findVillageName(`${noVillage.headline} ${noVillage.summary}`), '2. post without a village name is detected as village-less');
 check(!/ગામ/.test(noVillageBuilt.script), '2. village-less script never forces ગામ');
-check(noVillageTransition === 'ત્રીજા સમાચાર.', '2. village-less transition is the simple numbered transition');
-check(anchorTransition(0, '') === 'બીજા સમાચાર.' && anchorTransition(0, 'છતર') === 'બીજા સમાચાર.', '2. story 2 transition is બીજા સમાચાર.');
+check(noVillageTransition === '', '2. no connector before a village-less story (Deep 2 Jan 2027)');
+check(anchorTransition(0, '') === '' && anchorTransition(0, 'છતર') === '', '2. story 2 starts directly, no connector');
 check(!/વધીએ|વાત કરીએ/.test([0, 1, 2, 3, 4, 5].map((i) => anchorTransition(i, 'છતર')).join(' ')), '2. no હવે વધીએ / વાત કરીએ bridge lines');
 
 const villagePost = {
@@ -101,7 +101,7 @@ sys.path.insert(0, 'tools/anchor-reel')
 import reel_script as r
 assert r.find_village_name('છતર ગામે પાણી') == 'છતર'
 assert r.find_village_name('કાલાવડમાં પાણીની તંગી') == ''
-assert r.anchor_transition(0, '') == 'બીજા સમાચાર.', r.anchor_transition(0, '')
+assert r.anchor_transition(0, '') == '', r.anchor_transition(0, '')
 lines = r.dedupe_spoken_lines(['કાલાવડમાં પાણીની તંગી.', 'કાલાવડમાં પાણીની તંગી. આ સિવાયની વધુ વિગતો ઉપલબ્ધ નથી.'])
 assert len(lines) == 1, lines
 photo = r.prefer_reel_photo({'media_override': {'url': 'https://x/storage/v1/object/public/post-media/ai/ref-1.jpg', 'source': 'ai-ref'}}, {'image_url': 'https://publisher.test/wm.jpg'})
@@ -145,3 +145,22 @@ check(bridgeTs.includes('reels_published_today') && igAutoJs.includes('daily_ree
 
 if (fail) { console.error(fail + ' check(s) failed'); process.exit(1); }
 console.log('all reel-script checks passed');
+
+// Deep (2 Jan 2027, 9:10 PM): no connectors or transition phrases between stories.
+{
+  const r = spawnSync('python3', ['-c', `
+import sys
+sys.path.insert(0, 'tools/anchor-reel')
+import bulletin as b
+assert b.CONNECTOR_POOL == []
+for k in range(6):
+    assert b.transition(k) == '', k
+for t in ['આગળના સમાચાર.', 'આ અંગે.', 'તે અંગે.', 'અન્ય મહત્વના સમાચાર', 'બીજા સમાચાર.', 'હવે આગળ વધીએ.']:
+    assert b.strip_connectors([t]) == [], t
+assert b.strip_connectors(['બીજા સમાચાર. કાલાવડમાં કેમ્પ.']) == ['કાલાવડમાં કેમ્પ.']
+assert b.strip_connectors(['તે ઉપરાંત ખેડૂતોને લાભ મળશે.']) == ['તે ઉપરાંત ખેડૂતોને લાભ મળશે.']
+assert 'NO connectors' in b.script_prompt({'title': 'x'}, 'y')
+print('no connectors ok')
+`], { cwd: ROOT, encoding: 'utf8' });
+  check(r.status === 0, 'bulletin speaks no connectors between stories' + (r.status ? ': ' + (r.stderr || r.stdout) : ''));
+}

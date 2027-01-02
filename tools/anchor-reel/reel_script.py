@@ -143,12 +143,14 @@ NUMBERED_TRANSITIONS = [
 
 
 def anchor_transition(index, village=''):
+    return ''  # Deep 2 Jan 2027: no connectors between stories
     i = max(0, int(index or 0))
     story_no = i + 2  # bridge index 0 precedes the 2nd story
     return NUMBERED_TRANSITIONS[min(story_no, len(NUMBERED_TRANSITIONS)) - 1]
 
 
 def numbered_transition_for_story(n):
+    return ''  # Deep 2 Jan 2027: no connectors between stories
     k = max(1, int(n or 1))
     if k == 1:
         return ''
