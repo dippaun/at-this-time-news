@@ -175,7 +175,7 @@ def mix(job):
         return
     beds = sorted(f for f in os.listdir(ASSETS) if f.startswith('bed-'))
     pick = os.environ.get('REEL_MUSIC_BED') or ('bed-refstyle.ogg' if os.path.exists(os.path.join(ASSETS, 'bed-refstyle.ogg')) else beds[int(hashlib.sha1(job.get('seed', '').encode()).hexdigest(), 16) % len(beds)])
-    if not pick.endswith('.ogg'): pick = f'bed-{pick}.ogg'
+    if not pick.endswith('.ogg'): pick = f'{pick}.ogg' if pick.startswith('bed-') else f'bed-{pick}.ogg'
     b = load(os.path.join(ASSETS, pick)); b = np.tile(b, (total // len(b) + 1, 1))[:total]
     # speech detector + ducking envelope (10 ms frames): attack 40 ms, hold 250 ms, release 450 ms
     hop = SR // 100; nf = total // hop + 1; vv = np.pad(voice, (0, nf * hop - total))

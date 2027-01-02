@@ -692,9 +692,14 @@ def reel_headline(stories, given=None):
     a = heads[0]
     b = heads[1]
     # keep short: first clause of each
-    def short(x, n=28):
-        x = x.replace('કાલાવડના ', '').replace('કાલાવડમાં ', '')
-        return x if len(x) <= n else x[:n].rstrip()
+    def short(x, n=80):
+        x = x.replace('કાલાવડના ', '').replace('કાલાવડમાં ', '').strip()
+        if len(x) <= n:
+            return x
+        cut = x[:n + 1]
+        sp = cut.rfind(' ')
+        # never cut inside a Gujarati word (matras attach to the previous letter)
+        return (cut[:sp] if sp > 8 else x[:n]).rstrip(' ,.:;-')
     line = 'કાલાવડ: ' + short(a) + ',' + chr(10) + short(b)
     return line
 

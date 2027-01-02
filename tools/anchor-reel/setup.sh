@@ -6,7 +6,7 @@ PY=${PYTHON:-python3}
 [ -d venv ] || $PY -m venv venv
 venv/bin/pip install -q --upgrade pip
 venv/bin/pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
-venv/bin/pip install -q numpy opencv-python-headless librosa scipy numba tqdm onnxruntime pillow edge-tts
+venv/bin/pip install -q numpy opencv-python-headless librosa scipy numba tqdm onnxruntime pillow edge-tts fonttools
 if [ ! -d Wav2Lip ]; then
   git clone -q --depth 1 https://github.com/Rudrabha/Wav2Lip.git
   # patches for current librosa / torch / numpy

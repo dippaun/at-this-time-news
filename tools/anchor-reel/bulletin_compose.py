@@ -540,6 +540,15 @@ if V3:
         h, w = img.shape[:2]; x0, y0 = max(0, ax), max(0, ay); x1, y1 = min(dst.shape[1], ax + w), min(dst.shape[0], ay + h)
         if x1 <= x0 or y1 <= y0: return
         sx, sy = x0 - ax, y0 - ay; m = mat[sy:sy + y1 - y0, sx:sx + x1 - x0]; dst[y0:y1, x0:x1] = dst[y0:y1, x0:x1] * (1 - m) + img[sy:sy + y1 - y0, sx:sx + x1 - x0] * m
+    def _bumper_title_font(title):
+        # Per-reel headlines can be long: fit every line inside the white card (x 60..W-60) with a margin.
+        lines = [ln for ln in str(title).split(chr(10)) if ln.strip()] or [str(title)]
+        size = 104 if len(title) < 18 else (72 if len(title) < 32 else 52)
+        probe = ImageDraw.Draw(Image.new('L', (8, 8)))
+        while size > 26 and max(probe.textlength(ln, font=BAL(size)) for ln in lines) > (W - 120) - 70:
+            size -= 2
+        return BAL(size)
+
     def bumper3(i):
         tb = i / FPS; e = lambda a, b: min(1, max(0, (tb - a) / (b - a))); ease = lambda x: 1 - (1 - x) ** 3
         im = Image.new('RGBA', (W, H), ATM_GREY + (255,)); ImageDraw.Draw(im).rectangle((0, 1180, W, H), fill=ATM_RED + (255,))
@@ -548,10 +557,15 @@ if V3:
         T = int(96 * ease(e(.15, .75)))
         if T > 8: paste_logo(im, W // 2, 600, T, 'mm')
         for (a0, a1, y_, txt, f, col) in ((.7, 1.2, 760, 'AT THIS TIME KALAVAD', LAT(64), ATM_ACCENT),
-                                          (1.1, 1.7, 900, TITLE, BAL(104 if len(TITLE) < 18 else (72 if len(TITLE) < 32 else 52)), ATM_INK), (1.5, 2.1, 1100, J['date_gu'], GU('SemiBold', 46), (70, 70, 70))):
+                                          (1.1, 1.7, 900, TITLE, _bumper_title_font(TITLE), ATM_INK), (1.5, 2.1, 1100, J['date_gu'], GU('SemiBold', 46), (70, 70, 70))):
             a = ease(e(a0, a1))
             if a > 0:
-                lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); ImageDraw.Draw(lay).text((W / 2, y_ + (1 - a) * 40), txt, font=f, fill=col + (int(255 * a),), anchor='ma'); im = Image.alpha_composite(im, lay)
+                lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); dl2 = ImageDraw.Draw(lay)
+                tl_ = [ln for ln in str(txt).split(chr(10)) if ln.strip()] or [txt]
+                yy_ = y_ + (1 - a) * 40 - (len(tl_) - 1) * f.size * 0.6
+                for ln_ in tl_:
+                    dl2.text((W / 2, yy_), ln_, font=f, fill=col + (int(255 * a),), anchor='ma'); yy_ += f.size * 1.2
+                im = Image.alpha_composite(im, lay)
         a = ease(e(1.9, 2.4))
         if a > 0:
             lay = Image.new('RGBA', im.size, (0, 0, 0, 0)); dl_ = ImageDraw.Draw(lay); ct = f'{NS} મુખ્ય સમાચાર'; cf_ = BAL(56); cw_ = dl_.textlength(ct, font=cf_)
