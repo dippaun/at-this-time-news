@@ -16,7 +16,7 @@ import { decodeNewsText, htmlToNewsText } from '../lib/html-entities.mjs';
 //   node scripts/kalavad-auto-pipeline.mjs [--limit=5] [--dry-run] [--skip-ig]
 
 import { XMLParser } from 'fast-xml-parser';
-import { callAturBridge, renderAndUploadPosters, generateKalavadRefPhoto } from './atur-bridge-client.mjs';
+import { callAturBridge, renderAndUploadPosters, generateKalavadRefPhoto, uploadPhotoBytes } from './atur-bridge-client.mjs';
 import { sanitizeHeadline, sanitizePosterText, stripNewsBoilerplate } from '../lib/gujarati-text.mjs';
 import { MAX_NEWS_AGE_HOURS, isFreshNews, skipReason } from '../lib/news-age.mjs';
 import { evaluateNewsCandidate, cleanPublisherName } from '../lib/news-engine.mjs';
@@ -40,11 +40,26 @@ async function sourcePhotoCheck(bytes, url) {
 async function subjectFallback({ headline, summary, body }) {
   const gen = await generateSubjectPhoto({ headline, body: body || summary || '' });
   if (gen.mode === 'ai-fallback' && gen.bytes) return { bytes: gen.bytes, beat: gen.beat };
-  if (gen.svg) {
-    const png = new SubjectResvg(gen.svg, { fitTo: { mode: 'width', value: 1200 } }).render().asPng();
-    return { bytes: Buffer.from(png), beat: gen.beat, topicGraphic: true };
-  }
+  // A topic-graphic card (dark "AT THIS TIME" placeholder) is not a subject photo: never treat it as an AI fallback.
   return null;
+}
+
+/** Store generated fallback photo bytes so the publish-time re-render (which reads stories.image_url) keeps the photo. */
+async function persistFallbackPhoto(photoRes, slug) {
+  if (!photoRes || photoRes.mode !== 'ai-fallback' || photoRes.url || !photoRes.bytes || DRY_RUN) return photoRes;
+  try {
+    const url = await uploadPhotoBytes(photoRes.bytes, slug, false);
+    if (url && /^https:\/\//i.test(url)) photoRes.url = url;
+  } catch (e) {
+    console.error('[photo] fallback upload failed:', String(e?.message || e).slice(0, 160));
+  }
+  return photoRes;
+}
+
+const SENSITIVE_HOLD_RE = /આપઘાત|આત્મહત્યા|ગળેફાંસો|ગળાફાંસો|suicide/i;
+/** Suicide reports stay drafts for Deep to decide; no AI image is generated for them. */
+function isSensitiveHold(post) {
+  return SENSITIVE_HOLD_RE.test(`${post?.headline || ''} ${post?.story_title || ''}`);
 }
 
 async function refetchMainArticle(link) {
@@ -516,7 +531,10 @@ async function reevaluateFreshDrafts(summary) {
     if (isNoContentItem(post)) { out.push({ id: post.id, action: 'skipped_no_content' }); continue; }
     let body = sanitizePosterText(stripNewsBoilerplate(post.story_body || post.summary || ''), { collapse: false });
     const refetchedBody = await refetchMainArticle(post.story_link);
-    if (refetchedBody && refetchedBody.length > body.length + 40) body = refetchedBody;
+    // Prefer the refetched main article whenever it is a real article: a stored body can be longer only because it
+    // contains sidebar / related headlines (which can name a different place).
+    if (refetchedBody && refetchedBody.length >= 200) body = refetchedBody;
+    else if (refetchedBody && refetchedBody.length > body.length + 40) body = refetchedBody;
     const summaryText = sanitizePosterText(stripNewsBoilerplate(post.summary || body.slice(0, 500)));
     const caption = sanitizePosterText(stripNewsBoilerplate(post.caption || ''));
     const decision = evaluateNewsCandidate({
@@ -532,17 +550,31 @@ async function reevaluateFreshDrafts(summary) {
     let s1 = await slideLooksComplete(frameUrl);
     let s2 = await slideLooksComplete(slide2Url);
     let rerendered = false;
+    const sensitiveHold = isSensitiveHold(post);
+    let draftPhotoMode = 'branded-frame';
+    let draftPhotoUrl = post.story_image_url || null;
     const draftSlide2 = decision.isNews === true ? await slide2PointsFor(title, body) : { ok: false, points: [] };
-    if (decision.isNews === true) {
+    if (decision.isNews === true && !sensitiveHold) {
       try {
         let photoBytes = await fetchPhotoBytes(post.story_image_url);
         if (photoBytes) {
           const brand = await checkSourcePhotoBranding({ url: post.story_image_url, bytes: photoBytes, skip: isNoContentItem(post) });
           if (brand.reject) photoBytes = null;
         }
+        if (photoBytes) draftPhotoMode = 'real';
         if (!photoBytes) {
           const fb = await subjectFallback({ headline: title, summary: summaryText, body });
           photoBytes = fb?.bytes || null;
+          if (photoBytes) {
+            draftPhotoMode = 'ai-fallback';
+            const saved = await persistFallbackPhoto({ mode: 'ai-fallback', url: null, bytes: photoBytes }, `auto-reeval-photo-${post.id}-${Date.now()}`);
+            if (saved.url) {
+              draftPhotoUrl = saved.url;
+              try { await callAturBridge({ op: 'update_post', post_id: post.id, story_image_url: saved.url }); } catch { /* publish guard still blocks a missing photo */ }
+            } else {
+              draftPhotoMode = 'branded-frame';
+            }
+          }
         }
         const posters = await renderAndUploadPosters({
           slug: `auto-reeval-${post.id}-${Date.now()}`,
@@ -577,7 +609,7 @@ async function reevaluateFreshDrafts(summary) {
       publisher: post.story_publisher,
       link: post.story_link,
       publishedAt: post.story_published_at,
-      photoMode: 'ai-fallback',
+      photoMode: draftPhotoUrl ? draftPhotoMode : 'branded-frame',
       frameUrl,
       slide2Url,
       slide1Bytes: s1.bytes || null,
@@ -586,6 +618,10 @@ async function reevaluateFreshDrafts(summary) {
       slide2Points: draftSlide2.ok ? draftSlide2.points : undefined,
       status: post.status,
     });
+    if (sensitiveHold && approval.approved) {
+      approval.approved = false;
+      approval.reasons = [...(approval.reasons || []), 'sensitive_hold_for_editor'];
+    }
     const outside = decision.hardFailReason === 'outside_kalavad_taluka' || (approval.reasons || []).some((x) => String(x).includes('outside_kalavad') || String(x).includes('recheck_failed:outside_kalavad'));
     let action = 'left_draft';
     try {
@@ -767,9 +803,10 @@ async function main() {
       publishedAt: item.publishedMs,
       fetchPhoto: defaultFetchPhoto,
       checkWatermark: sourcePhotoCheck,
-      generateAiFallback: DRY_RUN ? null : subjectFallback,
+      generateAiFallback: DRY_RUN || isSensitiveHold({ headline: item.title }) ? null : subjectFallback,
       dryRun: DRY_RUN,
     });
+    await persistFallbackPhoto(photoRes, `auto-photo-${Date.now()}`);
 
     const slide2Sum = await slide2PointsFor(item.title, cleanBody);
     let slide2Points = slide2Sum.ok ? slide2Sum.points : null;

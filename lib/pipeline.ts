@@ -24,7 +24,7 @@ import { syncAds, adBandDataUri, AD_BAND } from './ads';
 import { richCaption, backfillRichCaptions } from './caption';
 import { sanitizeHeadline, sanitizePosterText, stripNewsBoilerplate } from './gujarati-text';
 import { MAX_NEWS_AGE_HOURS, MAX_NEWS_AGE_MS, isFreshNews, skipReason } from './news-age';
-import { evaluateNewsCandidate } from './news-engine';
+import { evaluateNewsCandidate, verifyNewsSource } from './news-engine';
 import { resolveAllowlistedSocialPage, socialPlatformOf } from './social-news-pages.mjs';
 import { inspectPhotoCandidate } from './real-photo';
 /** v2 templates show the ad band through the sponsor strip slot (same 1080x170 band as v3). */
@@ -387,8 +387,12 @@ export async function runPipeline(wsId: number, trigger: 'schedule' | 'manual' |
     picks.push(...pick("AND tag='' AND focus NOT IN ('agri','industry')", limit - picks.length, ids()));
     picks.push(...pick("AND tag=''", limit - picks.length, ids()));
     // Near-duplicate guard: the same story often arrives from several outlets.
-    const seen: Set<string>[] = (d.prepare('SELECT i.title, p.headline FROM posts p JOIN items i ON i.id=p.item_id WHERE p.ws_id=? AND p.created_at > ?')
-      .all(wsId, Date.now() - 48 * 3600e3) as any[]).flatMap((r) => [stems(r.title), stems(r.headline)]);
+    // A rejected post that was never published and came from an unverified source (personal social account,
+    // invitation, promo) must not block a verified article about the same event.
+    const seen: Set<string>[] = (d.prepare('SELECT i.title, p.headline, p.status, i.link, i.publisher FROM posts p JOIN items i ON i.id=p.item_id WHERE p.ws_id=? AND p.created_at > ?')
+      .all(wsId, Date.now() - 48 * 3600e3) as any[])
+      .filter((r) => dedupeRowCounts(r))
+      .flatMap((r) => [stems(r.title), stems(r.headline)]);
     const unique: any[] = [];
     for (const p of picks) {
       const st = stems(p.title);
@@ -475,6 +479,12 @@ export async function scrubExistingPosts() {
   }
   kvSet('scrub_sources_v1', String(Date.now()));
   if (rows.length) log(null, 'info', `Removed source names from ${rows.length} existing posts and re-rendered their frames`);
+}
+
+/** False when a previous post is rejected, unpublished and from an unverified source: it must not block a verified article. */
+export function dedupeRowCounts(r: { status?: string; publisher?: string; link?: string }) {
+  if (r.status !== 'rejected') return true;
+  return verifyNewsSource(r.publisher || '', r.link || '').ok;
 }
 
 /** Crude stemmer for EN + Gujarati titles: first 4 chars of each meaningful token. */

@@ -38,8 +38,9 @@ const server = http.createServer(async (req, res) => {
 function reset(overrides = {}) {
   calls.length = 0; graphCalls = [];
   scenario = {
-    files: {},
+    files: { 'photo.jpg': jpg },
     post: {
+      story_image_url: 'https://storage.test/photo.jpg',
       id: 5000004714, headline: 'કાલાવડમાં ગ્રામજનોએ વૃક્ષારોપણ કાર્યક્રમ યોજ્યો',
       summary: 'કાલાવડના ગ્રામજનોએ ગામના તળાવ પાસે પચાસ વૃક્ષો વાવ્યા હતા. આ અંગે અન્ય કોઈ વિગતો આપવામાં આવી નથી.',
       story_body: 'પંચાયતે વૃક્ષોની સંભાળ માટે યુવાનોને જવાબદારી સોંપી હતી. આ પણ વાંચો: રાજકોટમાં બીજી ઘટના બની.',
